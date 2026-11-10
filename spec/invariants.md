@@ -3,8 +3,8 @@
 Every agent call through doorward is attributed, decided by versioned
 rules, and journaled before its outcome returns.
 
-Status: **plan** = from the roadmap. **decided** = agreed on 10 Nov 2026.
-**proposed** = needs the maintainer's yes.
+Status: **plan** = from the roadmap. **decided** = agreed with the
+maintainer. **proposed** = needs the maintainer's yes.
 
 | ID | Invariant | Status |
 |---|---|---|
@@ -20,11 +20,11 @@ Status: **plan** = from the roadmap. **decided** = agreed on 10 Nov 2026.
 | I-10 | **Credentials.** Never in a record or a log. In observe mode the agent's `Authorization` header reaches the upstream unchanged. | decided |
 | I-11 | **Arguments redacted.** A record holds the arguments' shape and a hash. Full values only for a tool where that is switched on. | plan |
 | I-12 | **Versioned.** Every record has `schema_version`. A minor version only adds. The verifier accepts every earlier version. | plan |
-| P-1 | **Exact numbers.** Equal argument hashes mean equal values. Arguments with a number the canonical form cannot hold exactly get no hash, and enforce mode refuses them. | proposed |
+| P-1 | **Exact numbers.** Equal argument hashes mean equal values. Arguments with a number the canonical form cannot hold exactly get no hash, and enforce mode refuses them. | decided |
 | P-2 | **Configured upstreams only.** A request cannot choose its destination. | proposed |
 | P-3 | **Strings are data.** Strings an agent or upstream controls are escaped in reports and never interpreted. | proposed |
 
-## Why the proposals
+## Why P-1 to P-3
 
 - **P-1.** The canonical form stores numbers as doubles, so
   `12345678901234567890` and `12345678901234567891` would share a hash. An

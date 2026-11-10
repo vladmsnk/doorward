@@ -14,15 +14,11 @@ primary source before it appears in customer-facing material (step A17).
 | Step | | State |
 |---|---|---|
 | A1 | Repo + CI skeleton: module, lint with the layer rule, race tests, fuzz job, release signing | done |
-| A0 | Spec pack: invariants, glossary, fail-mode table, threat model v0, record schema v1, in [`/spec`](../spec/README.md) | drafted; the review by a person outside the project is open, and so are the proposals and open questions each spec lists |
-| A2 | Canonical record + RFC 8785 | **next** |
+| A0 | Spec pack in [`/spec`](../spec/README.md): invariants, glossary, fail modes, threat model v0, record schema v1 | done, except the review by a person outside the project |
+| A2 | Canonical record + RFC 8785, in two pull requests | the encoder (`internal/domain/canonical`) is done; the record types and their hash are **next** |
 
-A1 landed before A0 because it holds no trusted-core code. A2 starts once
-the proposals A2 depends on are decided: P-1 in
-[`spec/invariants.md`](../spec/invariants.md) and the added fields in
-[`spec/record.md`](../spec/record.md). The v1 implementation was removed;
-it stays in the history up to commit `b10976c` and on the branch
-`deprecated-v1`.
+The v1 implementation was removed. It stays in the history up to commit
+`b10976c` and on the branch `deprecated-v1`.
 
 ---
 

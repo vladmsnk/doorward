@@ -10,6 +10,7 @@ disagree, the spec wins until it is changed.
 | [fail-modes.md](fail-modes.md) | What happens on failure, per mode |
 | [threat-model.md](threat-model.md) | Assets, adversaries, threats, what remains |
 | [record.md](record.md) | Record schema v1 |
+| [canonical.md](canonical.md) | The canonical encoder: output, refused input, exact numbers |
 
 ## Rules
 
