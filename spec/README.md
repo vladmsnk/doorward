@@ -1,0 +1,24 @@
+# Specifications
+
+The trusted core is specified here before it is coded. If code and spec
+disagree, the spec wins until it is changed.
+
+| File | Holds |
+|---|---|
+| [invariants.md](invariants.md) | The promises, numbered |
+| [glossary.md](glossary.md) | One meaning per term |
+| [fail-modes.md](fail-modes.md) | What happens on failure, per mode |
+| [threat-model.md](threat-model.md) | Assets, adversaries, threats, what remains |
+| [record.md](record.md) | Record schema v1 |
+
+## Rules
+
+- Invariants are the maintainer's to write and change. One pull request per change.
+- IDs are never renumbered or reused.
+- A pull request names the IDs it touches.
+- An open question is decided before code depends on it.
+
+## Status
+
+Draft. Items marked **proposed** wait for the maintainer. The review by an
+outside identity-and-access person has not happened yet.
