@@ -60,6 +60,7 @@ make build && bin/doorward version
 ## Documentation
 
 - [Roadmap](docs/ROADMAP.md): the plan, step by step, with its gates
+- [Specifications](spec/README.md): the invariants, the threat model, the fail modes, the record schema
 - [How the code is organized](docs/architecture.md): the layers and the rule between them
 - [Releases](docs/releases.md): how a release is signed and verified
 - [Contributing](CONTRIBUTING.md): how code is written and reviewed here

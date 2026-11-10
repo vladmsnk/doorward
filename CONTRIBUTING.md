@@ -110,7 +110,7 @@ credential sealing, approval binding, checkpoint signing. The
 
 For these:
 
-1. a specification in `/spec` is written and reviewed **before** the code;
+1. a specification in [`/spec`](spec/README.md) is written and reviewed **before** the code;
 2. the pull request names the invariants it touches;
 3. it adds negative tests, and fuzz or property tests where the spec asks;
 4. a change to a record's shape or hashing is a new schema version, and
@@ -133,7 +133,7 @@ cmd/doorward/        composition root: names the build, wires adapters to use ca
 internal/domain/     records, actors, tools, rules: pure types and functions
 internal/app/        use cases and the ports they need
 internal/adapter/    one package per technology; today: cli
-spec/                a specification per trusted-core package (from roadmap step A0)
+spec/                invariants, glossary, fail modes, threat model, record schema; later a spec per trusted-core package
 docs/                roadmap, architecture, releases
 scripts/             check-dco.sh, fuzz.sh, hooks/
 ```
