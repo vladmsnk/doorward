@@ -81,6 +81,14 @@ An exported identifier gets a doc comment when its name and signature do
 not already say what a caller needs. When a comment seems necessary, try a
 better name or a smaller function first.
 
+### Documents
+
+- No filler: no introductions, no summaries of what was just said.
+- Tables and short bullets before paragraphs. A reader skims.
+- A section stands on its own: no "see below", no pointer to another
+  section or file for something that fits in a line.
+- Say a thing once, in one place.
+
 ### Tests
 
 - Negative cases first, table-driven: what must be refused, and with which

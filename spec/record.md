@@ -1,237 +1,144 @@
 # Record schema v1
 
-The shape of every line of the journal, how the lines are chained, and
-what a verifier checks. Field names follow roadmap §4.2. Fields this
-document adds to that list are marked **(added)** and wait for the
-maintainer with the rest of the proposals.
+One JSON object per journal line.
 
-Implements I-1, I-6, I-7, I-11 and I-12, and proposes P-1.
+Proposed additions to the roadmap's field list: `kind`, `hash`,
+`request.*`.
 
-## A record
-
-A record is one JSON object. Every record, whatever its kind, has:
+## Every record
 
 | Member | Type | Meaning |
 |---|---|---|
-| `schema_version` | string | `"1.0"`. Major and minor. |
-| `kind` **(added)** | string | What the record is about: `call.decision`, `call.outcome` or `gap`. |
-| `seq` | integer | Position in the journal, dense from 0. |
-| `prev_hash` | string | `hash` of the record at `seq - 1`. For `seq` 0: `sha256:` followed by 64 zeros. |
-| `ts` | string | Doorward's clock when the record was made: UTC, RFC 3339, exactly three fractional digits, `Z`. |
-| `hash` **(added)** | string | The record's own hash, defined below. |
+| `schema_version` | string | `"1.0"` |
+| `kind` | string | `call.decision`, `call.outcome` or `gap` |
+| `seq` | integer | Position in the journal: 0, 1, 2, … without holes |
+| `prev_hash` | string | `hash` of the record before. For `seq` 0: `sha256:` + 64 zeros |
+| `ts` | string | Doorward's clock, UTC: `2026-11-10T09:15:02.118Z` (always three decimals) |
+| `hash` | string | This record's hash |
 
-Rules for every member doorward writes:
+Values doorward writes:
 
-- A value is a string, an integer between −(2^53 − 1) and 2^53 − 1, a
-  boolean, an object or an array. No fractional numbers and no `null`:
-  what is absent or unknown is an absent member.
-- Member names are lower-case ASCII with underscores.
-- A digest is `sha256:` followed by 64 lower-case hexadecimal digits.
+- Strings, integers up to ±(2^53 − 1), booleans, objects, arrays.
+- No fractional numbers. No `null`: unknown means the member is absent.
+- Member names: lower-case ASCII and underscores.
+- Digests: `sha256:` + 64 lower-case hex digits.
 
-## Canonical form
+## Hashing
 
-Hashes are taken over the canonical form of a JSON value: RFC 8785 (JSON
-Canonicalization Scheme), UTF-8.
+```
+hash = "sha256:" + hex(SHA-256(canonical form of the record without "hash"))
+```
 
-RFC 8785 writes every number as the shortest text of its IEEE 754 double.
-Two different numbers in a request can therefore share one canonical
-text. P-1 closes that: a number has an exact canonical form only if the
-value of its text in the request equals the value of the text RFC 8785
-writes for it.
+Canonical form is RFC 8785, in UTF-8. `prev_hash` is inside the hashed
+content, so each hash covers every record before it.
 
-| In the request | RFC 8785 writes | Exact? |
+**Exact numbers (proposed, P-1).** RFC 8785 writes a number as its double.
+Arguments are hashed only if every number survives that unchanged:
+
+| In the request | Canonical | Hashed? |
 |---|---|---|
-| `1200`, `1200.0`, `1.2e3` | `1200` | yes: all three are the number 1200 |
+| `1200`, `1200.0`, `1.2e3` | `1200` | yes |
 | `0.1` | `0.1` | yes |
-| `12500.000000000000001` | `12500` | **no** |
-| `12345678901234567891` | `12345678901234567000` | **no** |
-| `1e400` | (not a double) | **no** |
-
-A value has a canonical form only if all of this holds:
-
-- it is valid JSON in valid UTF-8, with no lone surrogate in any string;
-- no object has two members with the same name;
-- every number in it is exact in the sense above.
-
-Arguments without a canonical form get no hash and no `logical_op_id`
-(fail mode F-4).
-
-## The chain
-
-```
-hash = "sha256:" + hex( SHA-256( canonical form of the record without its "hash" member ) )
-```
-
-`prev_hash` is inside the hashed content, so a record's hash covers every
-record before it. An example with real values is at the end.
+| `12500.000000000000001` | `12500` | no |
+| `12345678901234567891` | `12345678901234567000` | no |
+| `1e400` | not a double | no |
 
 ## `call.decision`
 
-Written for each attempt, before the call is forwarded (I-3).
+Written for every attempt, before the call is forwarded.
 
-| Member | Type | Required | Meaning |
+| Member | Type | Present | Meaning |
 |---|---|---|---|
-| `mode` | string | yes | `observe` or `enforce`: the deployment's mode when the attempt arrived. |
-| `attempt_id` | string | yes | Names this attempt. Unique in the journal; opaque; at most 64 characters of `a-z`, `0-9` and `_`. |
-| `logical_op_id` | string | when the arguments are canonical | Digest of the canonical form of `{"server": …, "tool": …, "arguments": …}`. Absent arguments count as `{}`. The same for every retry of the same call, by any actor. |
-| `actor` | object | yes | Who acted. See below. |
-| `target` | object | yes | What was called. See below. |
-| `request` **(added)** | object | yes | How the message was read. See below. |
-| `args` | object | for a `tools/call` that was read | The arguments, redacted. See below. |
-| `rule_set_version` | string | when a rule set is loaded | The version the decision was made under. |
-| `would_decision` | object | yes | What the rule set says. See below. |
-| `enforced_decision` | object | yes | What doorward did. See below. |
-| `correlation` | object | no | `traceparent`: the W3C trace context header as received, when it is well-formed. |
-
-### `actor`
-
-| Member | Type | Required | Meaning |
-|---|---|---|---|
-| `agent` | string | no | The software making the call. |
-| `principal` | string | no | The identity the credential names. |
-| `on_behalf_of` | string | no | The person the agent acts for. |
-| `device` | string | no | The machine the call came from. |
-| `grade` | string | yes | `asserted`, `idp-verified`, `idp-verified+mfa`, `device-bound` or `device-bound-hw`. |
-
-An absent member means unknown (I-1). An actor with only `grade` is the
-unknown actor. How each member is derived is the attribution spec's (A7).
-
-### `target`
-
-| Member | Type | Required | Meaning |
-|---|---|---|---|
-| `server` | string | yes | The upstream's name in doorward's configuration. |
-| `tool` | string | for a `tools/call` that was read | The tool's name as sent. |
-| `operation_tier` | string | with `tool` | `read`, `write`, `critical` or `unreviewed`. |
-
-### `request` (added)
-
-| Member | Type | Required | Meaning |
-|---|---|---|---|
-| `parse` | string | yes | `ok`; `args_not_canonical` (read, but the arguments have no canonical form); `unparsed` (doorward cannot say what the message asks for). |
-| `reason` | string | when `parse` is not `ok` | One of `invalid_json`, `invalid_utf8`, `duplicate_key`, `not_jsonrpc`, `batch`, `too_large`, `number_not_exact`. |
-| `method` | string | unless `unparsed` | The JSON-RPC method. |
-| `body_sha256` | string | yes | Digest of the request body exactly as received and forwarded (I-8). |
-
-### `args`
-
-| Member | Type | Required | Meaning |
-|---|---|---|---|
-| `redacted_view` | object | yes | The shape of the arguments without their values. Its exact form is the redaction spec's (A8). |
-| `sha256_of_canonical` | string | when the arguments are canonical | Digest of the canonical form of the arguments. |
-
-Full capture, when switched on for a tool, adds a member here; A8
-defines it.
-
-### `would_decision` and `enforced_decision`
-
-| Member | Type | Required | Meaning |
-|---|---|---|---|
-| `effect` | string | yes | `would_decision`: `allow`, `deny`, `approval_required`, `error` (the rules could not be evaluated for this call) or `not_evaluated` (no rule set is loaded). `enforced_decision`: `allow`, `deny` or `approval_required`. |
-| `rule_id` | string | when a rule decided | The rule that gave the effect. |
-| `reason_code` | string | unless the effect is `allow` or `not_evaluated` | A stable code; the rule spec (A14) keeps the list. |
-
-In observe mode `enforced_decision.effect` is always `allow`. The two
-are kept apart so that switching a rule from shadow to enforce changes
-one field of future records and nothing else.
+| `mode` | string | always | `observe` or `enforce` |
+| `attempt_id` | string | always | Unique per attempt. Up to 64 of `a-z 0-9 _` |
+| `logical_op_id` | string | if arguments were hashed | Digest of canonical `{"server", "tool", "arguments"}`. Missing arguments count as `{}`. Same for every retry |
+| `actor.agent` | string | if known | The software making the call |
+| `actor.principal` | string | if known | The identity the credential names |
+| `actor.on_behalf_of` | string | if known | The person the agent acts for |
+| `actor.device` | string | if known | The machine the call came from |
+| `actor.grade` | string | always | `asserted`, `idp-verified`, `idp-verified+mfa`, `device-bound`, `device-bound-hw` |
+| `target.server` | string | always | The upstream's configured name |
+| `target.tool` | string | for a readable `tools/call` | Tool name as sent |
+| `target.operation_tier` | string | with `tool` | `read`, `write`, `critical`, `unreviewed` |
+| `request.parse` | string | always | `ok`, `args_not_canonical` (readable, arguments not hashed), `unparsed` (unreadable) |
+| `request.reason` | string | if `parse` is not `ok` | `invalid_json`, `invalid_utf8`, `duplicate_key`, `not_jsonrpc`, `batch`, `too_large`, `number_not_exact` |
+| `request.method` | string | unless `unparsed` | JSON-RPC method |
+| `request.body_sha256` | string | always | Digest of the body exactly as received and forwarded |
+| `args.redacted_view` | object | for a readable `tools/call` | Shape of the arguments, no values |
+| `args.sha256_of_canonical` | string | if arguments were hashed | Digest of the canonical arguments |
+| `rule_set_version` | string | if a rule set is loaded | Version the decision was made under |
+| `would_decision.effect` | string | always | `allow`, `deny`, `approval_required`, `error` (rules failed on this call), `not_evaluated` (no rule set) |
+| `would_decision.rule_id` | string | if a rule decided | The deciding rule |
+| `would_decision.reason_code` | string | for `deny`, `approval_required`, `error` | Stable code |
+| `enforced_decision.effect` | string | always | `allow`, `deny`, `approval_required`. Always `allow` in observe mode |
+| `enforced_decision.rule_id` | string | if a rule decided | The deciding rule |
+| `enforced_decision.reason_code` | string | unless `allow` | Stable code |
+| `correlation.traceparent` | string | if sent and well-formed | W3C trace context header |
 
 ## `call.outcome`
 
-Written after an attempt whose `enforced_decision.effect` was `allow`. An
-attempt that was refused or held has no outcome record: the decision is
-all that happened.
+Written after an attempt whose enforced effect was `allow`. At most one per
+attempt. A refused or held attempt has none.
 
-| Member | Type | Required | Meaning |
+| Member | Type | Present | Meaning |
 |---|---|---|---|
-| `attempt_id` | string | yes | The attempt this is the outcome of. |
-| `forwarded` | boolean | yes | Whether the request was handed to the upstream connection. |
-| `outcome` | object | yes | See below. |
+| `attempt_id` | string | always | The attempt this belongs to |
+| `forwarded` | boolean | always | The request was handed to the upstream connection |
+| `outcome.status` | string | always | `ok`, `tool_error` (the tool reported an error), `rpc_error`, `http_error`, `not_sent` (upstream unreachable), `unknown` (no complete answer seen) |
+| `outcome.upstream_error` | string | on an error | JSON-RPC error code or HTTP status. Never the upstream's message or result content |
+| `outcome.latency_ms` | integer | if an answer was seen | From forwarding to the end of the answer |
 
-| `outcome` member | Type | Required | Meaning |
-|---|---|---|---|
-| `status` | string | yes | `ok` (a JSON-RPC result); `tool_error` (a result the tool marked as an error); `rpc_error` (a JSON-RPC error); `http_error` (an HTTP status that is not success); `not_sent` (the upstream could not be reached); `unknown` (no complete answer was seen). |
-| `upstream_error` | string | no | The class of the error: a JSON-RPC error code or an HTTP status, as text. Never the upstream's message or any result content. |
-| `latency_ms` | integer | when an answer was seen | Milliseconds from forwarding to the end of the answer. |
-
-An `allow` decision with no outcome record means the outcome is unknown
-(I-6). At most one outcome record exists per attempt.
+An `allow` decision without an outcome record means: outcome unknown.
 
 ## `gap`
 
-Written when the journal accepts records again after calls were forwarded
-without one (I-5). The gap spec (A10) defines its members; v1 reserves:
+Written when the journal is back after calls were forwarded unrecorded.
 
-| Member | Type | Required | Meaning |
+| Member | Type | Present | Meaning |
 |---|---|---|---|
-| `from_ts`, `to_ts` | string | yes | The period during which records could not be written. |
-| `unrecorded` | integer | when known | How many calls were forwarded with no decision record. |
-| `reason` | string | yes | Why: a stable code. |
+| `from_ts`, `to_ts` | string | always | When records could not be written |
+| `unrecorded` | integer | if known | Calls forwarded without a decision record |
+| `reason` | string | always | Stable code |
 
 ## Versions
 
-- `schema_version` is `major.minor`. A minor version may add a kind, a
-  member or an enumerated value. It never removes or renames one, never
-  changes a meaning, and never changes how a hash is computed.
+- `schema_version` is `major.minor`.
+- A minor version may add a kind, a member or an enumerated value. It never removes, renames, changes a meaning or changes hashing.
 - Anything else is a new major version.
-- Verifying the chain needs no knowledge of kinds or members, so a
-  verifier checks the integrity of any record of any version it can
-  parse as JSON.
-- A verifier keeps golden journals for every version it has ever
-  accepted, and passes all of them.
+- Checking the chain needs no knowledge of kinds or members.
+- The verifier keeps golden journals for every version and passes all of them.
 
 ## Export
 
-A journal export is JSON Lines: one record per line, UTF-8, `\n` at the
-end of each line, in `seq` order. A line's member order and spacing do
-not matter, since hashes are taken over the canonical form.
-
-A complete export starts at `seq` 0. A segment starts later; its first
-record's `prev_hash` is then taken on trust unless a checkpoint (A18)
-vouches for it, and the verifier says which it was.
+- JSON Lines: one record per line, UTF-8, `\n` after each, in `seq` order.
+- Member order and spacing in a line do not matter.
+- A complete export starts at `seq` 0. A segment starts later; the verifier says that its first `prev_hash` was taken on trust.
 
 ## What a verifier checks
 
-For each line, in order, stopping at the first failure and reporting its
-line number and `seq`:
+Chain, stopping at the first failure with its line number and `seq`:
 
-1. the line is one JSON object with no duplicate member names;
-2. `hash` equals the hash computed as above;
-3. `seq` is one more than the previous record's, and `prev_hash` equals
-   the previous record's `hash`;
-4. for a complete export, the first record has `seq` 0 and the zero
-   `prev_hash`.
+1. The line is one JSON object without duplicate member names.
+2. `hash` matches the computed hash.
+3. `seq` is the previous `seq` + 1, and `prev_hash` is the previous `hash`.
+4. A complete export starts at `seq` 0 with the zero `prev_hash`.
 
-Then, for the versions and kinds it knows, reported apart from the chain
-result:
+Content, reported separately:
 
-5. each `call.outcome` follows a `call.decision` with the same
-   `attempt_id` whose enforced effect was `allow`, and no attempt has two
-   outcomes;
-6. `ts` never goes backwards (a warning: order is `seq`'s, not `ts`'s).
+5. Every `call.outcome` follows a `call.decision` with the same `attempt_id` and an enforced `allow`. No attempt has two outcomes.
+6. `ts` going backwards is a warning.
 
-A flipped byte, a deleted line and two swapped lines each fail checks 2
-or 3 at a stated position.
+A flipped byte, a deleted line and two swapped lines each fail check 2 or 3.
 
 ## Example
 
-[examples/journal-v1.jsonl](examples/journal-v1.jsonl) holds these two
-records in canonical form. The request body was, byte for byte:
+The two records below are in [examples/journal-v1.jsonl](examples/journal-v1.jsonl).
 
-```
-{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"create_payment_draft","arguments":{"invoice_id":"inv_7Q2M9X4K","amount":1200,"currency":"EUR"}}}
-```
-
-The canonical form of its arguments, hashed into `sha256_of_canonical`:
-
-```
-{"amount":1200,"currency":"EUR","invoice_id":"inv_7Q2M9X4K"}
-```
-
-The canonical form hashed into `logical_op_id`:
-
-```
-{"arguments":{"amount":1200,"currency":"EUR","invoice_id":"inv_7Q2M9X4K"},"server":"invoices","tool":"create_payment_draft"}
-```
+| Hash | Taken over |
+|---|---|
+| `request.body_sha256` | `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"create_payment_draft","arguments":{"invoice_id":"inv_7Q2M9X4K","amount":1200,"currency":"EUR"}}}` |
+| `args.sha256_of_canonical` | `{"amount":1200,"currency":"EUR","invoice_id":"inv_7Q2M9X4K"}` |
+| `logical_op_id` | `{"arguments":{"amount":1200,"currency":"EUR","invoice_id":"inv_7Q2M9X4K"},"server":"invoices","tool":"create_payment_draft"}` |
 
 ```json
 {
@@ -284,31 +191,21 @@ The canonical form hashed into `logical_op_id`:
 }
 ```
 
-The `redacted_view` here only illustrates; A8 fixes its form, and the
-example file is regenerated with it.
+## Not defined yet
+
+| What | Step |
+|---|---|
+| Exact form of `args.redacted_view`; the member for full capture | A8 |
+| How each `actor` member is derived | A7 |
+| The list of `reason_code` values | A14 |
+| Final members of `gap` | A10 |
 
 ## Open questions
 
-1. **One grade or four.** The roadmap's invariant says each of agent,
-   principal, on-behalf-of and device has a grade; its field list has one
-   `grade` for the actor. Proposed: one grade in v1, the lowest of the
-   members present, since Mode A has a single grade anyway; a per-member
-   grade can be added in a minor version when Mode C makes them differ.
-2. **Which messages get a record.** Only `tools/call`, or every request
-   an agent sends (`tools/list`, `resources/read`, `initialize`).
-   Proposed: every JSON-RPC request and every unread body; notifications
-   and a client's responses are not recorded. Reading a resource is
-   access to data too, and `request.method` already tells them apart.
-3. **Principal and on-behalf-of.** The glossary's definitions are a
-   reading of the roadmap, not its words. They decide what B6 flags as
-   "an agent using a person's token directly", so they are the
-   maintainer's to confirm before A7.
-4. **`body_sha256`.** Added so that an unread message still leaves
-   something checkable and so that "the bytes evaluated are the bytes
-   forwarded" can be shown. It is a hash of data that may include
-   personal data; threat T-8 applies to it as to the argument hash.
-5. **Limits on strings an agent controls** (a tool name, a client name):
-   the maximum length, and whether a longer one is cut or makes the
-   message unread. Proposed: 256 bytes, and unread beyond that, so that a
-   record never holds a string that differs from what was sent. Decided
-   with A5.
+| # | Question | Proposed |
+|---|---|---|
+| 1 | One `grade` for the actor, or one per member? The roadmap says both. | One in v1: the weakest of the members present. Per-member in a minor version when Mode C needs it. |
+| 2 | Record only `tools/call`, or every request (`tools/list`, `resources/read`, `initialize`)? | Every request and every unreadable body. Not notifications. |
+| 3 | Are the glossary's "principal" and "on-behalf-of" what the roadmap means? They decide what B6 flags. | Maintainer confirms before A7. |
+| 4 | Keep `request.body_sha256`? It makes "bytes evaluated = bytes forwarded" checkable, and it is a hash of data that can be personal. | Keep. |
+| 5 | Maximum length of an agent-controlled string (tool name, client name), and what happens beyond it? | 256 bytes; longer makes the message `unparsed`. Decide in A5. |

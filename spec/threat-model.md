@@ -1,108 +1,87 @@
 # Threat model v0
 
-What doorward protects, from whom, and what it does not protect. Version 0
-covers Mode A in detail and names what Modes B and C add. It is revised
-before the first step of each later phase.
+Covers Mode A in detail. Revised before each later phase starts.
 
 ## The system
 
 ```
- agent / MCP client ──HTTP──▶ doorward ──HTTP──▶ upstream MCP server
-        (1)                  │      │                    (3)
-                             ▼      ▼
-                         journal   logs
-                      (PostgreSQL)  (2)
-                             │
-                             ▼
-                    export, checkpoints ──▶ the firm's own storage, SIEM (4)
+ agent ──HTTP──▶ doorward ──HTTP──▶ upstream MCP server
+                  │    │
+                  ▼    ▼
+              journal  logs
+                  │
+                  ▼
+        export, checkpoints ──▶ the firm's storage and SIEM
 ```
 
-Trust boundaries:
-
-1. **Agent to doorward.** Everything the agent sends is untrusted: the
-   body, the headers, the client's description of itself, and in Mode A
-   the claims inside its token.
-2. **Doorward to its database and logs.** People other than doorward's
-   operator can read and write them: database administrators, log
-   platform users.
-3. **Doorward to the upstream.** The upstream is the firm's own, and
-   still not trusted to describe itself: tool annotations and error texts
-   are untrusted input.
-4. **Journal to the reader.** An auditor reads an export on another
-   machine and trusts neither doorward nor its database.
+| Boundary | What is untrusted |
+|---|---|
+| Agent → doorward | Body, headers, the client's description of itself, token claims (Mode A). |
+| Doorward → database, logs | Other people can read and write them. |
+| Doorward → upstream | The upstream's tool annotations and error texts. |
+| Journal → reader | An auditor trusts neither doorward nor its database. |
 
 ## Assets
 
-| Asset | Why it matters | From |
-|---|---|---|
-| Journal integrity | The journal is the evidence. A record that can be changed unnoticed proves nothing. | M1 |
-| Journal completeness | A missing record is as bad as a false one. | M1 |
-| Credentials in transit | In Mode A the agent's token for the upstream passes through doorward. | M1 |
-| Personal and business data in arguments | Arguments name customers, accounts and amounts. | M1 |
-| The agent's path to its tools | Doorward is an extra hop; when it fails, work stops. | M1 |
-| Checkpoint signing key | Whoever holds it can sign a false head of the journal. | M2 |
-| Rule set integrity | A changed rule changes what is allowed. | M2 |
-| Upstream credentials at rest | From Mode B doorward holds them instead of the agent. | M3 |
-| Approval integrity | An approval must cover the exact call a person saw. | M4 |
+| Asset | From |
+|---|---|
+| Journal integrity: no record changed unnoticed | M1 |
+| Journal completeness: no record missing unnoticed | M1 |
+| Credentials passing through (the agent's token, in Mode A) | M1 |
+| Personal and business data in arguments | M1 |
+| The agent's path to its tools (doorward is an extra hop) | M1 |
+| Checkpoint signing key | M2 |
+| Rule set integrity | M2 |
+| Upstream credentials held by doorward | M3 |
+| Approval integrity | M4 |
 
 ## Adversaries
 
-| | Who | Can |
-|---|---|---|
-| A-1 | A manipulated agent (prompt-injected, or simply wrong) | Send any bytes to doorward, as often as it likes, with the credentials it holds |
-| A-2 | An insider with database access | Read, change and delete rows; not sign checkpoints, not change the binary |
-| A-3 | A compromised developer laptop | Use every credential on it, call upstreams directly, read local configuration |
-| A-4 | A network attacker | Read and change traffic that is not protected by TLS; replay what they captured |
-| A-5 | A compromised or careless upstream | Lie in tool annotations and descriptions; answer with hostile content |
-| A-6 | A reader of logs or exports without a need to know | See whatever those contain |
+| Who | Can |
+|---|---|
+| Manipulated agent | Send any bytes, any number of times, with the credentials it holds. |
+| Database insider | Read, change, delete rows. Cannot sign checkpoints or change the binary. |
+| Compromised laptop | Use every credential on it and call upstreams directly. |
+| Network attacker | Read, change and replay traffic not protected by TLS. |
+| Bad upstream | Lie in tool annotations; answer with hostile content. |
+| Curious reader | See whatever logs and exports contain. |
 
 ## Threats
 
-| ID | Threat | Adversary | Mitigation | Step | What remains |
+| ID | Threat | By | Mitigation | Step | Remains |
 |---|---|---|---|---|---|
-| T-1 | A record is rewritten after the fact | A-2 | Hash chain (I-7); independent verifier; signed checkpoints kept outside the database | A3, A4, A18 | Before A18, a full rewrite of the chain is detected only against an earlier export. After it, records newer than the last checkpoint can still be replaced. |
-| T-2 | Records are deleted, or the tail is cut off | A-2 | Dense `seq`; checkpoints name the head; the database role doorward uses cannot UPDATE or DELETE | A3, A18 | A database superuser is not bound by the role. Deletion after the last checkpoint is not detected until the next one. |
-| T-3 | Calls pass while nothing is recorded, and nobody notices | Failure, A-2 | Gap records, health status, alert line (I-5) | A10 | The count in a gap record is lost if doorward crashes during the outage; the gap itself is still recorded on restart. |
-| T-4 | The agent calls the upstream directly and never touches doorward | A-1, A-3 | None in Mode A. From Mode B the agent no longer holds the upstream credential; the firm's network policy must refuse other paths. | B5 | Real and stated to every pilot: doorward sees only what passes through it. |
-| T-5 | Doorward and the upstream read one message differently, so the record describes a call that was not the one executed | A-1 | Forward the bytes received (I-8); decide on a copy; treat duplicate member names, invalid UTF-8 and batches as unread (I-9); exact numbers only (P-1); member names matched exactly, never case-insensitively | A2, A5 | An upstream with a lenient or unusual JSON parser can still differ on input doorward accepts. Fuzzing narrows this; it does not close it. |
-| T-6 | An agent claims to be another agent or another person | A-1, A-3 | Mode A records what was claimed with grade `asserted` and never decides on it (I-1). Verified from Mode B. | A7, B1 | In Mode A attribution is only as good as the claim. Reports say so on every line. |
-| T-7 | A credential passing through doorward ends up in the journal or a log | A-6 | Never written anywhere (I-10); headers are not logged, including on error paths; a test searches the journal and the logs for the test credentials | A5, B5 | A core dump or a debugger on the host exposes memory. Host security is the operator's. |
-| T-8 | Argument values leak through the journal | A-2, A-6 | Redacted view and hash by default (I-11); full capture only per tool | A8 | A hash of a low-entropy value (a short ID, a small amount) can be guessed by trying candidates. See open question 1. |
-| T-9 | A hostile string becomes code: script in the HTML report, a forged line in a log, an injected query | A-1, A-5 | Strings are data (P-3): escaped in reports, parameters in SQL, structured logs; length limits on agent-controlled fields | A5, A9 | — |
-| T-10 | Doorward is made to exhaust itself: huge bodies, streams that never end, many slow connections | A-1, A-4 | Body size limit; deadlines on every wait; bounded queues | A5, B3 | A flood from a valid agent still costs the upstream; rate limits are not in the plan. |
-| T-11 | Doorward is used to reach hosts it should not | A-1 | Upstreams come only from configuration (P-2); a request cannot name a destination | A5 | — |
-| T-12 | Traffic is read or changed on the wire | A-4 | TLS to the upstream with certificate verification; TLS in front of doorward is the deployment's, and the quick start says so | A5, A11 | A non-production pilot on plain HTTP exposes tokens on that network. |
-| T-13 | A stolen bearer token is replayed | A-3, A-4 | None before Mode C. Short token lifetimes are the identity provider's. | C2 | Stated in the roadmap as residual until proof of possession. |
-| T-14 | An upstream's annotations mark a destructive tool as read-only | A-5 | Annotations only suggest a tier; a person confirms it; an unknown tool is never `read` by default | A13 | A person can confirm wrongly. |
-| T-15 | A rule is changed directly in the database | A-2 | The rule set version on every record is a digest of the rules in force; changes are journal records | A14, E3 | Between A14 and E3 a change is visible as a new version with no record of who made it. |
-| T-16 | The clock is wrong or set back, so records carry false times | A-2, failure | `ts` is doorward's own clock; its source is documented; checkpoints carry their own time; order is given by `seq`, not by `ts` | A19 | A wrong clock gives wrong times. Order and integrity do not depend on it. |
-| T-17 | The verifier agrees with a faulty writer because they share code | — | The verifier is its own module with minimal dependencies, tested against golden journals | A4 | A shared misreading of this spec. Reduced by the review of the spec itself. |
-| T-18 | A dependency or a release is tampered with | — | The domain and use cases use the standard library alone; signed releases; a weekly vulnerability check | A1, E5 | The Go toolchain and the standard library are trusted. |
-| T-19 | An approver is shown one call and approves another | A-1 | Out of v0. The approval is bound to the canonical call and rendered from it. | B8, B9 | Revised before M4. |
+| T-1 | A record is rewritten | Database insider | Hash chain; independent verifier; signed checkpoints outside the database | A3, A4, A18 | Before A18, a full rewrite shows only against an older export. After, records newer than the last checkpoint can be replaced. |
+| T-2 | Records are deleted or the tail cut | Database insider | `seq` without holes; checkpoints name the head; doorward's database role cannot UPDATE or DELETE | A3, A18 | A superuser ignores the role. Deletion after the last checkpoint shows at the next one. |
+| T-3 | Calls pass unrecorded and nobody notices | Failure, database insider | Gap records; health status; alert line | A10 | A crash during the outage loses the count, not the gap. |
+| T-4 | The agent calls the upstream directly | Agent, laptop | None in Mode A. Mode B takes the upstream credential away from the agent; the firm's network must block other paths. | B5 | Doorward sees only what passes through it. Said to every pilot. |
+| T-5 | Doorward and the upstream read a message differently | Agent | Forward the bytes received; decide on a copy; duplicate members, bad UTF-8 and batches count as unreadable; exact numbers only; member names matched exactly | A2, A5 | An upstream with an unusual JSON parser can still differ. |
+| T-6 | An agent claims to be someone else | Agent, laptop | Mode A records the claim as `asserted` and never decides on it. Verified from Mode B. | A7, B1 | In Mode A attribution is as good as the claim. Reports say so. |
+| T-7 | A credential lands in the journal or a log | Curious reader | Never written; headers never logged, also on errors; a test searches journal and logs for the test credentials | A5, B5 | Memory dumps on the host. |
+| T-8 | Argument values leak through the journal | Database insider, curious reader | Redacted view and hash by default; full capture per tool only | A8 | A hash of a short ID or a small amount can be guessed by trying values. |
+| T-9 | A hostile string becomes code (script in a report, forged log line, injected query) | Agent, bad upstream | Escaped in reports; SQL parameters; structured logs; length limits | A5, A9 | — |
+| T-10 | Exhaustion: huge bodies, endless streams, slow connections | Agent, network attacker | Body size limit; deadlines on every wait; bounded queues | A5, B3 | No rate limits. |
+| T-11 | Doorward is used to reach other hosts | Agent | Upstreams come from configuration only | A5 | — |
+| T-12 | Traffic is read or changed on the wire | Network attacker | TLS to the upstream, certificate verified; TLS in front is the deployment's job | A5, A11 | A pilot on plain HTTP exposes tokens. |
+| T-13 | A stolen bearer token is replayed | Laptop, network attacker | None before Mode C | C2 | Residual until proof of possession. |
+| T-14 | An upstream marks a destructive tool read-only | Bad upstream | Annotations only suggest; a person confirms; unknown is never `read` | A13 | A person can confirm wrongly. |
+| T-15 | A rule is changed directly in the database | Database insider | Rule set version is a digest of the rules; changes are journal records | A14, E3 | Until E3 a change shows as a new version without an author. |
+| T-16 | The clock is wrong or set back | Database insider, failure | Order comes from `seq`, not time; checkpoints carry their own time | A19 | Wrong clock, wrong timestamps. Order and integrity hold. |
+| T-17 | Verifier and writer share a bug | — | Verifier is its own module; golden journals | A4 | A shared misreading of the spec. |
+| T-18 | A dependency or release is tampered with | — | Standard library only in domain and use cases; signed releases; weekly vulnerability check | A1, E5 | Go toolchain is trusted. |
+| T-19 | An approver sees one call and approves another | Agent | Not in v0. Approval is bound to the canonical call and rendered from it. | B8, B9 | Revise before M4. |
 
 ## Out of scope
 
-- What the model decides: prompt injection, a poisoned tool description, a
-  hijacked goal. Doorward bounds what a manipulated agent can do; it does
-  not detect manipulation.
-- What an upstream does with a call doorward let through.
-- Calls that never reach doorward (T-4).
-- An attacker who controls the host doorward runs on, or its binary.
-- Availability under a deliberate flood.
+- What the model decides: prompt injection, poisoned tool descriptions.
+- What an upstream does with a call that was let through.
+- Calls that never reach doorward.
+- An attacker who controls doorward's host or binary.
+- A deliberate flood.
 
 ## Open questions
 
-1. **Plain or keyed hashes of arguments (T-8).** SHA-256 can be recomputed
-   by anyone, which is what lets an auditor check that a given call
-   matches a record, and what lets an insider test guesses. A keyed hash
-   (HMAC) stops guessing and makes the check depend on a key. Proposed:
-   plain SHA-256 in v1, as the roadmap has it, with the residual risk in
-   the pilot's data inventory; revisit if a partner's data protection
-   officer objects.
-2. **The database role in T-2.** Whether doorward runs its migrations
-   under a separate, more privileged role than the one it serves with.
-   Proposed: yes; decided with A3.
-3. **TLS in front of doorward (T-12).** Whether doorward terminates TLS
-   itself or always sits behind the firm's ingress. Proposed: both
-   supported, plain HTTP only when bound to loopback or switched on
-   explicitly; decided with A5.
+| # | Question | Proposed |
+|---|---|---|
+| 1 | T-8: plain SHA-256 of arguments, or a keyed hash? Plain lets an auditor check a call against a record, and lets an insider test guesses. | Plain in v1. Name the risk in the pilot's data inventory. |
+| 2 | T-2: separate database roles for migrations and for serving? | Yes. Decide in A3. |
+| 3 | T-12: does doorward terminate TLS itself? | Support both. Plain HTTP only on loopback or by explicit switch. Decide in A5. |

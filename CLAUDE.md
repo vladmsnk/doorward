@@ -41,6 +41,9 @@ session must not get wrong.
   to the spec. No comment that restates a name, narrates the next line or
   records how the code came to be. When a comment seems needed, try a
   better name or a smaller function first.
+- **Documents.** No filler. Tables and short bullets, made to be skimmed. A
+  section stands on its own: no "see below", no pointer elsewhere for
+  something that fits in a line. Say a thing once.
 - **Pull requests.** One roadmap step, one concern. At most about 400
   changed lines of Go outside tests; split before going over. Fill in the
   pull request template, including "Invariants touched", "Negative tests
