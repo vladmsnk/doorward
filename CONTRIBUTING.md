@@ -26,92 +26,114 @@ assistance is disclosed, not hidden:
 - Every commit is authored and signed off by the person who submits it,
   who answers for it under the DCO. An AI cannot certify the DCO, so a
   commit authored, committed or signed off by an AI identity is refused.
-- Commits carry no AI attribution trailer (`Co-Authored-By:` naming an
-  assistant, `Claude-Session:`): the person who signs off is the
-  contributor. This section and the README are where the assistance is
-  stated.
+- Commits and pull requests carry no AI attribution: no `Co-Authored-By:`
+  naming an assistant, no `Claude-Session:` trailer, no credit in the
+  message. The person who signs off is the contributor. This section and
+  the README are where the assistance is stated.
+- The assistant drafts code and tests. The invariants in a specification
+  are written and changed by a person.
 
 ## Development setup
 
-Go 1.26 and, for `make lint`, golangci-lint v2.15 or later. The store tests need
-PostgreSQL 16: `make test-db` starts a throwaway one and prints the
-`DOORWARD_TEST_POSTGRES_DSN` to export; without that variable they skip.
+Go 1.26 and, for `make lint`, golangci-lint v2.15 or later.
 
 ```sh
-make ci      # tidy, fmt, vet, lint, tests, examples
+make hooks   # once per clone
+make ci      # tidy, fmt, vet, lint, tests with the race detector
+make fuzz    # every fuzz target, 30 s each (FUZZTIME=5m for longer)
 make build   # bin/doorward
 ```
 
-## Before you push
+Run `make ci` before you push. CI runs the same, plus the fuzz targets and
+a check of the release configuration.
 
-```sh
-make ci
-```
+## How we write code
 
-It runs what CI runs: `go mod tidy -diff`, gofmt, `go vet`, golangci-lint,
-the tests with the race detector, and validation of every example through the
-CLI.
+The aim of every rule here is that a change can be reviewed line by line
+by one person.
 
-## Updating dependencies
+### Clean architecture
 
-Dependencies are updated by a person, in a signed-off commit like any
-other: a bot's commits cannot pass the sign-off check. The Dependencies
-workflow runs `govulncheck` every week and whenever `go.mod` changes, and
-lists the direct dependencies with a newer release in its summary. Update
-with `go get MODULE@VERSION`, then `go mod tidy` and `make ci`.
+The layers, what each may import, and how to add a component are in
+[docs/architecture.md](docs/architecture.md). In short:
 
-## Changing a schema
+- the domain is pure: types and functions, no I/O, no clock, no globals;
+- a use case declares the ports it needs as interfaces;
+- an adapter implements ports for one technology and holds no rules;
+- `cmd/doorward` is the only place that wires them together;
+- third-party libraries stay in adapters and `cmd`.
 
-A schema change is one change across four places, in the same commit:
+`golangci-lint` refuses an import that breaks the layer rule.
 
-1. the JSON Schema in `schema/v0`;
-2. the Go type in `api/v0`; the drift test fails until the two agree on
-   field names, on what is required (required fields are not `omitempty`,
-   optional ones are) and on enum members;
-3. an example in `examples/v0` that uses the new field, if it is new;
-4. a case for each rule the change adds, showing that a document breaking
-   it is rejected: in `TestInvalidDocuments` for a rule in the schema, in
-   `TestRuleChecks` for a rule in the type's `Check` method.
+### Comments
 
-From the first tagged release on, a v0 change must keep accepting every
-document the previous release accepted: it may add an optional field or an
-enum member. Removing a field, making one required, or narrowing a pattern
-or an enum is a new version. Until that release, v0 is a draft and may still
-change in any way.
+Write a comment only for what the code cannot say:
+
+- an invariant the code relies on or protects;
+- a security reason ("forward the bytes that were evaluated, not a
+  re-encoding");
+- a constraint that would surprise a reader, with its cause;
+- a pointer to the specification section the code implements.
+
+Do not write a comment that restates a name, narrates what the next lines
+do, or records how the code came to be: the commit message is for that.
+An exported identifier gets a doc comment when its name and signature do
+not already say what a caller needs. When a comment seems necessary, try a
+better name or a smaller function first.
+
+### Tests
+
+- Negative cases first, table-driven: what must be refused, and with which
+  reason.
+- Fuzz targets (`go test -fuzz`) for parsers and the canonical encoder.
+- Property tests for the journal: the chain verifies if and only if it is
+  unmodified.
+- Golden files for records and reports, one set per schema version.
+- The race detector is always on.
+
+### Dependencies
+
+The standard library first. A new dependency is named and justified in the
+pull request that adds it. Dependencies are updated by a person, in a
+signed-off commit like any other: a bot's commits cannot pass the sign-off
+check. The Dependencies workflow runs `govulncheck` every week and whenever
+`go.mod` changes. Update with `go get MODULE@VERSION`, then `go mod tidy`
+and `make ci`.
+
+## The trusted core
+
+Some packages carry the product's promise: the canonical encoder, the
+journal and its verifier, the parser of the evaluated copy of a call,
+attribution and token validation, rule evaluation, the enforcement switch,
+credential sealing, approval binding, checkpoint signing. The
+[roadmap](docs/ROADMAP.md#47-trusted-core-vs-disposable) keeps the list.
+
+For these:
+
+1. a specification in `/spec` is written and reviewed **before** the code;
+2. the pull request names the invariants it touches;
+3. it adds negative tests, and fuzz or property tests where the spec asks;
+4. a change to a record's shape or hashing is a new schema version, and
+   the verifier keeps accepting every earlier one.
+
+## Pull requests
+
+- One [roadmap](docs/ROADMAP.md) step per pull request, and one concern.
+- At most about 400 changed lines of Go outside tests. Split a larger
+  change before review, not during it.
+- Fill in the template: what changed, the invariants touched, the negative
+  tests added, and how a reviewer validates it.
+- A change that affects evidence (a record, a hash, a report) says so in
+  the description.
 
 ## Repository layout
 
 ```
-cmd/doorward/            main: names the build and runs internal/cmd
-cmd/demo-ledger/         a small MCP server to try the gateway against
-api/v0/                  Go types of the v0 documents
-internal/cmd/            the CLI: validate, import mcp, grant mint|verify, journal export|verify, master-key, version
-internal/cmd/server/     doorward serve: the listeners, the journal follower, shutdown
-internal/driver/         the registry that builds the box; config/ holds serve's settings
-internal/configuration/  manifests, agents, mandates, secrets: storage, cache, rules, Admin API routes
-internal/grant/          signing, verifying and issuing grants
-internal/consent/        consents users give
-internal/approval/       approval requests for held calls
-internal/journal/        the hash-chained journal: export, follower, Admin API route
-internal/jwk/            signing keys: create, rotate, retire, JWK Set
-internal/budget/         budgets: draws, allowances, exhaustion
-internal/core/           the decision core: subset, sensitivity and budget checks
-internal/policy/         comparing permissions: tiers, constraints, "within"
-internal/pdp/            the decision point and its AuthZEN evaluation endpoint
-internal/gateway/        the thin MCP gateway
-internal/mcp/            the MCP client: the handshake and tools/list, for import
-internal/persistence/    the Persister; sql/ implements it on PostgreSQL, with migrations
-internal/x/              storage errors, HTTP helpers, provider interfaces, the Admin API router
-internal/sealer/         AES-256-GCM sealing under the master key
-internal/telemetry/      OpenTelemetry tracing, when an endpoint is configured
-internal/ids/            record IDs: prefix_ULID
-internal/testhelpers/    for tests: a registry and a store on the test database, the examples
-internal/demoledger/     the demo MCP server
-schema/                  the embedded schemas, the validator, strict YAML/JSON reading
-schema/v0/               the JSON Schemas
-examples/v0/             valid examples of every document
-scripts/                 check-dco.sh, verify-journal.py (an independent journal verifier), hooks/
+cmd/doorward/        composition root: names the build, wires adapters to use cases
+internal/domain/     records, actors, tools, rules: pure types and functions
+internal/app/        use cases and the ports they need
+internal/adapter/    one package per technology; today: cli
+spec/                a specification per trusted-core package (from roadmap step A0)
+docs/                roadmap, architecture, releases
+scripts/             check-dco.sh, fuzz.sh, hooks/
 ```
-
-How the packages fit together, and how to add one, is in
-[docs/architecture.md](docs/architecture.md).
