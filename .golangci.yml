@@ -4,6 +4,7 @@ linters:
   default: standard
   enable:
     - copyloopvar
+    - depguard
     - errorlint
     - gosec
     - misspell
@@ -12,25 +13,32 @@ linters:
     - unparam
   settings:
     errcheck:
-      # Writing the CLI's own output to stdout or stderr: there is nothing to
-      # do with a failed write.
+      # A failed write of the CLI's own output leaves nothing to do.
       exclude-functions:
         - fmt.Fprint
         - fmt.Fprintf
         - fmt.Fprintln
-  exclusions:
-    rules:
-      # Tests read and write their fixtures at paths they build themselves
-      # (G304, and its taint-tracking form G703), run tools found on PATH
-      # (python3 for the independent journal verifier), and use example
-      # credentials such as the demo ledger's key (G101).
-      - path: _test\.go
-        linters: [gosec]
-        text: G304|G703|G204|G101
-      # The test helpers read the example documents the same way.
-      - path: internal/testhelpers/
-        linters: [gosec]
-        text: G304
+    # The dependency rule of docs/architecture.md: adapter -> app -> domain.
+    # Third-party libraries stay in adapters and cmd. Tests are exempt.
+    depguard:
+      rules:
+        domain:
+          list-mode: strict
+          files:
+            - "**/internal/domain/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/vladmsnk/doorward/internal/domain
+        app:
+          list-mode: strict
+          files:
+            - "**/internal/app/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/vladmsnk/doorward/internal/domain
+            - github.com/vladmsnk/doorward/internal/app
 
 formatters:
   enable:

@@ -1,6 +1,6 @@
 name: Release
 
-# A tag such as v0.0.1-test.1 produces a signed prerelease (F01); a tag
+# A tag such as v0.0.1-test.1 produces a signed prerelease; a tag
 # without a suffix produces a release.
 on:
   push:

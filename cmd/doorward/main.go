@@ -1,13 +1,10 @@
-// Command doorward is the box's command-line tool: it validates documents,
-// runs the box, and signs and verifies grants. The commands are in
-// internal/cmd; this file only names the build.
 package main
 
 import (
 	"os"
 	"runtime/debug"
 
-	"github.com/vladmsnk/doorward/internal/cmd"
+	"github.com/vladmsnk/doorward/internal/adapter/cli"
 )
 
 // Set by the release build (see .goreleaser.yaml).
@@ -17,24 +14,29 @@ var (
 )
 
 func main() {
-	os.Exit(cmd.Run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, versionString()))
+	os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr, buildVersion()))
 }
 
-// versionString reports the release version, or the VCS revision for a
-// development build.
-func versionString() string {
-	v, c := version, commit
+func buildVersion() string {
+	c := commit
 	if c == "" {
-		if info, ok := debug.ReadBuildInfo(); ok {
-			for _, s := range info.Settings {
-				if s.Key == "vcs.revision" {
-					c = s.Value
-				}
-			}
+		c = vcsRevision()
+	}
+	if c == "" {
+		return version
+	}
+	return version + " (" + c + ")"
+}
+
+func vcsRevision() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return ""
+	}
+	for _, s := range info.Settings {
+		if s.Key == "vcs.revision" {
+			return s.Value
 		}
 	}
-	if c == "" {
-		return "doorward " + v
-	}
-	return "doorward " + v + " (" + c + ")"
+	return ""
 }
