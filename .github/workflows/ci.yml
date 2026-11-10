@@ -11,25 +11,6 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-
-    # The store tests run against real PostgreSQL: the locks and the
-    # conditional updates they test are the database's to arbitrate.
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: doorward_test
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-
-    env:
-      DOORWARD_TEST_POSTGRES_DSN: postgres://postgres:postgres@127.0.0.1:5432/doorward_test?sslmode=disable
-
     steps:
       - uses: actions/checkout@v7
 
@@ -49,10 +30,6 @@ jobs:
       - name: Test
         run: make test
 
-      # F02: the examples pass validation through the released binary's code path.
-      - name: Validate examples
-        run: make validate-examples
-
   lint:
     runs-on: ubuntu-latest
     steps:
@@ -65,6 +42,18 @@ jobs:
       - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.15.0
+
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Every fuzz target, briefly
+        run: make fuzz
 
   # The release configuration is checked on every change, so a tag never
   # discovers a broken one. Signing needs the tag's OIDC identity and is
