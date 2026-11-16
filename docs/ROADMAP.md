@@ -11,11 +11,20 @@ primary source before it appears in customer-facing material (step A17).
 
 ## Where we are
 
-| Step | | State |
+Order changed on 16 Nov 2026: build what runs end to end first, harden it
+after. The first journal is a file; PostgreSQL comes after the first demo.
+
+| Order | Step | State |
 |---|---|---|
-| A1 | Repo + CI skeleton: module, lint with the layer rule, race tests, fuzz job, release signing | done |
-| A0 | Spec pack in [`/spec`](../spec/README.md): invariants, glossary, fail modes, threat model v0, record schema v1 | done, except the review by a person outside the project |
-| A2 | Canonical record + RFC 8785, in three pull requests | done: the encoder (`internal/domain/canonical`); the record types, digests and the chain (`internal/domain/record`). **Next**: checking a record against the schema before it is sealed |
+| 1 | A0 Spec pack, A1 Skeleton | done; the outside review of the spec pack is open |
+| 2 | A2 Canonical encoder; record types, digests, chain | done |
+| 3 | A3a Journal file | **next** |
+| 4 | A8 Redaction | |
+| 5 | A5 Pass-through proxy | |
+| 6 | A7 Attribution | |
+| 7 | A9 Inventory report | |
+| 8 | A11 Quick start | **first demo: hand it to a partner** |
+| 9 | A4 Verifier, A6 Outcome records, A2c Record checked against the schema, A3b PostgreSQL, A10 Logging-failure detection | hardening, before M1 exits |
 
 The v1 implementation was removed. It stays in the history up to commit
 `b10976c` and on the branch `deprecated-v1`.
@@ -78,7 +87,7 @@ Legend: **D** = direct textual hook (the text requires this kind of artefact for
 | RTS 2024/1774 Art. 21(c): user accountability: limit generic/shared accounts, users identifiable for actions "at all times" | D→I | Every journal entry carries agent + on-behalf-of principal; shared-credential use flagged | A→B | A7, B7 |
 | RTS 2024/1774 Art. 21(e): roles for granting, reviewing, revoking access; withdrawal "without undue delay"; privileged access on a need-to-use basis | D→I | Access-review export; kill-switch records with timestamp to effect; rule change history | B | B4, E1, E3 |
 | RTS 2024/1774 Art. 21(f)(ii): strong authentication for privileged access and access to ICT assets supporting critical or important functions | I | Identity grade; per-rule minimum grade (e.g., "payments tool requires idp-verified + MFA amr") | B/C | B1, C2 |
-| RTS 2024/1774 Art. 12(2): identify events to log, retention, measures to secure logs; log access-control and identity-management events; protect logging "against tampering, deletion, and unauthorised access"; "measures to detect a failure of logging systems" | D | Hash-chained journal; independent verifier; signed checkpoints exported to customer WORM; gap/failure records; configured retention | A | A3, A4, A10, A18, A19 |
+| RTS 2024/1774 Art. 12(2): identify events to log, retention, measures to secure logs; log access-control and identity-management events; protect logging "against tampering, deletion, and unauthorised access"; "measures to detect a failure of logging systems" | D | Hash-chained journal; independent verifier; signed checkpoints exported to customer WORM; gap/failure records; configured retention | A | A3a, A3b, A4, A10, A18, A19 |
 | DORA Art. 10 + RTS 2024/1774 Art. 24: detect anomalous activities | I | SIEM stream of decisions; would-deny/deny spikes; new-agent/new-tool events | A | A16 |
 | DORA Arts. 17–19 + Delegated Reg. (EU) 2025/301 Art. 5 (4h after classification / ≤24h after awareness; intermediate within 72h; final within one month) + ITS (EU) 2025/302 templates | I | Incident reconstruction pack: all agent actions in a window/correlation, with verification proof | A/B | E2 |
 | DORA Arts. 24–25: resilience testing | I | Customer-runnable negative test suite ("this agent cannot call X") with signed results | B | E4 |
@@ -169,20 +178,29 @@ Effort is focused days for one person. "Core" = trusted core; "Disp." = disposab
 
 Demo: *An "invoice assistant" agent in a sandbox calls an internal `invoices` MCP server (list_invoices, get_invoice, create_payment_draft) through the proxy. The partner runs `doorward verify` on the exported journal and `doorward report inventory`.*
 
+**To the first demo (≈ 12 days)**
+
 | ID | Step (days) | Why | Build / explicitly left out | Deps | Validate (+ / −) | Unlocks | Core? / Seams |
 |---|---|---|---|---|---|---|---|
 | A0 | Spec pack (3) | Strong basis before code | Threat model v0, record schema v1 spec, glossary, fail-mode table / no code | — | Peer review by one external IAM person | Everything | Core / living docs |
 | A1 | Repo + CI skeleton (1) | Reviewable increments | Go module, lint, race tests, fuzz job, release signing stub / no features | A0 | CI green; failing lint blocks merge | — | Disp. |
 | A2 | Canonical record + RFC 8785 (2) | Evidence must be byte-stable | `record` package, JCS encoder, schema_version / no storage | A1 | + golden files; − fuzz: no panics, number edge cases, duplicate keys rejected | Art. 12 basis | Core / schema additive only |
-| A3 | Append-only journal on PostgreSQL (3) | The invariant | Single-writer append with `seq`, `prev_hash`, one transaction per record; DB role without UPDATE/DELETE / no checkpoints yet | A2 | + 10k appends verify; − concurrent writers keep strict order; manual UPDATE detected by verifier | L1 evidence base | Core / storage behind interface (allows file/WORM later) |
-| A4 | Independent verifier (2) | "Anyone can verify offline" | Separate tiny module reading JSON Lines export / no DB access | A2 | + verifies exports; − flipped byte, deleted line, reordered lines all fail with position | Auditor trust | Core |
-| A5 | MCP Streamable HTTP pass-through, one upstream (3) | Zero-change install | Reverse proxy forwarding exact bytes; parse a *copy* for method/tool/args; supports 2025-11-25 and stateless 2026-07-28 framing / no tools/list filtering, no auth | A1 | + conformance: real client works unchanged; − malformed JSON forwarded untouched in observe and recorded as `unparsed` | Mode A | Core (parser) + Disp. (proxy glue) / transport adapter seam |
-| A6 | Streaming (SSE) + outcome correlation (2) | Record what happened, not just what was asked | Correlate response/stream end to `attempt_id`; outcome record / no result-content storage | A5 | + streamed responses unaffected (latency p99 overhead measured); − dropped stream → outcome `unknown` | AIMM "execution attempt" | Core |
-| A7 | Attribution v0, grade `asserted` (2) | Attribution before authorization | Extract unverified JWT claims (sub, azp/client_id, act), MCP clientInfo, user-agent, source IP / no validation | A5 | + known test tokens attributed; − garbage token → `unknown` actor, still forwarded | Art. 21(c) inputs | Core / grade enum fixed now |
+| A3a | Journal file (2) | A first demo without a database | Append-only JSON Lines file behind the journal interface; single writer; a record is on disk before its call is forwarded; on start the last line must verify / no PostgreSQL, no rotation, no checkpoints | A2 | + 10k appends verify; − a second writer is refused; − a changed last line stops the start | First demo | Core / storage behind interface |
 | A8 | Argument redaction by default (1) | GDPR and bank DPO | Redacted view (keys + types + selected paths) + SHA-256 of canonical args / no full capture | A2 | + hash stable across key order; − PII fixtures absent from DB | Pilot acceptability | Core |
-| A9 | Inventory report (2) | First thing a reviewer wants | CLI → HTML/CSV: agents, principals, servers, tools, counts, first/last seen / no UI server | A3, A7 | + golden report; − empty journal renders | Art. 8 (I) | Disp. |
-| A10 | Logging-failure detection (1) | RTS Art. 12 "detect a failure of logging systems" | Gap markers, health endpoint, alert log line / no paging integration | A3 | + kill DB mid-run → gap recorded on recovery; − no silent loss in chaos test | Art. 12 (D) | Core |
-| A11 | Quick start (2) | Design partner can run it alone | docker-compose, single YAML config, sample upstream, README / no Helm | A5–A10 | Fresh VM to first verified journal in under 30 min | Pilot kit v0 | Disp. |
+| A5 | MCP Streamable HTTP pass-through, one upstream (3) | Zero-change install | Reverse proxy forwarding exact bytes; parse a *copy* for method/tool/args; supports 2025-11-25 and stateless 2026-07-28 framing; streams pass through unchanged; the decision record goes to the journal before the call is forwarded / no outcome records, no tools/list filtering, no auth | A3a, A8 | + conformance: real client works unchanged; − malformed JSON forwarded untouched in observe and recorded as `unparsed`; an OAuth-protected upstream is tried with Claude Code and VS Code and the result written down | Mode A | Core (parser) + Disp. (proxy glue) / transport adapter seam |
+| A7 | Attribution v0, grade `asserted` (2) | Attribution before authorization | Extract unverified JWT claims (sub, azp/client_id, act), MCP clientInfo, user-agent, source IP / no validation | A5 | + known test tokens attributed; − garbage token → `unknown` actor, still forwarded | Art. 21(c) inputs | Core / grade enum fixed now |
+| A9 | Inventory report (2) | First thing a reviewer wants | CLI → HTML/CSV: agents, principals, servers, tools, counts, first/last seen / no UI server | A3a, A7 | + golden report; − empty journal renders | Art. 8 (I) | Disp. |
+| A11 | Quick start (2) | Design partner can run it alone | docker-compose, single YAML config, sample upstream, README / no Helm | A5, A7–A9 | Fresh VM to first verified journal in under 30 min | Pilot kit v0 | Disp. |
+
+**Hardening, before M1 exits (≈ 9 days)**
+
+| ID | Step (days) | Why | Build / explicitly left out | Deps | Validate (+ / −) | Unlocks | Core? / Seams |
+|---|---|---|---|---|---|---|---|
+| A4 | Independent verifier (2) | "Anyone can verify offline" | Separate tiny module reading JSON Lines export / no DB access | A2 | + verifies exports; − flipped byte, deleted line, reordered lines all fail with position | Auditor trust | Core |
+| A6 | Outcome records for streamed and plain answers (2) | Record what happened, not just what was asked | Correlate response/stream end to `attempt_id`; outcome record / no result-content storage | A5 | + streamed responses unaffected (latency p99 overhead measured); − dropped stream → outcome `unknown` | AIMM "execution attempt" | Core |
+| A2c | Record checked against the schema (1) | A broken record must never become evidence | `Seal` refuses a record that breaks `spec/record.md`: a missing member, a value outside its list, text that is not valid UTF-8 / no new members | A2 | − one refused record per rule | — | Core |
+| A3b | Append-only journal on PostgreSQL (3) | The invariant | Same journal interface as A3a. Single-writer append with `seq`, `prev_hash`, one transaction per record; DB role without UPDATE/DELETE / no checkpoints yet | A3a | + 10k appends verify; − concurrent writers keep strict order; manual UPDATE detected by verifier | L1 evidence base | Core / storage behind interface (allows file/WORM later) |
+| A10 | Logging-failure detection (1) | RTS Art. 12 "detect a failure of logging systems" | Gap markers, health endpoint, alert log line / no paging integration | A3a | + kill DB mid-run → gap recorded on recovery; − no silent loss in chaos test | Art. 12 (D) | Core |
 
 **Exit M1:** one design partner (or friendly engineer at a fintech) runs it outside production against one MCP server; the verifier passes on their export.
 
@@ -196,10 +214,10 @@ Demo: *"Internal support agent" with a CRM MCP server: the report shows it calle
 | A13 | Tool catalogue from tools/list (2) | Safe-by-default tiers | Capture tools/list responses; propose tier: readOnlyHint→read, destructiveHint or unknown→write; human confirms; versioned / annotations never trusted for enforcement | A12 | + new tool appears as `unreviewed`; − tool description change → new version event | Art. 8 (I) | Core (tiering) |
 | A14 | Rule set v0 in shadow (3) | Least privilege expressed as data | Closed vocabulary: subject selector × tool selector × effect (allow/deny), tier defaults, `enforcement: shadow`; rule_set_version stamped / no argument constraints yet | A13 | + property: same input+version → same decision; − overlapping rules resolve deny-overrides | Art. 21(a) | Core / vocabulary extended later, never a language |
 | A15 | Would-have-denied + least-privilege report (2) | Converts observation to a decision | Per agent: tools exposed vs used vs would-deny; suggested rule diff / no auto-apply | A14 | golden report | Art. 21(a), (e) inputs | Disp. |
-| A16 | SIEM export (2) | Banks live in Splunk/Sentinel | JSON Lines tail + syslog/OTLP logs; field dictionary / no OCSF yet | A3 | + Splunk/Sentinel ingest sample; − back-pressure doesn't block proxy | Art. 10 (I) | Disp. |
+| A16 | SIEM export (2) | Banks live in Splunk/Sentinel | JSON Lines tail + syslog/OTLP logs; field dictionary / no OCSF yet | A3a | + Splunk/Sentinel ingest sample; − back-pressure doesn't block proxy | Art. 10 (I) | Disp. |
 | A17 | Evidence pack v0 (2) | The "compliant" half of the value | Zip: journal segment, verifier binary, tool catalogue, rule versions, evidence sheet mapping to the Section 3 rows (DORA RTS, CSA AICM IAM-19, FINOS MI-18) / no certification claims | A4, A15 | Second-line reviewer at a partner can follow it unaided | Questionnaire answers | Disp. (content) |
-| A18 | Signed checkpoints, externally anchored (3) | Defeats DBA rewrite; "enough" for first audits | Every N minutes sign (seq, head_hash, ts) with Ed25519 key from file/KMS outside DB; push to customer-chosen sink (S3 Object Lock bucket or SIEM) / no Merkle inclusion proofs, no RFC 3161 TSA | A3, A4 | + verifier checks checkpoints; − DB rewrite after checkpoint detected | Art. 12 tamper protection (D) | Core / sink interface; Merkle can be added behind it |
-| A19 | Retention and time (1) | Art. 12 retention; reconstructability | Configurable retention with deletion recorded as an event; clock-source documented / no legal hold | A3 | − deletion before retention refused | Art. 12 | Core |
+| A18 | Signed checkpoints, externally anchored (3) | Defeats DBA rewrite; "enough" for first audits | Every N minutes sign (seq, head_hash, ts) with Ed25519 key from file/KMS outside DB; push to customer-chosen sink (S3 Object Lock bucket or SIEM) / no Merkle inclusion proofs, no RFC 3161 TSA | A3b, A4 | + verifier checks checkpoints; − DB rewrite after checkpoint detected | Art. 12 tamper protection (D) | Core / sink interface; Merkle can be added behind it |
+| A19 | Retention and time (1) | Art. 12 retention; reconstructability | Configurable retention with deletion recorded as an event; clock-source documented / no legal hold | A3b | − deletion before retention refused | Art. 12 | Core |
 
 **Gate G1 (before any Mode B work):** ≥2 design partners ran Mode A for ≥2 weeks on real (non-prod) agent traffic; ≥2 independently named a specific operation they want blocked or gated; one second-line/audit person said the evidence pack answers a real question. *Change of plan if:* nobody routes real agents through it (adoption friction → invest in client config templates, or pivot to an "evidence bridge" for AI vendors selling to banks); or partners only want reports (→ stay evidence-first longer and delay enforcement).
 
@@ -241,7 +259,7 @@ Demo: *An auditor receives an incident pack for "agent X, 14:00–16:00" and ver
 |---|---|---|---|---|---|---|---|
 | E1 | Access review export (2) | Art. 21(e) reviewing | Per agent: rules, last used, unused permissions, reviewer attestation recorded in journal / no workflow engine | B2 | golden export | Art. 21(e) | Disp. |
 | E2 | Incident reconstruction pack (3) | DORA clock | Query by window/agent/trace → bundle with verification proof and field mapping to the ITS 2025/302 incident-report fields the firm fills in / no auto-submission | A17 | + rebuild in <10 min for 1M records | Arts. 17–19 (I) | Disp. |
-| E3 | Admin changes journalled (2) | Change-management logging category in Art. 12 | Every rule/config change is a journal record with actor / no GitOps | A3 | − direct DB rule edit detected (hash of active rule set mismatch) | Art. 12 | Core |
+| E3 | Admin changes journalled (2) | Change-management logging category in Art. 12 | Every rule/config change is a journal record with actor / no GitOps | A3b | − direct DB rule edit detected (hash of active rule set mismatch) | Art. 12 | Core |
 | E4 | Customer-runnable negative test suite (2) | Testing evidence | `doorward selftest` replays "must deny" cases against live config, signs the results / no pentest | B2 | + fails when a rule is loosened | Arts. 24–25 (I) | Disp. |
 | E5 | Helm chart, hardened image, SBOM, signed releases (3) | Bank platform onboarding | Non-root distroless image, Helm values, cosign signatures / no operator | A11 | Installs on kind and OpenShift-like restricted SCC | Pilot kit | Disp. |
 | E6 | Active-passive HA doc + test (2) | Gateway is now on the path | Two replicas, leader-held journal writer, documented RTO / no multi-region | B3 | Failover test with no chain fork | Pilot kit | Core (writer election) |
@@ -310,6 +328,7 @@ Not needed for a pilot: SOC 2 report, multi-region HA, GUI admin console, 24×7 
 
 | Risk | What to watch | Trigger to change plan |
 |---|---|---|
+| MCP clients bind their token to the server's URL, so pointing a client at the proxy may break login or the upstream's token check for OAuth-protected servers. Servers with a static API key are not affected | The test in A5 with Claude Code and VS Code | If it breaks: the proxy rewrites the server's protected-resource metadata, or first pilots are limited to API-key upstreams and the limit is stated |
 | Clients that can't be pointed at a proxy (claude.ai connectors, ChatGPT, Copilot Studio with vendor-hosted connectors) | Which clients partners actually use | If >50% of partner agent traffic is SaaS-to-SaaS, the gateway must sit in front of the *upstream* (as a reverse proxy the vendor connects to); validate in G1 |
 | stdio and local tools invisible to gateway | Share of local servers in A13 inventory | Pull G3 forward |
 | Non-MCP agent traffic (direct REST, shell) | Partners' agent architectures | G4 (HTTP gateway) or accept the scope limit in writing |

@@ -23,7 +23,7 @@ is a negative test, added by the step in the last column.
 
 | # | Situation | Observe | Enforce | Step |
 |---|---|---|---|---|
-| F-12 | The journal's last record does not verify | Do not start. | Same. | A3 |
+| F-12 | The journal's last record does not verify | Do not start. | Same. | A3a |
 | F-13 | The rule set does not load | Start. Record `would_decision.effect = not_evaluated`. | Do not start. | A14, B2 |
 | F-14 | No upstream configured, or an invalid one | Do not start. | Same. | A5 |
 
