@@ -2,8 +2,7 @@
 
 One JSON object per journal line.
 
-Proposed additions to the roadmap's field list: `kind`, `hash`,
-`request.*`.
+Beyond the roadmap's field list, and agreed: `kind`, `hash`, `request.*`.
 
 ## Every record
 
@@ -32,7 +31,7 @@ hash = "sha256:" + hex(SHA-256(canonical form of the record without "hash"))
 Canonical form is RFC 8785, in UTF-8. `prev_hash` is inside the hashed
 content, so each hash covers every record before it.
 
-**Exact numbers (proposed, P-1).** RFC 8785 writes a number as its double.
+**Exact numbers (P-1).** RFC 8785 writes a number as its double.
 Arguments are hashed only if every number survives that unchanged:
 
 | In the request | Canonical | Hashed? |

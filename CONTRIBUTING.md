@@ -138,10 +138,10 @@ For these:
 
 ```
 cmd/doorward/        composition root: names the build, wires adapters to use cases
-internal/domain/     records, actors, tools, rules: pure types and functions
+internal/domain/     pure types and functions; today: canonical (the encoder hashes are taken over)
 internal/app/        use cases and the ports they need
 internal/adapter/    one package per technology; today: cli
-spec/                invariants, glossary, fail modes, threat model, record schema; later a spec per trusted-core package
+spec/                invariants, glossary, fail modes, threat model, record schema, and a spec per trusted-core package
 docs/                roadmap, architecture, releases
 scripts/             check-dco.sh, fuzz.sh, hooks/
 ```
