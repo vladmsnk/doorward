@@ -15,7 +15,7 @@ primary source before it appears in customer-facing material (step A17).
 |---|---|---|
 | A1 | Repo + CI skeleton: module, lint with the layer rule, race tests, fuzz job, release signing | done |
 | A0 | Spec pack in [`/spec`](../spec/README.md): invariants, glossary, fail modes, threat model v0, record schema v1 | done, except the review by a person outside the project |
-| A2 | Canonical record + RFC 8785, in two pull requests | the encoder (`internal/domain/canonical`) is done; the record types and their hash are **next** |
+| A2 | Canonical record + RFC 8785, in three pull requests | done: the encoder (`internal/domain/canonical`); the record types, digests and the chain (`internal/domain/record`). **Next**: checking a record against the schema before it is sealed |
 
 The v1 implementation was removed. It stays in the history up to commit
 `b10976c` and on the branch `deprecated-v1`.

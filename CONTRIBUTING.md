@@ -138,7 +138,7 @@ For these:
 
 ```
 cmd/doorward/        composition root: names the build, wires adapters to use cases
-internal/domain/     pure types and functions; today: canonical (the encoder hashes are taken over)
+internal/domain/     pure types and functions; today: canonical (the encoder hashes are taken over), record (journal lines and their chain)
 internal/app/        use cases and the ports they need
 internal/adapter/    one package per technology; today: cli
 spec/                invariants, glossary, fail modes, threat model, record schema, and a spec per trusted-core package

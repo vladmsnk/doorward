@@ -28,7 +28,7 @@ RFC 8785, in UTF-8:
 | Not JSON per RFC 8259: trailing comma, leading zero, `NaN`, a raw control character in a string, anything after the value, a byte order mark | `ErrSyntax` | `invalid_json` |
 | Invalid UTF-8 anywhere | `ErrInvalidUTF8` | `invalid_utf8` |
 | A `\u` escape that is a lone surrogate | `ErrInvalidUTF8` | `invalid_utf8` |
-| Two members of one object with the same name, after escapes are decoded (`"a"` and `"a"` are the same) | `ErrDuplicateKey` | `duplicate_key` |
+| Two members of one object with the same name, after escapes are decoded (`"a"` and `"\u0061"` are the same) | `ErrDuplicateKey` | `duplicate_key` |
 | A number that is not exact | `ErrNumberNotExact` | `number_not_exact` |
 | Objects and arrays nested more than 128 deep | `ErrTooDeep` | `too_large` |
 

@@ -190,6 +190,20 @@ The two records below are in [examples/journal-v1.jsonl](examples/journal-v1.jso
 }
 ```
 
+## In code
+
+Package `internal/domain/record`. Pure: no I/O, no clock.
+
+| Function | Does |
+|---|---|
+| `Seal(record, previous)` | Sets `schema_version`, `kind`, `seq`, `prev_hash` and `hash`, whatever the caller put there. Returns the line in canonical form. `ts` is the caller's |
+| `Check(line, previous)` | Passes if the hash matches the content and `seq` and `prev_hash` continue the chain. Fails with `ErrMalformed`, `ErrHashMismatch` or `ErrBrokenLink` |
+| `ArgumentsDigest(arguments)` | `args.sha256_of_canonical` |
+| `LogicalOpID(server, tool, arguments)` | `logical_op_id` |
+
+Not implemented yet: `Seal` does not check a record's members against this
+schema (required members, enumerations, valid UTF-8).
+
 ## Not defined yet
 
 | What | Step |
