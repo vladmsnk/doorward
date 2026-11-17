@@ -40,6 +40,13 @@ linters:
             - github.com/vladmsnk/doorward/internal/domain
             - github.com/vladmsnk/doorward/internal/app
 
+  exclusions:
+    rules:
+      # Tests read and write files at paths they build themselves.
+      - path: _test\.go
+        linters: [gosec]
+        text: G304|G306
+
 formatters:
   enable:
     - gofmt
