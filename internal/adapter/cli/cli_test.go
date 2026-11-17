@@ -10,6 +10,12 @@ import (
 func testDeps() Deps {
 	return Deps{
 		Version: "1.2.3 (abc)",
+		Serve: func(config ServeConfig) error {
+			if config.Journal == "locked.jsonl" {
+				return errors.New("another process is writing this journal")
+			}
+			return nil
+		},
 		Verify: func(path string) (Verified, error) {
 			switch path {
 			case "good.jsonl":
@@ -38,6 +44,18 @@ func TestRun(t *testing.T) {
 		{name: "verify a changed journal", args: []string{"verify", "bad.jsonl"}, wantCode: 1, wantStderr: "bad.jsonl: line 2: the record's hash does not match"},
 		{name: "verify", args: []string{"verify", "good.jsonl"}, wantCode: 0, wantStdout: "3 records, chain intact, head sha256:aa\n"},
 		{name: "verify an empty journal", args: []string{"verify", "empty.jsonl"}, wantCode: 0, wantStdout: "0 records\n"},
+		{name: "serve without flags", args: []string{"serve"}, wantCode: 2, wantStderr: "--upstream must be an http or https URL"},
+		{name: "serve with an unknown flag", args: []string{"serve", "--nope"}, wantCode: 2, wantStderr: "flag provided but not defined"},
+		{name: "serve with a relative upstream", args: []string{"serve", "--upstream", "tools.internal/mcp", "--server", "invoices", "--journal", "j"}, wantCode: 2, wantStderr: "--upstream must be an http or https URL"},
+		{name: "serve with a file upstream", args: []string{"serve", "--upstream", "file:///etc/passwd", "--server", "invoices", "--journal", "j"}, wantCode: 2, wantStderr: "--upstream must be an http or https URL"},
+		{name: "serve with credentials in the upstream", args: []string{"serve", "--upstream", "https://user:pw@tools.internal", "--server", "invoices", "--journal", "j"}, wantCode: 2, wantStderr: "must not carry credentials"},
+		{name: "serve without a server name", args: []string{"serve", "--upstream", "https://tools.internal", "--journal", "j"}, wantCode: 2, wantStderr: "--server must be"},
+		{name: "serve with a server name that is not plain", args: []string{"serve", "--upstream", "https://tools.internal", "--server", "In voices", "--journal", "j"}, wantCode: 2, wantStderr: "--server must be"},
+		{name: "serve without a journal", args: []string{"serve", "--upstream", "https://tools.internal", "--server", "invoices"}, wantCode: 2, wantStderr: "--journal is required"},
+		{name: "serve with a zero body limit", args: []string{"serve", "--upstream", "https://tools.internal", "--server", "invoices", "--journal", "j", "--max-body-bytes", "0"}, wantCode: 2, wantStderr: "--max-body-bytes must be positive"},
+		{name: "serve with an extra argument", args: []string{"serve", "--upstream", "https://tools.internal", "--server", "invoices", "--journal", "j", "extra"}, wantCode: 2, wantStderr: "unexpected argument extra"},
+		{name: "serve that cannot start", args: []string{"serve", "--upstream", "https://tools.internal", "--server", "invoices", "--journal", "locked.jsonl"}, wantCode: 1, wantStderr: "another process is writing this journal"},
+		{name: "serve", args: []string{"serve", "--upstream", "https://tools.internal/base", "--server", "invoices", "--journal", "j"}, wantCode: 0},
 		{name: "version", args: []string{"version"}, wantCode: 0, wantStdout: "doorward 1.2.3 (abc)\n"},
 		{name: "help", args: []string{"help"}, wantCode: 0, wantStdout: "usage: doorward"},
 	}
