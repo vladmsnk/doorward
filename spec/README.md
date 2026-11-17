@@ -12,6 +12,7 @@ disagree, the spec wins until it is changed.
 | [record.md](record.md) | Record schema v1 |
 | [canonical.md](canonical.md) | The canonical encoder: output, refused input, exact numbers |
 | [journal.md](journal.md) | The journal file: append, one writer, the check at start |
+| [redaction.md](redaction.md) | What a record keeps of a call's arguments |
 
 ## Rules
 

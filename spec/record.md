@@ -63,7 +63,7 @@ Written for every attempt, before the call is forwarded.
 | `request.reason` | string | if `parse` is not `ok` | `invalid_json`, `invalid_utf8`, `duplicate_key`, `not_jsonrpc`, `batch`, `too_large`, `number_not_exact` |
 | `request.method` | string | unless `unparsed` | JSON-RPC method |
 | `request.body_sha256` | string | always | Digest of the body exactly as received and forwarded |
-| `args.redacted_view` | object | for a readable `tools/call` | Shape of the arguments, no values |
+| `args.redacted_view` | JSON value | for a readable `tools/call` | Shape of the arguments, no values: member names stay, each value becomes the name of its type |
 | `args.sha256_of_canonical` | string | if arguments were hashed | Digest of the canonical arguments |
 | `rule_set_version` | string | if a rule set is loaded | Version the decision was made under |
 | `would_decision.effect` | string | always | `allow`, `deny`, `approval_required`, `error` (rules failed on this call), `not_evaluated` (no rule set) |
@@ -208,7 +208,7 @@ schema (required members, enumerations, valid UTF-8).
 
 | What | Step |
 |---|---|
-| Exact form of `args.redacted_view`; the member for full capture | A8 |
+| The member for full capture of arguments | when a partner asks |
 | How each `actor` member is derived | A7 |
 | The list of `reason_code` values | A14 |
 | Final members of `gap` | A10 |
