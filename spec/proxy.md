@@ -53,7 +53,7 @@ not verify.
 
 ## Not included
 
-Outcome records, attribution, several upstreams, TLS on the listening
+Outcome records, several upstreams, TLS on the listening
 side, a health endpoint, counting unrecorded calls for a gap record.
 
 ## Open: tool servers protected by OAuth

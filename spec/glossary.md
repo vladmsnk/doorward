@@ -5,8 +5,8 @@
 | Term | Meaning |
 |---|---|
 | Agent | The software making the call. |
-| Principal | The identity the presented credential names. A person or a service account. |
-| On-behalf-of | The person the agent acts for, when someone is named. |
+| Principal | The party acting under the presented credential: the token's actor when it carries delegation, otherwise its subject. A person or a service account. |
+| On-behalf-of | The party the principal acts for: the token's subject, when the token carries delegation. |
 | Device | The machine the call came from, when known. |
 | Actor | Agent, principal, on-behalf-of and device, with their identity grade. |
 | Identity grade | How the actor was proven, weakest first: `asserted` (unverified claims), `idp-verified` (token checked against the firm's identity provider), `idp-verified+mfa` (that token shows multi-factor), `device-bound` (proof of an enrolled sidecar key), `device-bound-hw` (that key is in hardware). |

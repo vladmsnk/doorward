@@ -145,6 +145,7 @@ func TestRequestReachesTheUpstreamUnchanged(t *testing.T) {
 		"Traceparent":          {"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"},
 		"X-Forwarded-For":      {"203.0.113.7"},
 		"X-Custom":             {"one", "two"},
+		"User-Agent":           {"test-client/1.0"},
 	})
 	answer, _ := io.ReadAll(res.Body)
 	if res.StatusCode != http.StatusOK || string(answer) != `{"jsonrpc":"2.0","id":7,"result":{"ok":true}}` || res.Header.Get("Mcp-Session-Id") != "session-1" {
@@ -175,7 +176,10 @@ func TestRequestReachesTheUpstreamUnchanged(t *testing.T) {
 
 	call := f.recorder.calls[0]
 	if string(call.Body) != toolCall || call.TooLarge || call.Traceparent != "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01" {
-		t.Errorf("recorded call %+v", call)
+		t.Errorf("recorded call: body %q, too large %v, traceparent %q", call.Body, call.TooLarge, call.Traceparent)
+	}
+	if call.Authorization != "Bearer "+secret || call.UserAgent != "test-client/1.0" {
+		t.Errorf("the request's claims did not reach the use case: user agent %q", call.UserAgent)
 	}
 }
 

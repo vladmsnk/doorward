@@ -3,9 +3,11 @@ package observe
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -108,6 +110,57 @@ func TestRecordToolCall(t *testing.T) {
 	view, _ := json.Marshal(member(line, "args.redacted_view"))
 	if string(view) != `{"amount":"number","currency":"string","invoice_id":"string"}` {
 		t.Errorf("redacted view %s", view)
+	}
+}
+
+func bearer(payload string) string {
+	encode := base64.RawURLEncoding.EncodeToString
+	return "Bearer " + encode([]byte(`{"alg":"RS256"}`)) + "." + encode([]byte(payload)) + ".c2lnbmF0dXJl"
+}
+
+// The request of spec/record.md, sent with a delegation token, gives the
+// first line of the spec's journal byte for byte.
+func TestRecordReproducesTheSpecExample(t *testing.T) {
+	data, err := os.ReadFile("../../../spec/examples/journal-v1.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _, _ := bytes.Cut(data, []byte("\n"))
+
+	j := &memoryJournal{}
+	s := service(j)
+	s.AttemptID = func() string { return "att_01jcb2m6q8zk4t9v3w5x7y8z9a" }
+	_, err = s.Record(context.Background(), Call{
+		Body:          []byte(toolCall),
+		Traceparent:   "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+		Authorization: bearer(`{"sub":"alice@example.test","act":{"sub":"svc-invoice-assistant"},"azp":"invoice-assistant"}`),
+		UserAgent:     "claude-code/2.1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(j.lines[0], want) {
+		t.Errorf("got  %s\nwant %s", j.lines[0], want)
+	}
+}
+
+func TestRecordNeverHoldsTheToken(t *testing.T) {
+	j := &memoryJournal{}
+	token := bearer(`{"sub":"alice@example.test","azp":"invoice-assistant","secret_claim":"do-not-store"}`)
+	for _, body := range []string{toolCall, `{"jsonrpc":"2.0",`} {
+		if _, err := service(j).Record(context.Background(), Call{Body: []byte(body), Authorization: token}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, line := range j.lines {
+		for _, private := range append(strings.Split(strings.TrimPrefix(token, "Bearer "), "."), "do-not-store", "Bearer") {
+			if bytes.Contains(line, []byte(private)) {
+				t.Errorf("the record holds %q: %s", private, line)
+			}
+		}
+		if !bytes.Contains(line, []byte(`"principal":"alice@example.test"`)) {
+			t.Errorf("the record lost the principal: %s", line)
+		}
 	}
 }
 
