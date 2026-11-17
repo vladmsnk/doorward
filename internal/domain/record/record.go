@@ -122,7 +122,7 @@ type Request struct {
 	Parse      Parse       `json:"parse"`
 	Reason     ParseReason `json:"reason,omitempty"`
 	Method     string      `json:"method,omitempty"`
-	BodySHA256 Digest      `json:"body_sha256"`
+	BodySHA256 Digest      `json:"body_sha256,omitempty"`
 }
 
 // Args never holds argument values (I-11).

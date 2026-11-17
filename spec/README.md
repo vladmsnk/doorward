@@ -13,6 +13,7 @@ disagree, the spec wins until it is changed.
 | [canonical.md](canonical.md) | The canonical encoder: output, refused input, exact numbers |
 | [journal.md](journal.md) | The journal file: append, one writer, the check at start |
 | [redaction.md](redaction.md) | What a record keeps of a call's arguments |
+| [message.md](message.md) | What is read from a request body, and which bodies get a record |
 
 ## Rules
 

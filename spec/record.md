@@ -62,7 +62,7 @@ Written for every attempt, before the call is forwarded.
 | `request.parse` | string | always | `ok`, `args_not_canonical` (readable, arguments not hashed), `unparsed` (unreadable) |
 | `request.reason` | string | if `parse` is not `ok` | `invalid_json`, `invalid_utf8`, `duplicate_key`, `not_jsonrpc`, `batch`, `too_large`, `number_not_exact` |
 | `request.method` | string | unless `unparsed` | JSON-RPC method |
-| `request.body_sha256` | string | always | Digest of the body exactly as received and forwarded |
+| `request.body_sha256` | string | unless the body was over the size limit | Digest of the body exactly as received and forwarded |
 | `args.redacted_view` | JSON value | for a readable `tools/call` | Shape of the arguments, no values: member names stay, each value becomes the name of its type |
 | `args.sha256_of_canonical` | string | if arguments were hashed | Digest of the canonical arguments |
 | `rule_set_version` | string | if a rule set is loaded | Version the decision was made under |
@@ -218,7 +218,7 @@ schema (required members, enumerations, valid UTF-8).
 | # | Question | Proposed |
 |---|---|---|
 | 1 | One `grade` for the actor, or one per member? The roadmap says both. | One in v1: the weakest of the members present. Per-member in a minor version when Mode C needs it. |
-| 2 | Record only `tools/call`, or every request (`tools/list`, `resources/read`, `initialize`)? | Every request and every unreadable body. Not notifications. |
+| 2 | Record only `tools/call`, or every request (`tools/list`, `resources/read`, `initialize`)? | Applied in A5: every request and every unreadable body. Not notifications. Say no to change it |
 | 3 | Are the glossary's "principal" and "on-behalf-of" what the roadmap means? They decide what B6 flags. | Maintainer confirms before A7. |
 | 4 | Keep `request.body_sha256`? It makes "bytes evaluated = bytes forwarded" checkable, and it is a hash of data that can be personal. | Keep. |
-| 5 | Maximum length of an agent-controlled string (tool name, client name), and what happens beyond it? | 256 bytes; longer makes the message `unparsed`. Decide in A5. |
+| 5 | Maximum length of an agent-controlled string (tool name, client name), and what happens beyond it? | Applied in A5 for method and tool names: 256 bytes; longer makes the message `unparsed` |

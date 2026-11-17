@@ -20,7 +20,7 @@ after. The first journal is a file; PostgreSQL comes after the first demo.
 | 2 | A2 Canonical encoder; record types, digests, chain | done |
 | 3 | A3a Journal file, with `doorward verify` | done |
 | 4 | A8 Redaction, without paths kept in clear | done |
-| 5 | A5 Pass-through proxy | **next** |
+| 5 | A5 Pass-through proxy, in two pull requests | done: reading a message and building its record. **Next**: the HTTP proxy and `doorward serve` |
 | 6 | A7 Attribution | |
 | 7 | A9 Inventory report | |
 | 8 | A11 Quick start | **first demo: hand it to a partner** |
