@@ -51,13 +51,70 @@ three. Mode A is built first.
 - It sees only calls that pass through it.
 - It produces evidence. The firm remains responsible for compliance.
 
-## Building
+## Quick start
 
-Needs Go 1.26.
+A demo tool server (`demo-invoices`, three tools over invented invoices)
+with doorward in front of it. Nothing here touches a real system.
+
+**With Docker**
 
 ```sh
-make build && bin/doorward version
+git clone https://github.com/vladmsnk/doorward && cd doorward
+docker compose up -d --build
+scripts/demo-calls.sh
+docker compose exec -T doorward doorward verify /data/journal.jsonl
+docker compose exec -T doorward doorward report inventory --journal /data/journal.jsonl > inventory.html
 ```
+
+**With Go 1.26, no Docker**
+
+```sh
+git clone https://github.com/vladmsnk/doorward && cd doorward
+make demo
+```
+
+Both end the same way:
+
+```
+9 records, chain intact, head sha256:…
+```
+
+and an `inventory.html` (`demo-data/inventory.html` for `make demo`) that
+shows two agents, whom each acted for, and the tools they called. The
+last demo call is deliberately ambiguous, with two tool names; doorward
+forwards it untouched and lists it as an unreadable body.
+
+| To see | Do |
+|---|---|
+| Tampering is caught | Change one character in a copy of the journal and run `doorward verify` on it |
+| No argument values are stored | Search the journal for `DE02120300000000202051`, the IBAN the demo sends |
+| The credential is not stored | Search the journal for `Bearer` |
+
+**Your own MCP client**
+
+The demo server accepts any bearer token. Point the client at
+`http://127.0.0.1:8080/mcp` instead of the server:
+
+```sh
+claude mcp add --transport http invoices http://127.0.0.1:8080/mcp --header "Authorization: Bearer demo"
+```
+
+```json
+{ "servers": { "invoices": { "type": "http", "url": "http://127.0.0.1:8080/mcp", "headers": { "Authorization": "Bearer demo" } } } }
+```
+
+The second is VS Code's `.vscode/mcp.json`. The demo has been run with
+`curl` only; these two clients have not been tried against it yet.
+
+**Your own tool server**
+
+```sh
+doorward serve --upstream https://tools.internal.example --server invoices --journal journal.jsonl
+```
+
+Then swap the server's URL in the client's configuration for doorward's,
+keeping the path. Outside production first: doorward is an extra hop, and
+a tool server that logs clients in with OAuth may not work through it yet.
 
 ## Documentation
 

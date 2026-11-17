@@ -8,3 +8,6 @@ coverage.html
 *.pem
 *.jwk
 .env
+
+# Written by `make demo`.
+demo-data/
