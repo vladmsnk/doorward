@@ -10,8 +10,9 @@ they tried to do, what the rule said, and what happened.
 
 Apache-2.0 · Go · **Status: restarted.** Doorward is being rebuilt on a
 new plan ([roadmap](docs/ROADMAP.md)). Today `doorward serve` forwards
-every call to one MCP server and records it first, and `doorward verify`
-checks the journal. Nothing is blocked yet. The earlier implementation is
+every call to one MCP server and records it first, `doorward verify`
+checks the journal, and `doorward report inventory` shows which agents
+called which tools. Nothing is blocked yet. The earlier implementation is
 in the history up to commit `b10976c`.
 
 ## The promise

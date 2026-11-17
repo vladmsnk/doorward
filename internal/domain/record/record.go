@@ -2,7 +2,10 @@
 // chained. The schema is in spec/record.md.
 package record
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 const SchemaVersion = "1.0"
 
@@ -35,8 +38,24 @@ type Header struct {
 // instant has one text.
 type Timestamp time.Time
 
+const timestampLayout = "2006-01-02T15:04:05.000Z"
+
 func (t Timestamp) MarshalJSON() ([]byte, error) {
-	return []byte(`"` + time.Time(t).UTC().Format("2006-01-02T15:04:05.000Z") + `"`), nil
+	return []byte(`"` + time.Time(t).UTC().Format(timestampLayout) + `"`), nil
+}
+
+// UnmarshalJSON accepts the one text MarshalJSON writes and no other.
+func (t *Timestamp) UnmarshalJSON(data []byte) error {
+	var text string
+	if err := json.Unmarshal(data, &text); err != nil {
+		return err
+	}
+	parsed, err := time.Parse(timestampLayout, text)
+	if err != nil {
+		return err
+	}
+	*t = Timestamp(parsed)
+	return nil
 }
 
 type Mode string
@@ -135,6 +154,11 @@ type Args struct {
 type RawJSON []byte
 
 func (r RawJSON) MarshalJSON() ([]byte, error) { return r, nil }
+
+func (r *RawJSON) UnmarshalJSON(data []byte) error {
+	*r = append((*r)[:0], data...)
+	return nil
+}
 
 type Effect string
 

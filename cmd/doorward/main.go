@@ -6,6 +6,7 @@ import (
 
 	"github.com/vladmsnk/doorward/internal/adapter/cli"
 	"github.com/vladmsnk/doorward/internal/adapter/journalfile"
+	"github.com/vladmsnk/doorward/internal/app/inventory"
 )
 
 // Set by the release build (see .goreleaser.yaml).
@@ -16,10 +17,20 @@ var (
 
 func main() {
 	os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr, cli.Deps{
-		Version: buildVersion(),
-		Verify:  verifyJournal,
-		Serve:   serve,
+		Version:   buildVersion(),
+		Verify:    verifyJournal,
+		Serve:     serve,
+		Inventory: inventoryOf,
 	}))
+}
+
+func inventoryOf(path string) (inventory.Report, error) {
+	file, err := os.Open(path) //nolint:gosec // the operator names the journal
+	if err != nil {
+		return inventory.Report{}, err
+	}
+	defer func() { _ = file.Close() }()
+	return inventory.Build(file)
 }
 
 func verifyJournal(path string) (cli.Verified, error) {

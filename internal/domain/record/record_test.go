@@ -2,6 +2,7 @@ package record
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -153,6 +154,39 @@ func TestTimestampHasOneText(t *testing.T) {
 		if err != nil || string(got) != tt.want {
 			t.Errorf("%v: got %s (%v), want %s", tt.in, got, err, tt.want)
 		}
+	}
+}
+
+func TestTimestampReadsOnlyItsOwnText(t *testing.T) {
+	var ts Timestamp
+	if err := json.Unmarshal([]byte(`"2026-11-10T09:15:02.118Z"`), &ts); err != nil || !time.Time(ts).Equal(time.Date(2026, 11, 10, 9, 15, 2, 118_000_000, time.UTC)) {
+		t.Fatalf("%v, %v", time.Time(ts), err)
+	}
+	for _, text := range []string{`"2026-11-10T09:15:02Z"`, `"2026-11-10T09:15:02.118+02:00"`, `"2026-11-10T09:15:02.1180Z"`, `"2026-11-10 09:15:02.118Z"`, `1794215702`, `null`, `""`} {
+		if err := json.Unmarshal([]byte(text), &ts); err == nil {
+			t.Errorf("%s was accepted", text)
+		}
+	}
+}
+
+// What is read back from a journal line seals to the same line.
+func TestDecodedRecordsSealToTheSameLine(t *testing.T) {
+	lines := specJournal(t)
+	var decision Decision
+	var outcome Outcome
+	if err := json.Unmarshal(lines[0], &decision); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(lines[1], &outcome); err != nil {
+		t.Fatal(err)
+	}
+	first, err := Seal(&decision, nil)
+	if err != nil || !bytes.Equal(first, lines[0]) {
+		t.Errorf("decision (%v)\ngot  %s\nwant %s", err, first, lines[0])
+	}
+	second, err := Seal(&outcome, &Link{Seq: 0, Hash: decision.Hash})
+	if err != nil || !bytes.Equal(second, lines[1]) {
+		t.Errorf("outcome (%v)\ngot  %s\nwant %s", err, second, lines[1])
 	}
 }
 
