@@ -25,10 +25,22 @@ const MaxDepth = 128
 
 // Transform returns src in RFC 8785 form.
 func Transform(src []byte) ([]byte, error) {
+	return transform(src, false)
+}
+
+// Check reports whether src is well-formed: it fails as Transform does,
+// except that numbers need not be exact. It is for reading a message whose
+// parts are hashed separately, never for hashing.
+func Check(src []byte) error {
+	_, err := transform(src, true)
+	return err
+}
+
+func transform(src []byte, inexactNumbers bool) ([]byte, error) {
 	if !utf8.Valid(src) {
 		return nil, ErrInvalidUTF8
 	}
-	p := parser{src: src}
+	p := parser{src: src, inexactNumbers: inexactNumbers}
 	p.space()
 	out, err := p.value(make([]byte, 0, len(src)), 0)
 	if err != nil {
@@ -42,8 +54,9 @@ func Transform(src []byte) ([]byte, error) {
 }
 
 type parser struct {
-	src []byte
-	pos int
+	src            []byte
+	pos            int
+	inexactNumbers bool
 }
 
 func (p *parser) syntax() error {

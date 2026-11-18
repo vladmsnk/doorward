@@ -35,6 +35,9 @@ func (p *parser) number(dst []byte) ([]byte, error) {
 			return nil, p.syntax()
 		}
 	}
+	if p.inexactNumbers {
+		return append(dst, '0'), nil
+	}
 	text, err := canonicalNumber(string(p.src[start:p.pos]))
 	if err != nil {
 		return nil, err

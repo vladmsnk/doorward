@@ -262,6 +262,33 @@ func TestDocumentsMatchECMAScript(t *testing.T) {
 	}
 }
 
+func TestCheck(t *testing.T) {
+	accepted := []string{
+		`{"amount":1200}`,
+		`{"iban":12345678901234567891,"n":[0.10000000000000001,1e400,1e-400]}`,
+	}
+	for _, in := range accepted {
+		if err := Check([]byte(in)); err != nil {
+			t.Errorf("%s: %v", in, err)
+		}
+	}
+	refused := []struct {
+		in   string
+		want error
+	}{
+		{`{"a":1,"a":12345678901234567891}`, ErrDuplicateKey},
+		{`{"a":12345678901234567891,}`, ErrSyntax},
+		{`{"a":1e}`, ErrSyntax},
+		{"{\"a\":\"\xff\",\"n\":1e400}", ErrInvalidUTF8},
+		{strings.Repeat("[", MaxDepth+1) + "1e400" + strings.Repeat("]", MaxDepth+1), ErrTooDeep},
+	}
+	for _, tt := range refused {
+		if err := Check([]byte(tt.in)); !errors.Is(err, tt.want) {
+			t.Errorf("%s: %v, want %v", tt.in, err, tt.want)
+		}
+	}
+}
+
 func TestStringMatchesTransform(t *testing.T) {
 	for _, s := range []string{"", "plain", "a\"b\\c/", "\x00\b\f\n\r\t\x1f\x7f", "\u00e9\u20ac\u2028\U0001f600"} {
 		quoted, err := json.Marshal(s)

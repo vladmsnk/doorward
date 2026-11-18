@@ -9,7 +9,7 @@ is a negative test, added by the step in the last column.
 |---|---|---|---|---|
 | F-1 | Decision record cannot be committed (journal down or too slow) | Forward. Count it. Write a gap record when the journal is back. Health: degraded. | Do not forward. Tool error: "the call was not made". | A10, B3 |
 | F-2 | Outcome record cannot be committed | Answer already sent. Outcome stays unknown. Counted in the next gap record. | Same. | A6, A10 |
-| F-3 | Message unreadable: not JSON, bad UTF-8, duplicate member, not JSON-RPC 2.0, a batch, too large | Forward untouched. Record as `unparsed` with the reason and the body hash. | Refuse with a JSON-RPC error. Record it. | A5, B2 |
+| F-3 | Message unreadable: not JSON, bad UTF-8, duplicate member, not JSON-RPC 2.0, a batch, too large | Forward untouched. Record as `unparsed` with the reason and the body hash (no hash for a body over the size limit). | Refuse with a JSON-RPC error. Record it. | A5, B2 |
 | F-4 | Arguments have a number the canonical form cannot hold exactly | Forward. Record the tool, without an argument hash. | Refuse. Record it. | A5, B2 |
 | F-5 | Rules cannot be evaluated for this call | Forward. Record `would_decision.effect = error`. | Deny. Record it. | A14, B2 |
 | F-6 | Actor cannot be established (no token, unreadable token) | Forward. Record the actor as unknown. | Refuse with 401 where a verified token is required. Record it. | A7, B1 |

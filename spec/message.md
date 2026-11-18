@@ -1,0 +1,52 @@
+# Reading a message
+
+What doorward reads from an MCP request body in order to record it.
+Package `internal/domain/message`. The body itself is forwarded as
+received; only a copy is read.
+
+## Which bodies get a record
+
+| Body | Record |
+|---|---|
+| A JSON-RPC request: `method` and `id` | yes |
+| A body doorward cannot read | yes, as `unparsed` with a reason |
+| A notification: `method`, no `id` | no |
+| A client's response: `result` or `error`, no `method` | no |
+
+Requests without a body (opening a stream, ending a session) get no record.
+
+## Unreadable bodies
+
+| Body | `request.reason` |
+|---|---|
+| Not JSON | `invalid_json` |
+| Not valid UTF-8, or a lone surrogate escape | `invalid_utf8` |
+| Two members with the same name, anywhere in the body | `duplicate_key` |
+| An array | `batch` |
+| Not an object; `jsonrpc` is not `"2.0"`; `method` is not a string; neither `method` nor `result` nor `error` | `not_jsonrpc` |
+| Nested more than 128 deep; a method or tool name over 256 bytes; over the size limit | `too_large` |
+
+A body over the size limit is not read at all, so its record has no
+`request.body_sha256`.
+
+## What is read from a request
+
+| Member | Goes to |
+|---|---|
+| `method` | `request.method` |
+| `params.name` of a `tools/call`, if it is a non-empty string | `target.tool` |
+| `params.arguments` of that call, in its exact text | the redacted view and both hashes |
+
+Member names are matched exactly: `Method` is not `method`.
+
+A `tools/call` whose arguments have a number that is not exact keeps its
+tool and its redacted view; `request.parse` is `args_not_canonical` and
+both hashes are absent.
+
+## Decided by this spec
+
+| Question | Answer |
+|---|---|
+| Record only `tools/call`, or every request? | Every request. Reading a resource is access too |
+| A name longer than 256 bytes | The body is unreadable. A record never holds a cut-off name |
+| A body over the size limit | Recorded without a body hash; the hash would need the whole body before forwarding |
