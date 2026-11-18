@@ -109,7 +109,7 @@ func TestOverview(t *testing.T) {
 	}
 }
 
-// A look reads only the records written since the last one.
+// A look reads the head again and the records written since.
 func TestOverviewReadsOnlyWhatIsNew(t *testing.T) {
 	m := &memoryStore{}
 	s := service(m)
@@ -122,8 +122,8 @@ func TestOverviewReadsOnlyWhatIsNew(t *testing.T) {
 	if err != nil || got.Records != 4 || got.Calls != 2 {
 		t.Fatalf("overview %+v (%v)", got, err)
 	}
-	if fmt.Sprint(m.reads) != "[-1 1]" {
-		t.Errorf("reads started after %v, want [-1 1]", m.reads)
+	if fmt.Sprint(m.reads) != "[-1 0]" {
+		t.Errorf("reads started after %v, want [-1 0]", m.reads)
 	}
 }
 
@@ -181,6 +181,91 @@ func TestVerifyStartsFromTheFirstRecord(t *testing.T) {
 	}
 	if _, err := s.Verify(context.Background()); !errors.Is(err, record.ErrHashMismatch) || !strings.Contains(err.Error(), "record 0") {
 		t.Errorf("verify: %v, want a hash mismatch at record 0", err)
+	}
+	if _, err := s.Record(context.Background(), 0); !errors.Is(err, ErrNotAsChecked) {
+		t.Errorf("the altered record was shown: %v", err)
+	}
+}
+
+// A record changed, replaced or removed after it was checked is not shown.
+func TestOnlyWhatWasCheckedIsShown(t *testing.T) {
+	ctx := context.Background()
+	forged := func(m *memoryStore, seq int) {
+		m.lines[seq] = bytes.Replace(m.lines[seq], []byte("assistant"), []byte("somebody"), 1)
+	}
+	tests := []struct {
+		name   string
+		change func(m *memoryStore)
+		read   func(s *Service) error
+		record string
+	}{
+		{"calls: an old record altered", func(m *memoryStore) { forged(m, 0) },
+			func(s *Service) error { _, err := s.Calls(ctx, 0, 10); return err }, "record 0"},
+		{"record: an old record altered", func(m *memoryStore) { forged(m, 2) },
+			func(s *Service) error { _, err := s.Record(ctx, 2); return err }, "record 2"},
+		{"record: an old record swapped for another", func(m *memoryStore) { m.lines[1] = m.lines[3] },
+			func(s *Service) error { _, err := s.Record(ctx, 1); return err }, "record 1"},
+		{"overview: the last records removed", func(m *memoryStore) { m.lines, m.hashes = m.lines[:4], m.hashes[:4] },
+			func(s *Service) error { _, err := s.Overview(ctx); return err }, "record 5"},
+		{"calls: the last records removed", func(m *memoryStore) { m.lines, m.hashes = m.lines[:2], m.hashes[:2] },
+			func(s *Service) error { _, err := s.Calls(ctx, 0, 10); return err }, "record 5"},
+		{"overview: the head altered", func(m *memoryStore) { m.lines[5] = bytes.Replace(m.lines[5], []byte("att_4"), []byte("att_9"), 1) },
+			func(s *Service) error { _, err := s.Overview(ctx); return err }, "record 5"},
+		{"record: everything removed", func(m *memoryStore) { m.lines, m.hashes = nil, nil },
+			func(s *Service) error { _, err := s.Record(ctx, 0); return err }, "record 5"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := &memoryStore{}
+			s := service(m)
+			for range 3 {
+				m.call(t, "assistant", "get_invoice")
+			}
+			if _, err := s.Overview(ctx); err != nil {
+				t.Fatal(err)
+			}
+			tt.change(m)
+			for range 2 {
+				if err := tt.read(s); !errors.Is(err, ErrNotAsChecked) || !strings.Contains(err.Error(), tt.record) {
+					t.Fatalf("error %v, want %v at %s", err, ErrNotAsChecked, tt.record)
+				}
+			}
+		})
+	}
+}
+
+// A removed record leaves the view where it was: records written after
+// the removal do not make the failure go away.
+func TestARemovedHeadKeepsFailing(t *testing.T) {
+	ctx := context.Background()
+	m := &memoryStore{}
+	s := service(m)
+	m.call(t, "assistant", "get_invoice")
+	if _, err := s.Overview(ctx); err != nil {
+		t.Fatal(err)
+	}
+	m.lines, m.hashes, m.head = m.lines[:1], m.hashes[:1], &record.Link{Seq: 0, Hash: record.Digest(m.hashes[0])}
+	m.call(t, "assistant", "get_invoice")
+	for range 2 {
+		if _, err := s.Overview(ctx); !errors.Is(err, ErrNotAsChecked) {
+			t.Fatalf("error %v, want %v", err, ErrNotAsChecked)
+		}
+	}
+}
+
+func TestExportStopsAtARecordThatFails(t *testing.T) {
+	m := &memoryStore{}
+	s := service(m)
+	m.call(t, "assistant", "get_invoice")
+	m.call(t, "assistant", "get_invoice")
+	m.lines[2] = bytes.Replace(m.lines[2], []byte("assistant"), []byte("somebody"), 1)
+	var out bytes.Buffer
+	err := s.Export(context.Background(), &out)
+	if !errors.Is(err, record.ErrHashMismatch) || !strings.Contains(err.Error(), "record 2") {
+		t.Fatalf("error %v, want a hash mismatch at record 2", err)
+	}
+	if want := string(bytes.Join(m.lines[:2], []byte("\n"))) + "\n"; out.String() != want {
+		t.Errorf("the export holds more than the records that passed:\n%s", out.String())
 	}
 }
 

@@ -5,6 +5,7 @@ package audit
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,8 +30,9 @@ type Store interface {
 }
 
 var (
-	ErrNotFound    = errors.New("no such record")
-	ErrRowMismatch = errors.New("the stored seq or hash is not the record's")
+	ErrNotFound     = errors.New("no such record")
+	ErrRowMismatch  = errors.New("the stored seq or hash is not the record's")
+	ErrNotAsChecked = errors.New("the record is gone or is not the one that was checked")
 )
 
 // Service keeps a view of the journal that it has checked record by
@@ -40,8 +42,11 @@ type Service struct {
 	store Store
 	now   func() time.Time
 
-	mu        sync.Mutex
-	chain     journal.Chain
+	mu    sync.Mutex
+	chain journal.Chain
+	// checked holds the SHA-256 of every checked line, by seq. A record
+	// is shown only while its line still has that sum.
+	checked   [][sha256.Size]byte
 	counted   inventory.Builder
 	checkedAt time.Time
 }
@@ -67,21 +72,45 @@ type Overview struct {
 func (s *Service) Overview(ctx context.Context) (Overview, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	after := int64(-1)
-	if head := s.chain.Head(); head != nil {
-		after = int64(head.Seq) //nolint:gosec // a seq stays below 2^53
+	if err := s.look(ctx); err != nil {
+		return Overview{}, err
 	}
-	err := s.store.Lines(ctx, after, func(seq uint64, hash string, line []byte) error {
+	return Overview{State: stateOf(&s.chain, s.checkedAt), Report: s.counted.Report()}, nil
+}
+
+// look checks the records written since the last look. It reads the head
+// again first: a journal cut short or rewritten up to its end fails here,
+// and keeps failing, since the view does not move past a failure.
+func (s *Service) look(ctx context.Context) error {
+	head := int64(len(s.checked)) - 1
+	headSeen := head < 0
+	err := s.store.Lines(ctx, max(head, 0)-1, func(seq uint64, hash string, line []byte) error {
+		if !headSeen {
+			headSeen = true
+			return s.asChecked(seq, line, uint64(head)) //nolint:gosec // head is not negative here
+		}
 		if err := add(&s.chain, seq, hash, line); err != nil {
 			return err
 		}
+		s.checked = append(s.checked, sha256.Sum256(line))
 		return s.counted.Add(line)
 	})
+	if err == nil && !headSeen {
+		err = fmt.Errorf("record %d: %w", head, ErrNotAsChecked)
+	}
 	if err != nil {
-		return Overview{}, err
+		return err
 	}
 	s.checkedAt = s.now()
-	return Overview{State: stateOf(&s.chain, s.checkedAt), Report: s.counted.Report()}, nil
+	return nil
+}
+
+// asChecked passes line only as record want of the checked view.
+func (s *Service) asChecked(seq uint64, line []byte, want uint64) error {
+	if seq != want || want >= uint64(len(s.checked)) || sha256.Sum256(line) != s.checked[want] {
+		return fmt.Errorf("record %d: %w", want, ErrNotAsChecked)
+	}
+	return nil
 }
 
 // Verify checks the whole journal from its first record, trusting nothing
@@ -115,8 +144,19 @@ func stateOf(chain *journal.Chain, at time.Time) State {
 	return state
 }
 
-// Calls returns decision records, newest first.
+// Calls returns checked decision records, newest first.
 func (s *Service) Calls(ctx context.Context, before uint64, limit int) ([]record.Decision, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.look(ctx); err != nil {
+		return nil, err
+	}
+	if checked := uint64(len(s.checked)); before == 0 || before > checked {
+		before = checked
+	}
+	if before == 0 {
+		return nil, nil
+	}
 	lines, err := s.store.Calls(ctx, before, limit)
 	if err != nil {
 		return nil, err
@@ -126,15 +166,32 @@ func (s *Service) Calls(ctx context.Context, before uint64, limit int) ([]record
 		if err := json.Unmarshal(line, &calls[i]); err != nil {
 			return nil, err
 		}
+		if err := s.asChecked(calls[i].Seq, line, calls[i].Seq); err != nil {
+			return nil, err
+		}
 	}
 	return calls, nil
 }
 
-// Record returns one record's line, indented for reading. The stored line
-// is what was hashed; the indented text is for the eye only.
+// Record returns one checked record's line, indented for reading. The
+// stored line is what was hashed; the indented text is for the eye only.
 func (s *Service) Record(ctx context.Context, seq uint64) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.look(ctx); err != nil {
+		return nil, err
+	}
+	if seq >= uint64(len(s.checked)) {
+		return nil, ErrNotFound
+	}
 	line, err := s.store.Record(ctx, seq)
+	if errors.Is(err, ErrNotFound) {
+		return nil, fmt.Errorf("record %d: %w", seq, ErrNotAsChecked)
+	}
 	if err != nil {
+		return nil, err
+	}
+	if err := s.asChecked(seq, line, seq); err != nil {
 		return nil, err
 	}
 	var pretty bytes.Buffer
@@ -145,9 +202,14 @@ func (s *Service) Record(ctx context.Context, seq uint64) ([]byte, error) {
 }
 
 // Export writes the journal as JSON Lines, the form `doorward verify` and
-// the independent verifier read.
+// the independent verifier read. Each record is checked against the one
+// before it as it is written; the export stops at the first that fails.
 func (s *Service) Export(ctx context.Context, w io.Writer) error {
-	return s.store.Lines(ctx, -1, func(_ uint64, _ string, line []byte) error {
+	var chain journal.Chain
+	return s.store.Lines(ctx, -1, func(seq uint64, hash string, line []byte) error {
+		if err := add(&chain, seq, hash, line); err != nil {
+			return err
+		}
 		if _, err := w.Write(line); err != nil {
 			return err
 		}
