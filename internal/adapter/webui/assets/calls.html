@@ -4,7 +4,7 @@
 {{if .Calls}}<table>
 <thead><tr><th>Record</th><th>Time (UTC)</th><th>Agent</th><th>Principal</th><th>On behalf of</th><th>Server</th><th>Method</th><th>Tool</th><th>Arguments, by shape</th><th>Read</th></tr></thead>
 <tbody>
-{{range .Calls}}<tr><td class="n"><a href="/records/{{.Seq}}">{{.Seq}}</a></td><td>{{clock .TS}}</td><td{{if not .Actor.Agent}} class="unknown"{{end}}>{{known .Actor.Agent}}</td><td{{if not .Actor.Principal}} class="unknown"{{end}}>{{known .Actor.Principal}}</td><td>{{.Actor.OnBehalfOf}}</td><td>{{.Target.Server}}</td><td>{{.Request.Method}}</td><td>{{.Target.Tool}}</td><td>{{with .Args}}<code>{{text .RedactedView}}</code>{{end}}</td><td{{if ne .Request.Parse "ok"}} class="alarm"{{end}}>{{.Request.Parse}}{{with .Request.Reason}}: {{.}}{{end}}</td></tr>
+{{range .Calls}}<tr><td class="n"><a href="/records/{{.Seq}}">{{.Seq}}</a></td><td>{{clock .TS}}</td><td{{if not .Actor.Agent}} class="unknown"{{end}}>{{template "text" (known .Actor.Agent)}}</td><td{{if not .Actor.Principal}} class="unknown"{{end}}>{{template "text" (known .Actor.Principal)}}</td><td>{{template "text" .Actor.OnBehalfOf}}</td><td>{{.Target.Server}}</td><td>{{template "text" .Request.Method}}</td><td>{{template "text" .Target.Tool}}</td><td>{{with .Args}}<code>{{template "text" (text .RedactedView)}}</code>{{end}}</td><td{{if ne .Request.Parse "ok"}} class="alarm"{{end}}>{{.Request.Parse}}{{with .Request.Reason}}: {{.}}{{end}}</td></tr>
 {{end}}</tbody>
 </table>
 {{if .Older}}<p><a href="/calls?before={{.Older}}">Older calls</a></p>{{end}}

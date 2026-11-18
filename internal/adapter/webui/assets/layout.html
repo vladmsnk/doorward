@@ -17,3 +17,4 @@
 </main>
 </body>
 </html>{{end}}
+{{define "text"}}{{range pieces .}}{{if .Unseen}}<span class="unseen">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}{{end}}

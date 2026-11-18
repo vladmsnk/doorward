@@ -11,9 +11,12 @@ import (
 	"html/template"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/vladmsnk/doorward/internal/app/audit"
 	"github.com/vladmsnk/doorward/internal/domain/record"
@@ -30,7 +33,8 @@ type Audit interface {
 type Config struct {
 	Audit Audit
 	// Password, when set, is asked of every request, with the user name
-	// "doorward". Without one the pages are open to whoever can connect.
+	// "doorward". Without one the pages answer only requests made to a
+	// loopback address or to localhost.
 	Password string
 	Log      *slog.Logger
 }
@@ -59,7 +63,8 @@ func New(c Config) http.Handler {
 			}
 			return value
 		},
-		"text": func(raw record.RawJSON) string { return string(raw) },
+		"text":   func(raw record.RawJSON) string { return string(raw) },
+		"pieces": pieces,
 	}
 	for _, page := range []string{"overview", "calls", "record", "verify", "problem"} {
 		// html/template escapes every value for the place it is written
@@ -91,8 +96,27 @@ func (h *handler) guard(next http.Handler) http.Handler {
 			http.Error(w, "the audit needs a user name and password", http.StatusUnauthorized)
 			return
 		}
+		// A web page can point a name of its own at 127.0.0.1 and have the
+		// reader's browser ask for the audit (DNS rebinding). Such a
+		// request names that page's host, not this machine.
+		if h.config.Password == "" && !loopbackHost(r.Host) {
+			http.Error(w, "without a password the audit answers on this machine only", http.StatusForbidden)
+			return
+		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func loopbackHost(hostport string) bool {
+	host, port, err := net.SplitHostPort(hostport)
+	if err != nil {
+		host, port = strings.Trim(hostport, "[]"), ""
+	}
+	if strings.Trim(port, "0123456789") != "" {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return host == "localhost" || (ip != nil && ip.IsLoopback())
 }
 
 func (h *handler) authorized(r *http.Request) bool {
@@ -110,7 +134,7 @@ type page struct {
 	Before   uint64
 	Older    uint64
 	Seq      uint64
-	JSON     string
+	Lines    []string
 	Verified *audit.State
 	Title    string
 	Detail   string
@@ -178,7 +202,7 @@ func (h *handler) record(w http.ResponseWriter, r *http.Request) {
 		h.problem(w, r, err)
 		return
 	}
-	h.render(w, http.StatusOK, "record", page{State: &overview.State, Seq: seq, JSON: string(text)})
+	h.render(w, http.StatusOK, "record", page{State: &overview.State, Seq: seq, Lines: strings.Split(string(text), "\n")})
 }
 
 func (h *handler) verify(w http.ResponseWriter, r *http.Request) {
@@ -207,7 +231,7 @@ func (h *handler) problem(w http.ResponseWriter, _ *http.Request, err error) {
 	switch {
 	case errors.Is(err, audit.ErrNotFound):
 		h.render(w, http.StatusNotFound, "problem", page{Title: "No such record", Detail: "The journal holds no record with that number."})
-	case errors.Is(err, record.ErrHashMismatch), errors.Is(err, record.ErrBrokenLink), errors.Is(err, record.ErrMalformed), errors.Is(err, audit.ErrRowMismatch):
+	case errors.Is(err, record.ErrHashMismatch), errors.Is(err, record.ErrBrokenLink), errors.Is(err, record.ErrMalformed), errors.Is(err, audit.ErrRowMismatch), errors.Is(err, audit.ErrNotAsChecked):
 		h.config.Log.Error("the journal does not verify", "error", err)
 		h.render(w, http.StatusOK, "problem", page{Title: "The journal does not verify", Detail: "Nothing is shown from a journal that fails its check. First failure: " + err.Error() + "."})
 	default:
@@ -222,6 +246,35 @@ func (h *handler) render(w http.ResponseWriter, status int, name string, data pa
 	if err := h.pages[name].ExecuteTemplate(w, "layout", data); err != nil {
 		h.config.Log.Error("a page could not be written", "page", name, "error", err)
 	}
+}
+
+// piece is a run of text as it shows, or one character that would not
+// show, named by its code point.
+type piece struct {
+	Text   string
+	Unseen bool
+}
+
+// pieces splits text an agent chose so that nothing in it stays unseen:
+// a direction override, a zero-width character or an unusual space can
+// make one name read as another.
+func pieces(text string) []piece {
+	var out []piece
+	start := 0
+	for i, r := range text {
+		if unicode.IsPrint(r) {
+			continue
+		}
+		if i > start {
+			out = append(out, piece{Text: text[start:i]})
+		}
+		out = append(out, piece{Text: "U+" + strings.ToUpper(strconv.FormatInt(int64(r), 16)), Unseen: true})
+		start = i + len(string(r))
+	}
+	if start < len(text) {
+		out = append(out, piece{Text: text[start:]})
+	}
+	return out
 }
 
 // utc takes the two kinds of time the pages hold.

@@ -10,7 +10,7 @@
 {{if .Rows}}<table>
 <thead><tr><th>Agent</th><th>Principal</th><th>On behalf of</th><th>Identity</th><th>Server</th><th>Method</th><th>Tool</th><th>Calls</th><th>First seen (UTC)</th><th>Last seen (UTC)</th></tr></thead>
 <tbody>
-{{range .Rows}}<tr><td{{if not .Agent}} class="unknown"{{end}}>{{known .Agent}}</td><td{{if not .Principal}} class="unknown"{{end}}>{{known .Principal}}</td><td>{{.OnBehalfOf}}</td><td>{{.Grade}}</td><td>{{.Server}}</td><td{{if not .Method}} class="unknown"{{end}}>{{if .Method}}{{.Method}}{{else}}unreadable body{{end}}</td><td>{{.Tool}}</td><td class="n">{{.Calls}}</td><td>{{clock .FirstSeen}}</td><td>{{clock .LastSeen}}</td></tr>
+{{range .Rows}}<tr><td{{if not .Agent}} class="unknown"{{end}}>{{template "text" (known .Agent)}}</td><td{{if not .Principal}} class="unknown"{{end}}>{{template "text" (known .Principal)}}</td><td>{{template "text" .OnBehalfOf}}</td><td>{{.Grade}}</td><td>{{.Server}}</td><td{{if not .Method}} class="unknown"{{end}}>{{if .Method}}{{template "text" .Method}}{{else}}unreadable body{{end}}</td><td>{{template "text" .Tool}}</td><td class="n">{{.Calls}}</td><td>{{clock .FirstSeen}}</td><td>{{clock .LastSeen}}</td></tr>
 {{end}}</tbody>
 </table>{{else}}<p>No calls are recorded yet.</p>{{end}}
 {{end}}

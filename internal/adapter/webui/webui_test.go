@@ -213,6 +213,87 @@ func TestPagesEscapeWhatAnAgentWrote(t *testing.T) {
 	}
 }
 
+// A direction override or a zero-width character can make one name read
+// as another. The pages name such a character instead of leaving it unseen.
+func TestPagesShowWhatWouldNotShow(t *testing.T) {
+	f := start(t, "")
+	f.audit.calls[0].Target.Tool = "get_invoice\u202etfard_tnemyap\u200b"
+	f.audit.calls[0].Actor.Agent = "invoice\u00a0assistant"
+	f.audit.calls[0].Request.Method = "tools/call\nforged"
+	_, _, body := get(t, f.url+"/calls")
+	for _, raw := range []string{"\u202e", "\u200b", "\u00a0", "call\nforged"} {
+		if strings.Contains(body, raw) {
+			t.Errorf("the calls page holds %q as it was sent", raw)
+		}
+	}
+	for _, named := range []string{
+		`get_invoice<span class="unseen">U&#43;202E</span>tfard_tnemyap<span class="unseen">U&#43;200B</span>`,
+		`invoice<span class="unseen">U&#43;A0</span>assistant`,
+		`tools/call<span class="unseen">U&#43;A</span>forged`,
+	} {
+		if !strings.Contains(body, named) {
+			t.Errorf("the calls page does not hold %s", named)
+		}
+	}
+}
+
+func TestPieces(t *testing.T) {
+	tests := []struct{ text, want string }{
+		{"", ""},
+		{"get_invoice", "get_invoice"},
+		{"za\u017c\u00f3\u0142\u0107 \u8bf7\u6c42", "za\u017c\u00f3\u0142\u0107 \u8bf7\u6c42"},
+		{"a\u202eb", "a[U+202E]b"},
+		{"\u200b", "[U+200B]"},
+		{"\ufeffa\u2028", "[U+FEFF]a[U+2028]"},
+		{"a\x7f\tb", "a[U+7F][U+9]b"},
+		{"tag\U000e0041", "tag[U+E0041]"},
+	}
+	for _, tt := range tests {
+		var got strings.Builder
+		for _, p := range pieces(tt.text) {
+			if p.Unseen {
+				got.WriteString("[" + p.Text + "]")
+			} else {
+				got.WriteString(p.Text)
+			}
+		}
+		if got.String() != tt.want {
+			t.Errorf("%q: got %q, want %q", tt.text, got.String(), tt.want)
+		}
+	}
+}
+
+// Without a password, a request that names another host is refused: a web
+// page can point its own name at 127.0.0.1 (DNS rebinding).
+func TestWithoutAPasswordOnlyThisMachineIsAnswered(t *testing.T) {
+	open := New(Config{Audit: &fakeAudit{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	locked := New(Config{Audit: &fakeAudit{}, Password: "s3cret", Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	ask := func(h http.Handler, host string, withPassword bool) (int, string) {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Host = host
+		if withPassword {
+			req.SetBasicAuth(userName, "s3cret")
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code, rec.Body.String()
+	}
+	for _, host := range []string{"127.0.0.1:8081", "localhost:8081", "localhost", "[::1]:8081", "[::1]", "127.0.0.2:9"} {
+		if status, _ := ask(open, host, false); status != http.StatusOK {
+			t.Errorf("Host %q: status %d, want 200", host, status)
+		}
+	}
+	for _, host := range []string{"attacker.example:8081", "attacker.example", "127.0.0.1.attacker.example:8081", "localhost.attacker.example", "10.0.0.5:8081", "", "localhost:8081@attacker.example"} {
+		status, body := ask(open, host, false)
+		if status != http.StatusForbidden || strings.Contains(body, "invoice-assistant") {
+			t.Errorf("Host %q: status %d\n%s", host, status, body)
+		}
+	}
+	if status, _ := ask(locked, "audit.internal.example", true); status != http.StatusOK {
+		t.Errorf("with the password, another host name: status %d, want 200", status)
+	}
+}
+
 func TestEveryAnswerCarriesTheHeaders(t *testing.T) {
 	f := start(t, "")
 	for _, path := range []string{"/", "/calls", "/verify", "/export.jsonl", "/style.css", "/nope", "/records/99"} {
@@ -312,7 +393,7 @@ func TestExportThatFailsIsCutOff(t *testing.T) {
 }
 
 func TestJournalThatDoesNotVerifyIsNotShown(t *testing.T) {
-	for _, failure := range []error{record.ErrHashMismatch, record.ErrBrokenLink, record.ErrMalformed, audit.ErrRowMismatch} {
+	for _, failure := range []error{record.ErrHashMismatch, record.ErrBrokenLink, record.ErrMalformed, audit.ErrRowMismatch, audit.ErrNotAsChecked} {
 		f := start(t, "")
 		f.audit.overviewErr = fmt.Errorf("record 4: %w", failure)
 		f.audit.verifyErr = f.audit.overviewErr
