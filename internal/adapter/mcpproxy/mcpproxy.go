@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"sync/atomic"
 
 	"github.com/vladmsnk/doorward/internal/app/observe"
 )
@@ -60,8 +61,9 @@ func New(c Config) http.Handler {
 }
 
 type handler struct {
-	config Config
-	proxy  *httputil.ReverseProxy
+	config     Config
+	proxy      *httputil.ReverseProxy
+	unrecorded atomic.Int64
 }
 
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -76,7 +78,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// Observe mode: a call whose record could not be written is
 		// forwarded all the same (F-1). Nothing of the request is logged.
 		if _, err := h.config.Recorder.Record(r.Context(), call); err != nil {
-			h.config.Log.Error("a call is forwarded without a record", "error", err)
+			h.config.Log.Error("a call is forwarded without a record", "error", err, "unrecorded_since_start", h.unrecorded.Add(1))
 		}
 	}
 	h.proxy.ServeHTTP(w, r)

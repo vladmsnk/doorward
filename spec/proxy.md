@@ -26,6 +26,7 @@ forwarded without a record.
 | `Accept-Encoding` | Unchanged; doorward neither adds it nor decompresses the answer |
 | Path and query | Appended to the upstream's base URL |
 | `Host` | Replaced by the upstream's host |
+| `Origin` | Unchanged. Refusing a web page's request (DNS rebinding) stays the tool server's job, as MCP asks of it; doorward does not check `Host` or `Origin` on this address |
 | Hop-by-hop headers (`Connection`, `Keep-Alive`, `TE`, …) | Per connection, as HTTP requires |
 
 ## Rules
@@ -34,7 +35,7 @@ forwarded without a record.
 |---|---|
 | One destination | The upstream comes from the configuration. Nothing in a request can change it |
 | Nothing is logged from a request | No header, no body, no query. A log line says what failed, not what was sent |
-| Record failure | The call is forwarded; one error line is logged |
+| Record failure | The call is forwarded; one error line is logged, with the number of calls forwarded without a record since the start. Gap records come with A10 |
 | Upstream failure | The client gets 502 and a fixed text |
 | TLS to the upstream | Certificates are verified |
 

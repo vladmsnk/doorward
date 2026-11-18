@@ -239,12 +239,21 @@ func TestBodyOverTheLimitIsForwardedWhole(t *testing.T) {
 func TestCallIsForwardedWhenItsRecordFails(t *testing.T) {
 	f := start(t, "", 1<<20, nil)
 	f.recorder.fail = errors.New("disk full")
-	res := post(t, f.url+"/mcp", toolCall, http.Header{"Authorization": {"Bearer " + secret}})
-	if res.StatusCode != http.StatusOK || f.upstream.count() != 1 {
-		t.Errorf("status %d, %d requests upstream", res.StatusCode, f.upstream.count())
+	for range 2 {
+		res := post(t, f.url+"/mcp", toolCall, http.Header{"Authorization": {"Bearer " + secret}})
+		if res.StatusCode != http.StatusOK {
+			t.Errorf("status %d", res.StatusCode)
+		}
 	}
-	if !strings.Contains(f.log.String(), "forwarded without a record") || !strings.Contains(f.log.String(), "disk full") {
-		t.Errorf("log: %s", f.log)
+	if f.upstream.count() != 2 {
+		t.Errorf("%d requests upstream, want 2", f.upstream.count())
+	}
+	log := f.log.String()
+	if !strings.Contains(log, "forwarded without a record") || !strings.Contains(log, "disk full") {
+		t.Errorf("log: %s", log)
+	}
+	if !strings.Contains(log, "unrecorded_since_start=1") || !strings.Contains(log, "unrecorded_since_start=2") {
+		t.Errorf("the log does not count the calls without a record: %s", log)
 	}
 }
 
