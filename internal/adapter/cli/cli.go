@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/url"
 	"strings"
 )
@@ -42,6 +43,10 @@ type ServeConfig struct {
 	// DatabaseURL holds a password: it is never printed.
 	DatabaseURL  string
 	MaxBodyBytes int64
+	// UIListen is where the audit pages are served; empty for nowhere.
+	UIListen string
+	// UIPassword is never printed either.
+	UIPassword string
 }
 
 // Verified describes a journal whose chain is intact.
@@ -101,6 +106,7 @@ func serve(args []string, stderr io.Writer, deps Deps) int {
 	flags.StringVar(&config.DatabaseURL, "database-url", "", "PostgreSQL `URL` of the journal; better set as DOORWARD_DATABASE_URL, since a flag shows in the process list")
 	flags.StringVar(&config.Listen, "listen", "127.0.0.1:8080", "`address` to listen on")
 	flags.Int64Var(&config.MaxBodyBytes, "max-body-bytes", 4<<20, "largest request body that is read, in `bytes`")
+	flags.StringVar(&config.UIListen, "ui-listen", "127.0.0.1:8081", "`address` of the audit pages; empty to serve none. Anything but a loopback address needs DOORWARD_UI_PASSWORD")
 	if err := flags.Parse(args); err != nil {
 		return exitUsage
 	}
@@ -109,6 +115,7 @@ func serve(args []string, stderr io.Writer, deps Deps) int {
 	if config.DatabaseURL == "" {
 		config.DatabaseURL = deps.Getenv("DOORWARD_DATABASE_URL")
 	}
+	config.UIPassword = deps.Getenv("DOORWARD_UI_PASSWORD")
 	problem := ""
 	switch target, err := url.Parse(upstream); {
 	case flags.NArg() > 0:
@@ -123,6 +130,12 @@ func serve(args []string, stderr io.Writer, deps Deps) int {
 		problem = "the journal's database is not set: DOORWARD_DATABASE_URL or --database-url"
 	case config.MaxBodyBytes < 1:
 		problem = "--max-body-bytes must be positive"
+	case config.UIListen != "" && !validAddress(config.UIListen):
+		problem = "--ui-listen must be host:port"
+	case config.UIListen != "" && config.UIPassword == "" && !loopback(config.UIListen):
+		// Who can read the audit learns who called what. Off the local
+		// machine it is not served to whoever connects.
+		problem = "--ui-listen is not a loopback address: set DOORWARD_UI_PASSWORD"
 	default:
 		config.Upstream = target
 	}
@@ -139,4 +152,18 @@ func serve(args []string, stderr io.Writer, deps Deps) int {
 
 func validServerName(name string) bool {
 	return name != "" && len(name) <= 64 && strings.Trim(name, "abcdefghijklmnopqrstuvwxyz0123456789-_") == ""
+}
+
+func validAddress(address string) bool {
+	_, port, err := net.SplitHostPort(address)
+	return err == nil && port != ""
+}
+
+func loopback(address string) bool {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return host == "localhost" || (ip != nil && ip.IsLoopback())
 }

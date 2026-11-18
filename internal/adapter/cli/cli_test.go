@@ -58,6 +58,12 @@ func TestRun(t *testing.T) {
 		{name: "serve without a database", args: []string{"serve", "--upstream", "https://tools.internal", "--server", "invoices"}, wantCode: 2, wantStderr: "the journal's database is not set"},
 		{name: "serve with a zero body limit", args: []string{"serve", "--upstream", "https://tools.internal", "--server", "invoices", "--database-url", "postgres://db", "--max-body-bytes", "0"}, wantCode: 2, wantStderr: "--max-body-bytes must be positive"},
 		{name: "serve with an extra argument", args: []string{"serve", "--upstream", "https://tools.internal", "--server", "invoices", "--database-url", "postgres://db", "extra"}, wantCode: 2, wantStderr: "unexpected argument extra"},
+		{name: "serve with the audit on every address and no password", args: []string{"serve", "--upstream", "https://tools.internal", "--server", "invoices", "--database-url", "postgres://db", "--ui-listen", ":8081"}, wantCode: 2, wantStderr: "set DOORWARD_UI_PASSWORD"},
+		{name: "serve with the audit on a public address and no password", args: []string{"serve", "--upstream", "https://tools.internal", "--server", "invoices", "--database-url", "postgres://db", "--ui-listen", "10.1.2.3:8081"}, wantCode: 2, wantStderr: "set DOORWARD_UI_PASSWORD"},
+		{name: "serve with an audit address that is not one", args: []string{"serve", "--upstream", "https://tools.internal", "--server", "invoices", "--database-url", "postgres://db", "--ui-listen", "localhost"}, wantCode: 2, wantStderr: "--ui-listen must be host:port"},
+		{name: "serve with the audit on localhost", args: []string{"serve", "--upstream", "https://tools.internal", "--server", "invoices", "--database-url", "postgres://db", "--ui-listen", "localhost:9000"}, wantCode: 0},
+		{name: "serve with the audit on IPv6 loopback", args: []string{"serve", "--upstream", "https://tools.internal", "--server", "invoices", "--database-url", "postgres://db", "--ui-listen", "[::1]:9000"}, wantCode: 0},
+		{name: "serve without the audit pages", args: []string{"serve", "--upstream", "https://tools.internal", "--server", "invoices", "--database-url", "postgres://db", "--ui-listen", ""}, wantCode: 0},
 		{name: "serve that cannot start", args: []string{"serve", "--upstream", "https://tools.internal", "--server", "invoices", "--database-url", "postgres://down"}, wantCode: 1, wantStderr: "the database does not answer"},
 		{name: "serve", args: []string{"serve", "--upstream", "https://tools.internal/base", "--server", "invoices", "--database-url", "postgres://db"}, wantCode: 0},
 		{name: "version", args: []string{"version"}, wantCode: 0, wantStdout: "doorward 1.2.3 (abc)\n"},
@@ -127,5 +133,25 @@ func TestServeUsageDoesNotPrintTheDatabaseURL(t *testing.T) {
 		if strings.Contains(stdout.String()+stderr.String(), "s3cr3t-pw") {
 			t.Errorf("%v printed the password: %s", args, stderr.String())
 		}
+	}
+}
+
+func TestServeWithAPasswordMayListenAnywhere(t *testing.T) {
+	deps := testDeps()
+	deps.Getenv = func(name string) string {
+		if name == "DOORWARD_UI_PASSWORD" {
+			return "s3cr3t-pw"
+		}
+		return ""
+	}
+	var got ServeConfig
+	deps.Serve = func(config ServeConfig) error { got = config; return nil }
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{"serve", "--upstream", "https://tools.internal", "--server", "invoices", "--database-url", "postgres://db", "--ui-listen", ":8081"}, &stdout, &stderr, deps)
+	if code != exitOK || got.UIListen != ":8081" || got.UIPassword != "s3cr3t-pw" {
+		t.Fatalf("exit %d, config %+v: %s", code, got.UIListen, stderr.String())
+	}
+	if strings.Contains(stdout.String()+stderr.String(), "s3cr3t-pw") {
+		t.Error("the password was printed")
 	}
 }
