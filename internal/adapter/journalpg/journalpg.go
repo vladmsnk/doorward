@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/vladmsnk/doorward/internal/app/audit"
 	"github.com/vladmsnk/doorward/internal/app/journal"
 	"github.com/vladmsnk/doorward/internal/domain/record"
 )
@@ -133,4 +134,30 @@ func (j *Journal) Lines(ctx context.Context, after int64, visit func(seq uint64,
 		}
 	}
 	return rows.Err()
+}
+
+// Calls returns decision records, newest first, with a seq below before;
+// before 0 starts at the newest.
+func (j *Journal) Calls(ctx context.Context, before uint64, limit int) ([][]byte, error) {
+	rows, err := j.pool.Query(ctx,
+		`SELECT line FROM doorward_journal WHERE kind = 'call.decision' AND ($1 = 0 OR seq < $1) ORDER BY seq DESC LIMIT $2`,
+		before, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) ([]byte, error) {
+		var line []byte
+		err := row.Scan(&line)
+		return line, err
+	})
+}
+
+// Record returns one record's line, or audit.ErrNotFound.
+func (j *Journal) Record(ctx context.Context, seq uint64) ([]byte, error) {
+	var line []byte
+	err := j.pool.QueryRow(ctx, "SELECT line FROM doorward_journal WHERE seq = $1", seq).Scan(&line)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, audit.ErrNotFound
+	}
+	return line, err
 }

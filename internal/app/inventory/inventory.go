@@ -5,21 +5,16 @@ package inventory
 import (
 	"cmp"
 	"encoding/json"
-	"io"
 	"slices"
 	"time"
 
-	"github.com/vladmsnk/doorward/internal/app/journal"
 	"github.com/vladmsnk/doorward/internal/domain/record"
 )
 
 type Report struct {
-	// Records counts every record of the journal; Calls only the
-	// attempts, readable or not.
-	Records    int
+	// Calls counts the attempts, readable or not.
 	Calls      int
 	Unreadable int
-	Head       record.Digest
 	First      time.Time
 	Last       time.Time
 	Rows       []Row
@@ -45,34 +40,35 @@ type key struct {
 	server, method, tool         string
 }
 
-// Build reads a journal export. It reports on nothing it could not
-// verify: a journal whose chain does not hold gives an error naming the
-// line, not a report.
-func Build(export io.Reader) (Report, error) {
-	var report Report
-	rows := map[key]*Row{}
-	count, head, err := journal.Walk(export, func(line []byte) error {
-		var kind struct {
-			Kind record.Kind `json:"kind"`
-		}
-		if err := json.Unmarshal(line, &kind); err != nil || kind.Kind != record.KindDecision {
-			return err
-		}
-		var d record.Decision
-		if err := json.Unmarshal(line, &d); err != nil {
-			return err
-		}
-		report.add(rows, &d)
-		return nil
-	})
-	if err != nil {
-		return Report{}, err
+// Builder counts calls as records are handed to it. The caller checks
+// each record's place in the chain first: a builder counts what it is
+// given.
+type Builder struct {
+	report Report
+	rows   map[key]*Row
+}
+
+// Add takes one journal line. Records that are not decisions are skipped.
+func (b *Builder) Add(line []byte) error {
+	var kind struct {
+		Kind record.Kind `json:"kind"`
 	}
-	report.Records = count
-	if head != nil {
-		report.Head = head.Hash
+	if err := json.Unmarshal(line, &kind); err != nil || kind.Kind != record.KindDecision {
+		return err
 	}
-	for _, row := range rows {
+	var d record.Decision
+	if err := json.Unmarshal(line, &d); err != nil {
+		return err
+	}
+	b.count(&d)
+	return nil
+}
+
+// Report returns what was counted so far, in a fixed order.
+func (b *Builder) Report() Report {
+	report := b.report
+	report.Rows = make([]Row, 0, len(b.rows))
+	for _, row := range b.rows {
 		report.Rows = append(report.Rows, *row)
 	}
 	slices.SortFunc(report.Rows, func(a, b Row) int {
@@ -81,10 +77,11 @@ func Build(export io.Reader) (Report, error) {
 			cmp.Compare(a.Grade, b.Grade), cmp.Compare(a.Server, b.Server), cmp.Compare(a.Method, b.Method), cmp.Compare(a.Tool, b.Tool),
 		)
 	})
-	return report, nil
+	return report
 }
 
-func (r *Report) add(rows map[key]*Row, d *record.Decision) {
+func (b *Builder) count(d *record.Decision) {
+	r := &b.report
 	at := time.Time(d.TS)
 	if r.Calls == 0 || at.Before(r.First) {
 		r.First = at
@@ -97,13 +94,16 @@ func (r *Report) add(rows map[key]*Row, d *record.Decision) {
 		r.Unreadable++
 	}
 	k := key{d.Actor.Agent, d.Actor.Principal, d.Actor.OnBehalfOf, d.Actor.Grade, d.Target.Server, d.Request.Method, d.Target.Tool}
-	row := rows[k]
+	if b.rows == nil {
+		b.rows = map[key]*Row{}
+	}
+	row := b.rows[k]
 	if row == nil {
 		row = &Row{
 			Agent: k.agent, Principal: k.principal, OnBehalfOf: k.onBehalfOf, Grade: k.grade,
 			Server: k.server, Method: k.method, Tool: k.tool, FirstSeen: at, LastSeen: at,
 		}
-		rows[k] = row
+		b.rows[k] = row
 	}
 	row.Calls++
 	if at.Before(row.FirstSeen) {

@@ -1,6 +1,0 @@
-agent,principal,on_behalf_of,identity,server,method,tool,calls,first_seen,last_seen
-,,,asserted,invoices,,,1,2026-11-10T09:08:00Z,2026-11-10T09:08:00Z
-"'=HYPERLINK(""http://evil.example"",""click"")",'+1,'@sum,asserted,invoices,tools/call,'-2+3,1,2026-11-10T09:30:00Z,2026-11-10T09:30:00Z
-invoice-assistant,svc-invoice-assistant,alice@example.test,asserted,invoices,tools/call,create_payment_draft,2,2026-11-10T09:04:00Z,2026-11-10T09:40:00Z
-invoice-assistant,svc-invoice-assistant,alice@example.test,asserted,invoices,tools/call,<script>alert('x')</script>,1,2026-11-10T09:05:00Z,2026-11-10T09:05:00Z
-invoice-assistant,svc-invoice-assistant,,asserted,invoices,tools/list,,2,2026-11-10T09:01:00Z,2026-11-10T09:02:00Z

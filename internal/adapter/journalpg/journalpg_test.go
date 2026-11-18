@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/vladmsnk/doorward/internal/app/audit"
 	"github.com/vladmsnk/doorward/internal/domain/record"
 )
 
@@ -226,5 +227,40 @@ func TestOpenReportsAnUnreachableDatabaseWithoutThePassword(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "s3cr3t-pw") {
 		t.Errorf("the error holds the password: %v", err)
+	}
+}
+
+func TestCallsAndRecord(t *testing.T) {
+	j := open(t, testURL(t))
+	ctx := context.Background()
+	for n := range 3 {
+		if err := j.Append(ctx, decision(n)); err != nil {
+			t.Fatal(err)
+		}
+		if err := j.Append(ctx, &record.Gap{Reason: "test"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	newest, err := j.Calls(ctx, 0, 2)
+	if err != nil || len(newest) != 2 || !strings.Contains(string(newest[0]), `"att_2"`) || !strings.Contains(string(newest[1]), `"att_1"`) {
+		t.Fatalf("newest calls %s (%v)", newest, err)
+	}
+	older, err := j.Calls(ctx, 2, 10)
+	if err != nil || len(older) != 1 || !strings.Contains(string(older[0]), `"att_0"`) {
+		t.Fatalf("calls before seq 2: %s (%v)", older, err)
+	}
+
+	line, err := j.Record(ctx, 1)
+	if err != nil || !strings.Contains(string(line), `"kind":"gap"`) {
+		t.Errorf("record 1: %s (%v)", line, err)
+	}
+	if _, err := j.Record(ctx, 6); !errors.Is(err, audit.ErrNotFound) {
+		t.Errorf("record 6: %v, want %v", err, audit.ErrNotFound)
+	}
+
+	var seqs []uint64
+	err = j.Lines(ctx, 3, func(seq uint64, _ string, _ []byte) error { seqs = append(seqs, seq); return nil })
+	if err != nil || fmt.Sprint(seqs) != "[4 5]" {
+		t.Errorf("lines after 3: %v (%v)", seqs, err)
 	}
 }

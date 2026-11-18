@@ -42,10 +42,11 @@ linters:
 
   exclusions:
     rules:
-      # Tests read and write files at paths they build themselves.
+      # Tests read and write files at paths they build themselves, and
+      # convert small counters between integer types.
       - path: _test\.go
         linters: [gosec]
-        text: G304|G306
+        text: G304|G306|G115
 
 formatters:
   enable:
