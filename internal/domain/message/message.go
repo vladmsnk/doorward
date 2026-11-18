@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/vladmsnk/doorward/internal/domain/canonical"
 	"github.com/vladmsnk/doorward/internal/domain/record"
@@ -51,13 +52,15 @@ func Read(body []byte) Message {
 		return unreadable(reasonOf(err))
 	}
 	// Check has refused duplicate member names, so decoding into maps
-	// reads each member unambiguously. Maps match names exactly; a struct
-	// would also accept "Method" for "method".
+	// reads each member unambiguously. Maps match names exactly.
 	var envelope map[string]json.RawMessage
 	if err := json.Unmarshal(body, &envelope); err != nil {
 		if bytes.HasPrefix(bytes.TrimLeft(body, " \t\r\n"), []byte("[")) {
 			return unreadable(record.ReasonBatch)
 		}
+		return unreadable(record.ReasonNotJSONRPC)
+	}
+	if otherCase(envelope, "jsonrpc", "method", "id", "params", "result", "error") {
 		return unreadable(record.ReasonNotJSONRPC)
 	}
 	if version, ok := text(envelope["jsonrpc"]); !ok || version != "2.0" {
@@ -97,6 +100,9 @@ func Read(body []byte) Message {
 	if method != methodToolsCall {
 		return msg
 	}
+	if otherCase(params, "name", "arguments") {
+		return unreadable(record.ReasonNotJSONRPC)
+	}
 	tool, ok := text(params["name"])
 	if !ok || tool == "" {
 		return msg
@@ -106,6 +112,21 @@ func Read(body []byte) Message {
 	}
 	msg.Tool, msg.Arguments = tool, params["arguments"]
 	return msg
+}
+
+// otherCase reports whether object has a member that is one of names in
+// another case. A reader that ignores case, as Go's encoding/json does for
+// a struct, would take "Method" for "method" and read a different message
+// than doorward records (T-5).
+func otherCase(object map[string]json.RawMessage, names ...string) bool {
+	for member := range object {
+		for _, name := range names {
+			if member != name && strings.EqualFold(member, name) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func unreadable(reason record.ParseReason) Message {
