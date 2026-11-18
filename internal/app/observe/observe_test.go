@@ -261,16 +261,22 @@ func TestInexactArgumentsKeepTheirShape(t *testing.T) {
 	}
 }
 
-func TestNoRecordFor(t *testing.T) {
-	for name, body := range map[string]string{
-		"a notification":      `{"jsonrpc":"2.0","method":"notifications/initialized"}`,
-		"a client's response": `{"jsonrpc":"2.0","id":3,"result":{}}`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			if line := recorded(t, Call{Body: []byte(body)}); line != nil {
-				t.Errorf("recorded: %v", line)
-			}
-		})
+// A server that runs a call sent without an id must not run it unrecorded.
+func TestCallWithoutAnIDIsRecorded(t *testing.T) {
+	line := recorded(t, Call{Body: []byte(`{"jsonrpc":"2.0","method":"tools/call","params":{"name":"create_payment_draft","arguments":{"amount":1200}}}`)})
+	view, _ := json.Marshal(member(line, "args.redacted_view"))
+	if member(line, "request.method") != "tools/call" || member(line, "target.tool") != "create_payment_draft" || string(view) != `{"amount":"number"}` {
+		t.Errorf("recorded: %v", line)
+	}
+	line = recorded(t, Call{Body: []byte(`{"jsonrpc":"2.0","method":"notifications/initialized"}`)})
+	if member(line, "request.method") != "notifications/initialized" {
+		t.Errorf("recorded: %v", line)
+	}
+}
+
+func TestNoRecordForAClientsResponse(t *testing.T) {
+	if line := recorded(t, Call{Body: []byte(`{"jsonrpc":"2.0","id":3,"result":{}}`)}); line != nil {
+		t.Errorf("recorded: %v", line)
 	}
 }
 

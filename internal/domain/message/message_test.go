@@ -41,6 +41,8 @@ func TestReadUnreadable(t *testing.T) {
 		{"tool name in another case", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"Name":"pay"}}`, record.ReasonNotJSONRPC},
 		{"a second tool name in another case", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get","Name":"pay"}}`, record.ReasonNotJSONRPC},
 		{"arguments in another case", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"pay","arguments":{},"Arguments":{"amount":1}}}`, record.ReasonNotJSONRPC},
+		{"a notification with the tool name in another case", `{"jsonrpc":"2.0","method":"tools/call","params":{"Name":"pay"}}`, record.ReasonNotJSONRPC},
+		{"a notification with a tool name too long", `{"jsonrpc":"2.0","method":"tools/call","params":{"name":"` + long + `"}}`, record.ReasonTooLarge},
 		{"neither method nor result", `{"jsonrpc":"2.0","id":1}`, record.ReasonNotJSONRPC},
 		{"too deep", `{"jsonrpc":"2.0","id":1,"method":"m","params":` + strings.Repeat("[", canonical.MaxDepth) + strings.Repeat("]", canonical.MaxDepth) + `}`, record.ReasonTooLarge},
 		{"method name too long", `{"jsonrpc":"2.0","id":1,"method":"` + long + `"}`, record.ReasonTooLarge},
@@ -91,7 +93,8 @@ func TestRead(t *testing.T) {
 		{"client info outside initialize is not read", `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"clientInfo":{"name":"Claude Code"}}}`, Message{Kind: Request, Method: "tools/list"}},
 		{"id null", `{"jsonrpc":"2.0","id":null,"method":"ping"}`, Message{Kind: Request, Method: "ping"}},
 		{"notification", `{"jsonrpc":"2.0","method":"notifications/initialized"}`, Message{Kind: Notification, Method: "notifications/initialized"}},
-		{"tools/call sent as a notification", `{"jsonrpc":"2.0","method":"tools/call","params":{"name":"pay"}}`, Message{Kind: Notification, Method: "tools/call"}},
+		{"tools/call sent as a notification", `{"jsonrpc":"2.0","method":"tools/call","params":{"name":"pay","arguments":{"amount":1}}}`,
+			Message{Kind: Notification, Method: "tools/call", Tool: "pay", Arguments: []byte(`{"amount":1}`)}},
 		{"response with a result", `{"jsonrpc":"2.0","id":3,"result":{}}`, Message{Kind: Response}},
 		{"response with an error", `{"jsonrpc":"2.0","id":3,"error":{"code":-1,"message":"no"}}`, Message{Kind: Response}},
 	}

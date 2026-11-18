@@ -217,7 +217,7 @@ schema (required members, enumerations, valid UTF-8).
 | # | Question | Proposed |
 |---|---|---|
 | 1 | One `grade` for the actor, or one per member? The roadmap says both. | Applied in A7: one. Per-member in a minor version when Mode C needs it |
-| 2 | Record only `tools/call`, or every request (`tools/list`, `resources/read`, `initialize`)? | Applied in A5: every request and every unreadable body. Not notifications. Say no to change it |
+| 2 | Record only `tools/call`, or every request (`tools/list`, `resources/read`, `initialize`)? | Applied in A5: every request, every notification and every unreadable body. A client's response gets none |
 | 3 | Are the glossary's "principal" and "on-behalf-of" what the roadmap means? They decide what B6 flags. | Applied in A7: the principal is the party acting (`act.sub`, else `sub`); on-behalf-of is `sub` when there is an `act`. The maintainer has not confirmed this reading |
 | 4 | Keep `request.body_sha256`? It makes "bytes evaluated = bytes forwarded" checkable, and it is a hash of data that can be personal. | Keep. |
 | 5 | Maximum length of an agent-controlled string (tool name, client name), and what happens beyond it? | Applied in A5 for method and tool names: 256 bytes; longer makes the message `unparsed` |

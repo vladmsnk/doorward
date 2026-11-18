@@ -20,7 +20,8 @@ const (
 	Unreadable Kind = iota
 	// Request: a JSON-RPC call that expects an answer.
 	Request
-	// Notification: a JSON-RPC message without an id.
+	// Notification: a call without an id. It expects no answer, and is
+	// read like a request: a server may run it all the same.
 	Notification
 	// Response: the client's answer to a request of the server.
 	Response
@@ -82,10 +83,10 @@ func Read(body []byte) Message {
 	if len(method) > MaxNameBytes {
 		return unreadable(record.ReasonTooLarge)
 	}
-	if _, hasID := envelope["id"]; !hasID {
-		return Message{Kind: Notification, Method: method}
-	}
 	msg := Message{Kind: Request, Method: method}
+	if _, hasID := envelope["id"]; !hasID {
+		msg.Kind = Notification
+	}
 	var params map[string]json.RawMessage
 	if json.Unmarshal(envelope["params"], &params) != nil {
 		return msg

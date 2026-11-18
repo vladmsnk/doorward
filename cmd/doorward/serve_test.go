@@ -76,6 +76,7 @@ func TestServeRecordsWhatPassesThrough(t *testing.T) {
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"create_payment_draft","arguments":{"iban":"DE02120300000000202051","amount":1200}}}`,
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"get_invoice","name":"create_payment_draft"}}`,
+		`{"jsonrpc":"2.0","id":5,"result":{}}`,
 	}
 	for _, body := range bodies {
 		req, _ := http.NewRequest(http.MethodPost, doorward.URL+"/mcp", strings.NewReader(body))
@@ -91,8 +92,8 @@ func TestServeRecordsWhatPassesThrough(t *testing.T) {
 	}
 	data := bytes.Join(journal.lines, []byte("\n"))
 	count, _, err := appjournal.Walk(bytes.NewReader(append(data, '\n')), nil)
-	if err != nil || count != 4 {
-		t.Fatalf("%d records (%v), want 4: the notification gets none", count, err)
+	if err != nil || count != 5 {
+		t.Fatalf("%d records (%v), want 5: the client's response gets none", count, err)
 	}
 	for _, private := range []string{"upstream-key-123", "DE02120300000000202051"} {
 		if bytes.Contains(data, []byte(private)) {
@@ -115,6 +116,7 @@ func TestServeRecordsWhatPassesThrough(t *testing.T) {
 	}
 	want := []string{
 		"invoices ok initialize  ",
+		"invoices ok notifications/initialized  ",
 		"invoices ok tools/list  ",
 		"invoices ok tools/call create_payment_draft ",
 		"invoices unparsed   duplicate_key",
@@ -122,7 +124,7 @@ func TestServeRecordsWhatPassesThrough(t *testing.T) {
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("records\ngot  %q\nwant %q", got, want)
 	}
-	if len(ids) != 4 {
+	if len(ids) != 5 {
 		t.Errorf("attempt IDs are not unique: %v", ids)
 	}
 }

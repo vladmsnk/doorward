@@ -8,9 +8,9 @@ received; only a copy is read.
 
 | Body | Record |
 |---|---|
-| A JSON-RPC request: `method` and `id` | yes |
+| A request: `method` and `id` | yes |
 | A body doorward cannot read | yes, as `unparsed` with a reason |
-| A notification: `method`, no `id` | no |
+| A notification: `method`, no `id` | yes, read like a request. A server may run a `tools/call` sent without an `id` |
 | A client's response: `result` or `error`, no `method` | no |
 
 Requests without a body (opening a stream, ending a session) get no record.
@@ -53,5 +53,6 @@ both hashes are absent.
 | Question | Answer |
 |---|---|
 | Record only `tools/call`, or every request? | Every request. Reading a resource is access too |
+| Record notifications? | Yes. Leaving them out would let a call without an `id` pass unrecorded. The cost is a record for each `notifications/…` message |
 | A name longer than 256 bytes | The body is unreadable. A record never holds a cut-off name |
 | A body over the size limit | Recorded without a body hash; the hash would need the whole body before forwarding |

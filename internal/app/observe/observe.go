@@ -38,7 +38,7 @@ type Call struct {
 }
 
 // Record writes the decision record of a call and returns its attempt ID.
-// A message that gets no record returns "". An error means the record was
+// A client's response gets no record and returns "". An error means the record was
 // not written; the caller forwards the call all the same (F-1).
 func (s *Service) Record(ctx context.Context, call Call) (string, error) {
 	decision := s.decision(call)
@@ -56,7 +56,7 @@ func (s *Service) decision(call Call) *record.Decision {
 	if !call.TooLarge {
 		msg = message.Read(call.Body)
 	}
-	if msg.Kind == message.Notification || msg.Kind == message.Response {
+	if msg.Kind == message.Response {
 		return nil
 	}
 	d := &record.Decision{
