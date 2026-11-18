@@ -262,6 +262,22 @@ func TestDocumentsMatchECMAScript(t *testing.T) {
 	}
 }
 
+func TestStringMatchesTransform(t *testing.T) {
+	for _, s := range []string{"", "plain", "a\"b\\c/", "\x00\b\f\n\r\t\x1f\x7f", "\u00e9\u20ac\u2028\U0001f600"} {
+		quoted, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := Transform(quoted)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := String(s); !bytes.Equal(got, want) {
+			t.Errorf("%q: got %s, want %s", s, got, want)
+		}
+	}
+}
+
 func TestMemberOrderDoesNotMatter(t *testing.T) {
 	a, errA := Transform([]byte(`{"x":{"p":1,"q":[1,2]},"y":"s","z":0.5}`))
 	b, errB := Transform([]byte(`{"z":5e-1, "y":"\u0073", "x":{"q":[1,2],"p":1.0}}`))

@@ -97,6 +97,11 @@ func (p *parser) hex4() (rune, error) {
 
 const hexDigits = "0123456789abcdef"
 
+// String returns s as a canonical JSON string. s must be valid UTF-8.
+func String(s string) []byte {
+	return appendString(nil, s)
+}
+
 func appendString(dst []byte, s string) []byte {
 	dst = append(dst, '"')
 	for i := 0; i < len(s); i++ {
