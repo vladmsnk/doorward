@@ -47,6 +47,8 @@ forwarded without a record.
 | `DOORWARD_DATABASE_URL`, or `--database-url URL` | The PostgreSQL database of the journal. Prefer the variable: a flag shows in the process list | required |
 | `--listen ADDR` | Where doorward listens | `127.0.0.1:8080` |
 | `--max-body-bytes N` | Size limit for reading a body | `4194304` |
+| `--ui-listen ADDR` | Where the audit pages are served; empty for nowhere | `127.0.0.1:8081` |
+| `DOORWARD_UI_PASSWORD` | Password of the audit pages; needed when they are not on a loopback address | none |
 
 Doorward does not start without a valid upstream, without its database,
 or if the journal does not verify. The database URL is never printed.

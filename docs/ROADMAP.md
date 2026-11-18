@@ -23,11 +23,11 @@ start, and the audit is read in a web UI, not from files or the command line.
 | 4 | A8 Redaction, without paths kept in clear | done |
 | 5 | A5 Pass-through proxy | done, except the test of an OAuth-protected upstream with Claude Code and VS Code |
 | 6 | A7 Attribution, from the token, `clientInfo` and `User-Agent`; no source address | done |
-| 7 | A9 Inventory report, as HTML and CSV | done |
-| 8 | A11 Quick start: `docker compose` or `make demo`, a demo tool server, flags instead of a YAML file | done. **The first demo is ready to hand to a partner** |
+| 7 | A9 Inventory report | done, then moved into the audit UI |
+| 8 | A11 Quick start: `make demo` with Docker, a demo tool server, flags instead of a YAML file | done |
 | 9 | A3b Journal in PostgreSQL | done: one chain across several instances; the database refuses UPDATE, DELETE and TRUNCATE |
-| 10 | Audit UI: overview, calls, one record, export, verify | **next** |
-| 11 | A4 Verifier, A6 Outcome records, A2c Record checked against the schema, A10 Logging-failure detection | hardening, before M1 exits |
+| 10 | Audit UI: overview, calls, one record, export, verify. It replaces A9's command-line report | done. **The first demo is a complete service** |
+| 11 | A4 Verifier, A6 Outcome records, A2c Record checked against the schema, A10 Logging-failure detection | **next**: hardening, before M1 exits |
 
 The v1 implementation was removed. It stays in the history up to commit
 `b10976c` and on the branch `deprecated-v1`.

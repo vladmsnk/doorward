@@ -4,7 +4,10 @@ CREATE TABLE doorward_journal (
     seq  bigint PRIMARY KEY CHECK (seq >= 0),
     hash text   NOT NULL UNIQUE,
     line text   NOT NULL,
-    kind text   GENERATED ALWAYS AS ((line::jsonb) ->> 'kind') STORED
+    -- jsonb refuses the escape of U+0000, which a name an agent chose can
+    -- hold. Reading the kind through U+FFFD instead keeps every record
+    -- insertable; line itself is stored unchanged.
+    kind text   GENERATED ALWAYS AS ((replace(line, '\u0000', '\uFFFD')::jsonb) ->> 'kind') STORED
 );
 
 CREATE INDEX doorward_journal_kind_seq ON doorward_journal (kind, seq);

@@ -10,8 +10,5 @@ echo "== calls through doorward (HTTP status, then the message)"
 scripts/demo-calls.sh http://127.0.0.1:8080/mcp
 
 echo
-echo "== records in the journal"
-docker compose exec -T postgres psql -U doorward -d doorward -tA \
-	-c "SELECT count(*) || ' records, head ' || (SELECT hash FROM doorward_journal ORDER BY seq DESC LIMIT 1) FROM doorward_journal"
-echo
-echo "stop and remove everything, the journal included: docker compose down -v"
+echo "The audit: http://127.0.0.1:8081   user: doorward   password: demo"
+echo "Stop and remove everything, the journal included: docker compose down -v"

@@ -15,10 +15,15 @@ import (
 	"github.com/vladmsnk/doorward/internal/adapter/cli"
 	"github.com/vladmsnk/doorward/internal/adapter/journalpg"
 	"github.com/vladmsnk/doorward/internal/adapter/mcpproxy"
+	"github.com/vladmsnk/doorward/internal/adapter/webui"
+	"github.com/vladmsnk/doorward/internal/app/audit"
 	"github.com/vladmsnk/doorward/internal/app/observe"
 )
 
-const shutdownGrace = 10 * time.Second
+const (
+	shutdownGrace     = 10 * time.Second
+	readHeaderTimeout = 10 * time.Second
+)
 
 func serve(config cli.ServeConfig) error {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -31,24 +36,47 @@ func serve(config cli.ServeConfig) error {
 	}
 	defer journal.Close()
 
-	server := &http.Server{
+	servers := []*http.Server{{
 		Addr:    config.Listen,
 		Handler: newHandler(config, journal, logger),
 		// No write timeout: an answer may be a stream that stays open.
-		ReadHeaderTimeout: 10 * time.Second,
+		ReadHeaderTimeout: readHeaderTimeout,
+	}}
+	if config.UIListen != "" {
+		servers = append(servers, &http.Server{
+			Addr: config.UIListen,
+			Handler: webui.New(webui.Config{
+				Audit:    audit.New(journal, time.Now),
+				Password: config.UIPassword,
+				Log:      logger,
+			}),
+			ReadHeaderTimeout: readHeaderTimeout,
+		})
 	}
-	go func() {
-		<-ctx.Done()
-		grace, cancel := context.WithTimeout(context.Background(), shutdownGrace)
-		defer cancel()
-		_ = server.Shutdown(grace)
-	}()
+	logger.Info("doorward is observing", "listen", config.Listen, "upstream", config.Upstream.Host, "server", config.Server, "audit", config.UIListen)
+	return run(ctx, servers)
+}
 
-	logger.Info("doorward is observing", "listen", config.Listen, "upstream", config.Upstream.Host, "server", config.Server)
-	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
-		return err
+// run serves until ctx ends or one server fails, then stops them all.
+func run(ctx context.Context, servers []*http.Server) error {
+	failed := make(chan error, len(servers))
+	for _, server := range servers {
+		go func() { failed <- server.ListenAndServe() }()
 	}
-	return nil
+	var err error
+	select {
+	case <-ctx.Done():
+	case err = <-failed:
+	}
+	grace, cancel := context.WithTimeout(context.Background(), shutdownGrace)
+	defer cancel()
+	for _, server := range servers {
+		_ = server.Shutdown(grace)
+	}
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
 }
 
 func newHandler(config cli.ServeConfig, journal observe.Journal, logger *slog.Logger) http.Handler {

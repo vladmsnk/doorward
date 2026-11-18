@@ -16,6 +16,7 @@ disagree, the spec wins until it is changed.
 | [message.md](message.md) | What is read from a request body, and which bodies get a record |
 | [proxy.md](proxy.md) | The pass-through proxy: what is forwarded unchanged, `doorward serve` |
 | [attribution.md](attribution.md) | Who a call came from, as far as the request says |
+| [audit-ui.md](audit-ui.md) | The pages a person reads the journal in, and who may read them |
 
 ## Rules
 

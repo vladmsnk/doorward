@@ -35,6 +35,10 @@ func Open(ctx context.Context, databaseURL string) (*Journal, error) {
 		return nil, errors.New("the database URL is not valid")
 	}
 	j := &Journal{pool: pool}
+	if err := j.requireUTF8(ctx); err != nil {
+		pool.Close()
+		return nil, err
+	}
 	if err := j.createSchema(ctx); err != nil {
 		pool.Close()
 		return nil, err
@@ -47,6 +51,19 @@ func Open(ctx context.Context, databaseURL string) (*Journal, error) {
 }
 
 func (j *Journal) Close() { j.pool.Close() }
+
+// In any other encoding the database refuses text it cannot hold, so an
+// agent could choose a name that keeps its call out of the journal.
+func (j *Journal) requireUTF8(ctx context.Context) error {
+	var encoding string
+	if err := j.pool.QueryRow(ctx, "SHOW server_encoding").Scan(&encoding); err != nil {
+		return err
+	}
+	if encoding != "UTF8" {
+		return fmt.Errorf("the database's encoding is %s; the journal needs UTF8", encoding)
+	}
+	return nil
+}
 
 func (j *Journal) createSchema(ctx context.Context) error {
 	return pgx.BeginFunc(ctx, j.pool, func(tx pgx.Tx) error {

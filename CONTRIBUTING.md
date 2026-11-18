@@ -150,7 +150,7 @@ cmd/doorward/        composition root: names the build, wires adapters to use ca
 cmd/demo-invoices/   a small MCP server for the quick start; not part of the product
 internal/domain/     pure types and functions; today: canonical (the encoder hashes are taken over), record (journal lines and their chain), redact (the shape of arguments without their values), message (what is read from a request body), attribution (who a call came from, as claimed)
 internal/app/        use cases and the ports they need; today: observe (record a call, then let it pass), journal (check a chain, read an export), inventory (who called what, counted), audit (what a person reads of the journal)
-internal/adapter/    one package per technology; today: cli, journalpg, mcpproxy
+internal/adapter/    one package per technology; today: cli, journalpg, mcpproxy, webui (the audit pages)
 spec/                invariants, glossary, fail modes, threat model, record schema, and a spec per trusted-core package
 docs/                roadmap, architecture, releases
 scripts/             check-dco.sh, fuzz.sh, hooks/, demo.sh and demo-calls.sh for the quick start

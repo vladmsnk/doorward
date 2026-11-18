@@ -3,17 +3,25 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/vladmsnk/doorward/internal/adapter/cli"
+	"github.com/vladmsnk/doorward/internal/adapter/journalpg"
+	"github.com/vladmsnk/doorward/internal/adapter/webui"
+	"github.com/vladmsnk/doorward/internal/app/audit"
 	appjournal "github.com/vladmsnk/doorward/internal/app/journal"
 	"github.com/vladmsnk/doorward/internal/domain/record"
 )
@@ -127,5 +135,99 @@ func TestAttemptIDFitsTheSchema(t *testing.T) {
 			t.Fatalf("attempt ID %q", id)
 		}
 		seen[id] = true
+	}
+}
+
+// The complete service against PostgreSQL: calls go through the proxy,
+// and the audit pages, the export and the check show them.
+func TestCallsShowUpInTheAudit(t *testing.T) {
+	dsn := os.Getenv("DOORWARD_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		if os.Getenv("CI") != "" {
+			t.Fatal("DOORWARD_TEST_POSTGRES_DSN is not set in CI")
+		}
+		t.Skip("DOORWARD_TEST_POSTGRES_DSN is not set")
+	}
+	ctx := context.Background()
+	schema := "t_" + strings.ToLower(rand.Text())
+	admin, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = admin.Close(ctx) }()
+	if _, err := admin.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = admin.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE") }()
+	databaseURL, _ := url.Parse(dsn)
+	query := databaseURL.Query()
+	query.Set("search_path", schema)
+	databaseURL.RawQuery = query.Encode()
+
+	journal, err := journalpg.Open(ctx, databaseURL.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer journal.Close()
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{}}`)
+	}))
+	defer upstream.Close()
+	target, _ := url.Parse(upstream.URL)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	proxy := httptest.NewServer(newHandler(cli.ServeConfig{Upstream: target, Server: "invoices", MaxBodyBytes: 1 << 20}, journal, logger))
+	defer proxy.Close()
+	pages := httptest.NewServer(webui.New(webui.Config{Audit: audit.New(journal, time.Now), Log: logger}))
+	defer pages.Close()
+
+	page := func(path string) string {
+		res, err := http.Get(pages.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = res.Body.Close() }()
+		body, _ := io.ReadAll(res.Body)
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("%s: status %d", path, res.StatusCode)
+		}
+		return string(body)
+	}
+	if !strings.Contains(page("/"), "No calls are recorded yet") {
+		t.Error("an empty journal does not say so")
+	}
+
+	for _, body := range []string{
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_payment_draft","arguments":{"iban":"DE02120300000000202051","amount":1200}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_invoice","name":"create_payment_draft"}}`,
+	} {
+		req, _ := http.NewRequest(http.MethodPost, proxy.URL+"/mcp", strings.NewReader(body))
+		req.Header.Set("User-Agent", "invoice-assistant/1.4")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+	}
+
+	for path, want := range map[string][]string{
+		"/":          {"Journal: 2 records", "invoice-assistant/1.4", "create_payment_draft", "unreadable body"},
+		"/calls":     {"create_payment_draft", "{&#34;amount&#34;:&#34;number&#34;,&#34;iban&#34;:&#34;string&#34;}", "unparsed: duplicate_key"},
+		"/records/0": {"&#34;tool&#34;: &#34;create_payment_draft&#34;"},
+		"/verify":    {"2 records, chain intact"},
+	} {
+		body := page(path)
+		for _, text := range want {
+			if !strings.Contains(body, text) {
+				t.Errorf("%s lacks %q", path, text)
+			}
+		}
+		if strings.Contains(body, "DE02120300000000202051") {
+			t.Errorf("%s shows an argument value", path)
+		}
+	}
+	count, _, err := appjournal.Walk(strings.NewReader(page("/export.jsonl")), nil)
+	if err != nil || count != 2 {
+		t.Errorf("the export holds %d records (%v), want 2 that verify", count, err)
 	}
 }

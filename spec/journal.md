@@ -18,6 +18,7 @@ Where records are kept. Adapter `internal/adapter/journalpg`, one table,
 | One writer at a time | An advisory lock, so several doorward processes on one database write one chain |
 | Start | Every record is checked from the first, and each row's `seq` and `hash` against its `line`. Any failure stops the start and names the record |
 | A refused record | Is not written. The journal stays usable |
+| Text an agent chose | Never keeps a record out: every record that seals is stored, U+0000 in a name included. The database must be UTF8, or doorward does not start |
 | First start | Doorward creates the table and its triggers if the database has none |
 
 ## What the database itself refuses

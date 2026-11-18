@@ -3,6 +3,7 @@ package journalpg
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/vladmsnk/doorward/internal/app/audit"
 	"github.com/vladmsnk/doorward/internal/domain/record"
+	"github.com/vladmsnk/doorward/internal/domain/redact"
 )
 
 // testURL returns the URL of a fresh, empty schema in the database
@@ -204,6 +206,70 @@ func TestRefusedRecordIsNotWritten(t *testing.T) {
 		t.Fatalf("the journal stopped after a refused record: %v", err)
 	}
 	verified(t, j, 2)
+}
+
+// An agent chooses these texts. None of them may keep its record out of
+// the journal: PostgreSQL's jsonb refuses the escape of U+0000.
+func TestTextAnAgentChoseIsStored(t *testing.T) {
+	texts := []string{
+		"nul\x00inside",
+		"\x00",
+		`the six characters \u0000 as text`,
+		`an escaped backslash \\u0000`,
+		"a\x00", "a\ufffd",
+		"control \x01\x1f\x7f", "quote \" and backslash \\",
+		"line\u2028separator", "astral \U0001F512", "<script>alert(1)</script>",
+	}
+	j := open(t, testURL(t))
+	ctx := context.Background()
+	members := map[string]any{}
+	for _, text := range texts {
+		members[text] = 1
+	}
+	for n, text := range texts {
+		arguments, err := json.Marshal(map[string]any{text: members})
+		if err != nil {
+			t.Fatal(err)
+		}
+		view, err := redact.View(arguments)
+		if err != nil {
+			t.Fatal(err)
+		}
+		digest, err := record.ArgumentsDigest(arguments)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := decision(n)
+		d.Request.Method, d.Target.Tool = text, text
+		d.Actor.Agent, d.Actor.Principal, d.Actor.OnBehalfOf = text, text, text
+		d.Args = &record.Args{RedactedView: view, SHA256OfCanonical: digest}
+		if err := j.Append(ctx, d); err != nil {
+			t.Errorf("%q: not recorded: %v", text, err)
+		}
+	}
+	verified(t, j, len(texts))
+	calls, err := j.Calls(ctx, 0, len(texts)+1)
+	if err != nil || len(calls) != len(texts) {
+		t.Errorf("%d of %d records are listed as calls (%v)", len(calls), len(texts), err)
+	}
+}
+
+func TestOpenRefusesADatabaseThatIsNotUTF8(t *testing.T) {
+	dsn := os.Getenv("DOORWARD_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("DOORWARD_TEST_POSTGRES_DSN is not set")
+	}
+	name := "latin1_" + strings.ToLower(rand.Text())
+	admin(t, dsn, "CREATE DATABASE "+name+" ENCODING 'LATIN1' LC_COLLATE 'C' LC_CTYPE 'C' TEMPLATE template0")
+	t.Cleanup(func() { admin(t, dsn, "DROP DATABASE "+name+" WITH (FORCE)") })
+	u, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Path = "/" + name
+	if _, err := Open(context.Background(), u.String()); err == nil || !strings.Contains(err.Error(), "UTF8") {
+		t.Fatalf("opened a LATIN1 database: %v", err)
+	}
 }
 
 func TestOpenRefusesABadURL(t *testing.T) {

@@ -24,6 +24,7 @@ Requests without a body (opening a stream, ending a session) get no record.
 | Two members with the same name, anywhere in the body | `duplicate_key` |
 | An array | `batch` |
 | Not an object; `jsonrpc` is not `"2.0"`; `method` is not a string; neither `method` nor `result` nor `error` | `not_jsonrpc` |
+| A member that is `jsonrpc`, `method`, `id`, `params`, `result` or `error` in another case, such as `Method` or `ID`; in a `tools/call`, a member of `params` that is `name` or `arguments` in another case | `not_jsonrpc` |
 | Nested more than 128 deep; a method or tool name over 256 bytes; over the size limit | `too_large` |
 
 A body over the size limit is not read at all, so its record has no
@@ -37,7 +38,11 @@ A body over the size limit is not read at all, so its record has no
 | `params.name` of a `tools/call`, if it is a non-empty string | `target.tool` |
 | `params.arguments` of that call, in its exact text | the redacted view and both hashes |
 
-Member names are matched exactly: `Method` is not `method`.
+Member names are matched exactly. A name in another case is never read as
+the member, and it makes the body unreadable: Go's `encoding/json` and
+ASP.NET Core by default ignore case, so such an upstream would read a
+different message than the record says. "Another case" is Unicode simple
+case folding, so `paramſ` counts.
 
 A `tools/call` whose arguments have a number that is not exact keeps its
 tool and its redacted view; `request.parse` is `args_not_canonical` and

@@ -27,10 +27,13 @@ services:
       - --upstream=http://invoices:9090
       - --server=invoices
       - --listen=:8080
+      - --ui-listen=:8081
     environment:
       DOORWARD_DATABASE_URL: postgres://doorward:doorward@postgres:5432/doorward?sslmode=disable
+      DOORWARD_UI_PASSWORD: demo
     ports:
       - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8081:8081"
     depends_on:
       postgres:
         condition: service_healthy

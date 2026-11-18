@@ -1,0 +1,12 @@
+{{define "title"}}Calls{{end}}
+{{define "content"}}
+<h1>Calls, newest first</h1>
+{{if .Calls}}<table>
+<thead><tr><th>Record</th><th>Time (UTC)</th><th>Agent</th><th>Principal</th><th>On behalf of</th><th>Server</th><th>Method</th><th>Tool</th><th>Arguments, by shape</th><th>Read</th></tr></thead>
+<tbody>
+{{range .Calls}}<tr><td class="n"><a href="/records/{{.Seq}}">{{.Seq}}</a></td><td>{{clock .TS}}</td><td{{if not .Actor.Agent}} class="unknown"{{end}}>{{known .Actor.Agent}}</td><td{{if not .Actor.Principal}} class="unknown"{{end}}>{{known .Actor.Principal}}</td><td>{{.Actor.OnBehalfOf}}</td><td>{{.Target.Server}}</td><td>{{.Request.Method}}</td><td>{{.Target.Tool}}</td><td>{{with .Args}}<code>{{text .RedactedView}}</code>{{end}}</td><td{{if ne .Request.Parse "ok"}} class="alarm"{{end}}>{{.Request.Parse}}{{with .Request.Reason}}: {{.}}{{end}}</td></tr>
+{{end}}</tbody>
+</table>
+{{if .Older}}<p><a href="/calls?before={{.Older}}">Older calls</a></p>{{end}}
+{{else}}<p>No calls{{if .Before}} before record {{.Before}}{{end}}.</p>{{end}}
+{{end}}

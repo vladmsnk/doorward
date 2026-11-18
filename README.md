@@ -10,8 +10,9 @@ they tried to do, what the rule said, and what happened.
 
 Apache-2.0 · Go · **Status: restarted.** Doorward is being rebuilt on a
 new plan ([roadmap](docs/ROADMAP.md)). Today `doorward serve` forwards
-every call to one MCP server and records it first, in a PostgreSQL
-journal that refuses changes. Nothing is blocked yet. The earlier implementation is
+every call to one MCP server, records it first in a PostgreSQL journal
+that refuses changes, and shows the audit in a web UI. Nothing is blocked
+yet. The earlier implementation is
 in the history up to commit `b10976c`.
 
 ## The promise
@@ -61,16 +62,28 @@ git clone https://github.com/vladmsnk/doorward && cd doorward
 make demo
 ```
 
-It starts the three containers, sends ten messages as two different
-agents, and prints how many records the journal holds. The last message
-is deliberately ambiguous, with two tool names; doorward forwards it
-untouched and records it as unreadable.
+It starts PostgreSQL, the demo server and doorward, and sends ten
+messages as two different agents. Then open the audit:
+
+**http://127.0.0.1:8081** · user `doorward` · password `demo`
+
+| Page | Shows |
+|---|---|
+| Overview | Which agents, acting for whom, called which tools, and how often |
+| Calls | Each call, newest first. Arguments appear by shape, never by value |
+| A record | One journal record in full, with its hash |
+| Verify | A check of every record from the first |
+| Export | The journal as a file, for `doorward verify` or any other checker |
+
+The last demo message is deliberately ambiguous, with two tool names;
+doorward forwards it untouched and lists it as unreadable.
 
 | To see | Do |
 |---|---|
 | The journal refuses changes | `docker compose exec postgres psql -U doorward -c "DELETE FROM doorward_journal"` |
-| No argument values are stored | Search the `line` column for `DE02120300000000202051`, the IBAN the demo sends |
-| The credential is not stored | Search the `line` column for `Bearer` |
+| No argument values are stored | Download the export and search it for `DE02120300000000202051`, the IBAN the demo sends |
+| The credential is not stored | Search the export for `Bearer` |
+| A changed export is caught | Change one character in the downloaded file and run `doorward verify` on it |
 
 **Your own MCP client**
 
@@ -94,6 +107,9 @@ The second is VS Code's `.vscode/mcp.json`. The demo has been run with
 export DOORWARD_DATABASE_URL='postgres://doorward:…@db.internal.example/doorward'
 doorward serve --upstream https://tools.internal.example --server invoices
 ```
+
+The audit is then at `http://127.0.0.1:8081` on the machine doorward runs
+on. To serve it elsewhere, set `--ui-listen` and `DOORWARD_UI_PASSWORD`.
 
 Then swap the server's URL in the client's configuration for doorward's,
 keeping the path. Outside production first: doorward is an extra hop, and
