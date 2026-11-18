@@ -21,8 +21,8 @@ after. The first journal is a file; PostgreSQL comes after the first demo.
 | 3 | A3a Journal file, with `doorward verify` | done |
 | 4 | A8 Redaction, without paths kept in clear | done |
 | 5 | A5 Pass-through proxy | done, except the test of an OAuth-protected upstream with Claude Code and VS Code |
-| 6 | A7 Attribution | **next** |
-| 7 | A9 Inventory report | |
+| 6 | A7 Attribution, from the token, `clientInfo` and `User-Agent`; no source address | done |
+| 7 | A9 Inventory report | **next** |
 | 8 | A11 Quick start | **first demo: hand it to a partner** |
 | 9 | A4 Verifier, A6 Outcome records, A2c Record checked against the schema, A3b PostgreSQL, A10 Logging-failure detection | hardening, before M1 exits |
 

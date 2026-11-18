@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vladmsnk/doorward/internal/domain/attribution"
 	"github.com/vladmsnk/doorward/internal/domain/message"
 	"github.com/vladmsnk/doorward/internal/domain/record"
 	"github.com/vladmsnk/doorward/internal/domain/redact"
@@ -30,6 +31,10 @@ type Call struct {
 	// TooLarge says the body exceeded the size limit and was not read.
 	TooLarge    bool
 	Traceparent string
+	// Authorization and UserAgent are the request's headers of those
+	// names. Authorization is read for attribution and kept nowhere.
+	Authorization string
+	UserAgent     string
 }
 
 // Record writes the decision record of a call and returns its attempt ID.
@@ -55,10 +60,14 @@ func (s *Service) decision(call Call) *record.Decision {
 		return nil
 	}
 	d := &record.Decision{
-		Header:           record.Header{TS: record.Timestamp(s.Now())},
-		Mode:             record.ModeObserve,
-		AttemptID:        s.AttemptID(),
-		Actor:            record.Actor{Grade: record.GradeAsserted},
+		Header:    record.Header{TS: record.Timestamp(s.Now())},
+		Mode:      record.ModeObserve,
+		AttemptID: s.AttemptID(),
+		Actor: attribution.Actor(attribution.Claims{
+			Authorization: call.Authorization,
+			UserAgent:     call.UserAgent,
+			ClientName:    msg.ClientName,
+		}),
 		Target:           record.Target{Server: s.Server},
 		Request:          record.Request{Parse: record.ParseOK, Method: msg.Method},
 		WouldDecision:    record.Verdict{Effect: record.EffectNotEvaluated},

@@ -29,7 +29,10 @@ const (
 // a cut-off name.
 const MaxNameBytes = 256
 
-const methodToolsCall = "tools/call"
+const (
+	methodToolsCall  = "tools/call"
+	methodInitialize = "initialize"
+)
 
 type Message struct {
 	Kind   Kind
@@ -39,6 +42,8 @@ type Message struct {
 	// Arguments is the exact text of a tools/call's arguments, as sent.
 	// It is nil when there are none.
 	Arguments []byte
+	// ClientName is how the client names itself in an initialize request.
+	ClientName string
 }
 
 func Read(body []byte) Message {
@@ -78,11 +83,18 @@ func Read(body []byte) Message {
 		return Message{Kind: Notification, Method: method}
 	}
 	msg := Message{Kind: Request, Method: method}
-	if method != methodToolsCall {
-		return msg
-	}
 	var params map[string]json.RawMessage
 	if json.Unmarshal(envelope["params"], &params) != nil {
+		return msg
+	}
+	if method == methodInitialize {
+		var client map[string]json.RawMessage
+		if json.Unmarshal(params["clientInfo"], &client) == nil {
+			msg.ClientName, _ = text(client["name"])
+		}
+		return msg
+	}
+	if method != methodToolsCall {
 		return msg
 	}
 	tool, ok := text(params["name"])

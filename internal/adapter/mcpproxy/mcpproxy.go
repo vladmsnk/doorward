@@ -72,6 +72,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		call.Traceparent = r.Header.Get("Traceparent")
+		call.Authorization, call.UserAgent = r.Header.Get("Authorization"), r.UserAgent()
 		// Observe mode: a call whose record could not be written is
 		// forwarded all the same (F-1). Nothing of the request is logged.
 		if _, err := h.config.Recorder.Record(r.Context(), call); err != nil {

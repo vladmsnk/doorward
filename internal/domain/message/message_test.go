@@ -78,6 +78,11 @@ func TestRead(t *testing.T) {
 			Message{Kind: Request, Method: "resources/read"}},
 		{"escaped method name", `{"jsonrpc":"2.0","id":1,"method":"tools\/c\u0061ll","params":{"name":"pay"}}`,
 			Message{Kind: Request, Method: "tools/call", Tool: "pay"}},
+		{"initialize names the client", `{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"Claude Code","version":"2.1"}}}`,
+			Message{Kind: Request, Method: "initialize", ClientName: "Claude Code"}},
+		{"initialize without client info", `{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}`, Message{Kind: Request, Method: "initialize"}},
+		{"initialize with a client name that is not text", `{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"clientInfo":{"name":["x"]}}}`, Message{Kind: Request, Method: "initialize"}},
+		{"client info outside initialize is not read", `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"clientInfo":{"name":"Claude Code"}}}`, Message{Kind: Request, Method: "tools/list"}},
 		{"id null", `{"jsonrpc":"2.0","id":null,"method":"ping"}`, Message{Kind: Request, Method: "ping"}},
 		{"notification", `{"jsonrpc":"2.0","method":"notifications/initialized"}`, Message{Kind: Notification, Method: "notifications/initialized"}},
 		{"tools/call sent as a notification", `{"jsonrpc":"2.0","method":"tools/call","params":{"name":"pay"}}`, Message{Kind: Notification, Method: "tools/call"}},
@@ -87,7 +92,7 @@ func TestRead(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := Read([]byte(tt.body))
-			if got.Kind != tt.want.Kind || got.Reason != "" || got.Method != tt.want.Method || got.Tool != tt.want.Tool || string(got.Arguments) != string(tt.want.Arguments) {
+			if got.Kind != tt.want.Kind || got.Reason != "" || got.Method != tt.want.Method || got.Tool != tt.want.Tool || string(got.Arguments) != string(tt.want.Arguments) || got.ClientName != tt.want.ClientName {
 				t.Errorf("got  %+v\nwant %+v", got, tt.want)
 			}
 		})
