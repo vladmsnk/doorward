@@ -30,6 +30,12 @@ func Seal(r Record, prev *Link) ([]byte, error) {
 	return encode(r)
 }
 
+// LinkOf returns the place of a sealed record.
+func LinkOf(r Record) Link {
+	h := r.header()
+	return Link{Seq: h.Seq, Hash: h.Hash}
+}
+
 func follows(prev *Link) (uint64, Digest) {
 	if prev == nil {
 		return 0, ZeroDigest

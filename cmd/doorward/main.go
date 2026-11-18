@@ -5,6 +5,7 @@ import (
 	"runtime/debug"
 
 	"github.com/vladmsnk/doorward/internal/adapter/cli"
+	"github.com/vladmsnk/doorward/internal/adapter/journalfile"
 )
 
 // Set by the release build (see .goreleaser.yaml).
@@ -14,7 +15,18 @@ var (
 )
 
 func main() {
-	os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr, buildVersion()))
+	os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr, cli.Deps{
+		Version: buildVersion(),
+		Verify:  verifyJournal,
+	}))
+}
+
+func verifyJournal(path string) (cli.Verified, error) {
+	count, head, err := journalfile.Verify(path)
+	if err != nil || head == nil {
+		return cli.Verified{}, err
+	}
+	return cli.Verified{Records: count, Head: string(head.Hash)}, nil
 }
 
 func buildVersion() string {

@@ -11,6 +11,7 @@ disagree, the spec wins until it is changed.
 | [threat-model.md](threat-model.md) | Assets, adversaries, threats, what remains |
 | [record.md](record.md) | Record schema v1 |
 | [canonical.md](canonical.md) | The canonical encoder: output, refused input, exact numbers |
+| [journal.md](journal.md) | The journal file: append, one writer, the check at start |
 
 ## Rules
 
