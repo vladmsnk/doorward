@@ -22,7 +22,7 @@ maintainer. **proposed** = needs the maintainer's yes.
 | I-12 | **Versioned.** Every record has `schema_version`. A minor version only adds. The verifier accepts every earlier version. | plan |
 | P-1 | **Exact numbers.** Equal argument hashes mean equal values. Arguments with a number the canonical form cannot hold exactly get no hash, and enforce mode refuses them. | decided |
 | P-2 | **Configured upstreams only.** A request cannot choose its destination. | proposed |
-| P-3 | **Strings are data.** Strings an agent or upstream controls are escaped in reports and never interpreted. | proposed |
+| P-3 | **Strings are data.** Strings an agent or upstream controls are escaped in reports and never interpreted. | proposed; applied in the inventory report |
 
 ## Why P-1 to P-3
 

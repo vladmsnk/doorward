@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vladmsnk/doorward/internal/app/journal"
 	"github.com/vladmsnk/doorward/internal/domain/record"
 )
 
@@ -123,9 +124,9 @@ func TestOpenRefusesAJournalThatDoesNotVerify(t *testing.T) {
 		{"swapped lines", func(l [][]byte) [][]byte { l[1], l[2] = l[2], l[1]; return l }, "line 2", record.ErrBrokenLink},
 		{"deleted first line", func(l [][]byte) [][]byte { return l[1:] }, "line 1", record.ErrBrokenLink},
 		{"blank line", func(l [][]byte) [][]byte { return append(l[:1], append([][]byte{[]byte("\n")}, l[1:]...)...) }, "line 2", record.ErrMalformed},
-		{"incomplete last line", func(l [][]byte) [][]byte { l[4] = l[4][:len(l[4])/2]; return l }, "line 5", ErrIncomplete},
-		{"last line without its newline", func(l [][]byte) [][]byte { l[4] = bytes.TrimSuffix(l[4], []byte("\n")); return l }, "line 5", ErrIncomplete},
-		{"text after the last line", func(l [][]byte) [][]byte { return append(l, []byte("{")) }, "line 6", ErrIncomplete},
+		{"incomplete last line", func(l [][]byte) [][]byte { l[4] = l[4][:len(l[4])/2]; return l }, "line 5", journal.ErrIncomplete},
+		{"last line without its newline", func(l [][]byte) [][]byte { l[4] = bytes.TrimSuffix(l[4], []byte("\n")); return l }, "line 5", journal.ErrIncomplete},
+		{"text after the last line", func(l [][]byte) [][]byte { return append(l, []byte("{")) }, "line 6", journal.ErrIncomplete},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -3,22 +3,20 @@
 package journalfile
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"sync"
 	"syscall"
 
+	"github.com/vladmsnk/doorward/internal/app/journal"
 	"github.com/vladmsnk/doorward/internal/domain/record"
 )
 
 var (
-	ErrLocked     = errors.New("another process is writing this journal")
-	ErrIncomplete = errors.New("the last line is incomplete")
-	ErrBroken     = errors.New("the journal stopped after a failed write")
+	ErrLocked = errors.New("another process is writing this journal")
+	ErrBroken = errors.New("the journal stopped after a failed write")
 )
 
 type Journal struct {
@@ -39,7 +37,7 @@ func Open(path string) (*Journal, error) {
 		_ = file.Close()
 		return nil, ErrLocked
 	}
-	_, head, err := check(file)
+	_, head, err := journal.Walk(file, nil)
 	if err != nil {
 		_ = file.Close()
 		return nil, err
@@ -95,29 +93,5 @@ func Verify(path string) (int, *record.Link, error) {
 		return 0, nil, err
 	}
 	defer func() { _ = file.Close() }()
-	return check(file)
-}
-
-func check(r io.Reader) (int, *record.Link, error) {
-	var (
-		head  *record.Link
-		count int
-	)
-	for reader := bufio.NewReader(r); ; {
-		line, err := reader.ReadBytes('\n')
-		if errors.Is(err, io.EOF) {
-			if len(line) > 0 {
-				return count, head, fmt.Errorf("line %d: %w", count+1, ErrIncomplete)
-			}
-			return count, head, nil
-		}
-		if err != nil {
-			return count, head, err
-		}
-		link, err := record.Check(line[:len(line)-1], head)
-		if err != nil {
-			return count, head, fmt.Errorf("line %d: %w", count+1, err)
-		}
-		head, count = &link, count+1
-	}
+	return journal.Walk(file, nil)
 }

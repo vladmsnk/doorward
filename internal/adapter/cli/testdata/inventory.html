@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Doorward inventory</title>
+<style>
+body { font: 14px/1.4 system-ui, sans-serif; margin: 2rem; color: #1a1a1a; }
+table { border-collapse: collapse; }
+th, td { border: 1px solid #ccc; padding: 4px 8px; text-align: left; vertical-align: top; }
+th { background: #f2f2f2; }
+td.n { text-align: right; }
+.unknown { color: #888; font-style: italic; }
+dl { display: grid; grid-template-columns: max-content auto; gap: 2px 1rem; }
+dt { font-weight: 600; }
+dd { margin: 0; }
+</style>
+</head>
+<body>
+<h1>Inventory: which agents called which tools</h1>
+<dl>
+<dt>Journal</dt><dd>9 records, chain verified, head <code>sha256:a8099b336de1f26440f80d8cbfc96bbb50f47c8fea98a52ad09fb657e5b22afa</code></dd>
+<dt>Calls</dt><dd>7, of which 1 with a body doorward could not read</dd>
+<dt>Period</dt><dd>2026-11-10 09:01:00 UTC to 2026-11-10 09:40:00 UTC</dd>
+<dt>Identity</dt><dd>"asserted" means: as the caller claimed. Doorward did not verify it.</dd>
+</dl>
+<table>
+<thead><tr><th>Agent</th><th>Principal</th><th>On behalf of</th><th>Identity</th><th>Server</th><th>Method</th><th>Tool</th><th>Calls</th><th>First seen</th><th>Last seen</th></tr></thead>
+<tbody>
+<tr><td class="unknown">unknown</td><td class="unknown">unknown</td><td></td><td>asserted</td><td>invoices</td><td class="unknown">unreadable body</td><td></td><td class="n">1</td><td>2026-11-10 09:08:00 UTC</td><td>2026-11-10 09:08:00 UTC</td></tr>
+<tr><td>=HYPERLINK(&#34;http://evil.example&#34;,&#34;click&#34;)</td><td>&#43;1</td><td>@sum</td><td>asserted</td><td>invoices</td><td>tools/call</td><td>-2&#43;3</td><td class="n">1</td><td>2026-11-10 09:30:00 UTC</td><td>2026-11-10 09:30:00 UTC</td></tr>
+<tr><td>invoice-assistant</td><td>svc-invoice-assistant</td><td>alice@example.test</td><td>asserted</td><td>invoices</td><td>tools/call</td><td>create_payment_draft</td><td class="n">2</td><td>2026-11-10 09:04:00 UTC</td><td>2026-11-10 09:40:00 UTC</td></tr>
+<tr><td>invoice-assistant</td><td>svc-invoice-assistant</td><td>alice@example.test</td><td>asserted</td><td>invoices</td><td>tools/call</td><td>&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt;</td><td class="n">1</td><td>2026-11-10 09:05:00 UTC</td><td>2026-11-10 09:05:00 UTC</td></tr>
+<tr><td>invoice-assistant</td><td>svc-invoice-assistant</td><td></td><td>asserted</td><td>invoices</td><td>tools/list</td><td></td><td class="n">2</td><td>2026-11-10 09:01:00 UTC</td><td>2026-11-10 09:02:00 UTC</td></tr>
+</tbody>
+</table>
+</body>
+</html>
