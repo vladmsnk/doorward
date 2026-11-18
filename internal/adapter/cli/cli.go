@@ -8,8 +8,6 @@ import (
 	"io"
 	"net/url"
 	"strings"
-
-	"github.com/vladmsnk/doorward/internal/app/inventory"
 )
 
 const (
@@ -21,11 +19,10 @@ const (
 const usage = `usage: doorward <command>
 
 commands:
-  serve              forward every call to one MCP server and record it first
-  verify FILE        check an exported journal: every hash and every link
-  report inventory   which agents called which tools, from a journal file
-  version            print the build's version
-  help               print this text
+  serve         forward every call to one MCP server and record it first
+  verify FILE   check an exported journal: every hash and every link
+  version       print the build's version
+  help          print this text
 `
 
 // Deps is what the commands need from outside this package.
@@ -36,8 +33,6 @@ type Deps struct {
 	Serve func(config ServeConfig) error
 	// Getenv reads the process environment.
 	Getenv func(name string) string
-	// Inventory fails for a journal that does not verify.
-	Inventory func(path string) (inventory.Report, error)
 }
 
 type ServeConfig struct {
@@ -66,8 +61,6 @@ func Run(args []string, stdout, stderr io.Writer, deps Deps) int {
 		return serve(args[1:], stderr, deps)
 	case "verify":
 		return verify(args[1:], stdout, stderr, deps)
-	case "report":
-		return report(args[1:], stdout, stderr, deps)
 	case "version":
 		fmt.Fprintln(stdout, "doorward", deps.Version)
 		return exitOK

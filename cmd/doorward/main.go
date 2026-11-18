@@ -5,7 +5,6 @@ import (
 	"runtime/debug"
 
 	"github.com/vladmsnk/doorward/internal/adapter/cli"
-	"github.com/vladmsnk/doorward/internal/app/inventory"
 	"github.com/vladmsnk/doorward/internal/app/journal"
 )
 
@@ -17,21 +16,11 @@ var (
 
 func main() {
 	os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr, cli.Deps{
-		Version:   buildVersion(),
-		Verify:    verifyJournal,
-		Serve:     serve,
-		Inventory: inventoryOf,
-		Getenv:    os.Getenv,
+		Version: buildVersion(),
+		Verify:  verifyJournal,
+		Serve:   serve,
+		Getenv:  os.Getenv,
 	}))
-}
-
-func inventoryOf(path string) (inventory.Report, error) {
-	file, err := os.Open(path) //nolint:gosec // the operator names the journal
-	if err != nil {
-		return inventory.Report{}, err
-	}
-	defer func() { _ = file.Close() }()
-	return inventory.Build(file)
 }
 
 func verifyJournal(path string) (cli.Verified, error) {

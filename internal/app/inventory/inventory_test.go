@@ -2,12 +2,9 @@ package inventory
 
 import (
 	"bytes"
-	"errors"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/vladmsnk/doorward/internal/app/journal"
 	"github.com/vladmsnk/doorward/internal/domain/record"
 )
 
@@ -65,8 +62,19 @@ func export(t *testing.T, calls []call) []byte {
 	return out.Bytes()
 }
 
-func TestBuild(t *testing.T) {
-	data := export(t, []call{
+func build(t *testing.T, data []byte) Report {
+	t.Helper()
+	var b Builder
+	for _, line := range bytes.Split(bytes.TrimSuffix(data, []byte("\n")), []byte("\n")) {
+		if err := b.Add(line); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return b.Report()
+}
+
+func TestBuilder(t *testing.T) {
+	report := build(t, export(t, []call{
 		{5, "assistant", "svc-assistant", "alice", "tools/call", "get_invoice"},
 		{1, "assistant", "svc-assistant", "alice", "tools/call", "get_invoice"},
 		{9, "assistant", "svc-assistant", "alice", "tools/call", "get_invoice"},
@@ -75,16 +83,12 @@ func TestBuild(t *testing.T) {
 		{2, "assistant", "svc-assistant", "alice", "tools/list", ""},
 		{7, "", "", "", "tools/call", "get_invoice"},
 		{8, "", "", "", "", ""},
-	})
-	report, err := Build(bytes.NewReader(data))
-	if err != nil {
-		t.Fatal(err)
+	}))
+	if report.Calls != 8 || report.Unreadable != 1 {
+		t.Errorf("calls %d, unreadable %d: outcome records must not count", report.Calls, report.Unreadable)
 	}
-	if report.Records != 14 || report.Calls != 8 || report.Unreadable != 1 {
-		t.Errorf("records %d, calls %d, unreadable %d", report.Records, report.Calls, report.Unreadable)
-	}
-	if !report.First.Equal(at(1)) || !report.Last.Equal(at(9)) || !strings.HasPrefix(string(report.Head), "sha256:") {
-		t.Errorf("first %v, last %v, head %q", report.First, report.Last, report.Head)
+	if !report.First.Equal(at(1)) || !report.Last.Equal(at(9)) {
+		t.Errorf("first %v, last %v", report.First, report.Last)
 	}
 	type summary struct {
 		agent, onBehalfOf, method, tool string
@@ -115,39 +119,30 @@ func TestBuild(t *testing.T) {
 	}
 }
 
-func TestBuildEmptyJournal(t *testing.T) {
-	report, err := Build(strings.NewReader(""))
-	if err != nil || report.Records != 0 || report.Calls != 0 || report.Head != "" || report.Rows != nil {
-		t.Errorf("report %+v, error %v", report, err)
+func TestBuilderGrowsWithEachRecord(t *testing.T) {
+	var b Builder
+	if empty := b.Report(); empty.Calls != 0 || len(empty.Rows) != 0 {
+		t.Errorf("an empty builder reports %+v", empty)
+	}
+	data := export(t, []call{{1, "a", "p", "", "tools/list", ""}, {2, "a", "p", "", "tools/list", ""}})
+	for i, line := range bytes.Split(bytes.TrimSuffix(data, []byte("\n")), []byte("\n")) {
+		if err := b.Add(line); err != nil {
+			t.Fatal(err)
+		}
+		if got := b.Report(); got.Calls != i+1 || got.Rows[0].Calls != i+1 {
+			t.Errorf("after %d records: %+v", i+1, got)
+		}
 	}
 }
 
-// A report is never built from a journal that does not verify.
-func TestBuildRefusesAJournalThatDoesNotVerify(t *testing.T) {
-	data := export(t, []call{
-		{1, "assistant", "svc", "alice", "tools/call", "get_invoice"},
-		{2, "assistant", "svc", "alice", "tools/call", "create_payment_draft"},
-	})
-	lines := bytes.SplitAfter(data, []byte("\n"))
-	tests := []struct {
-		name     string
-		data     []byte
-		wantLine string
-		want     error
-	}{
-		{"a changed tool name", bytes.Replace(data, []byte("create_payment_draft"), []byte("get_invoice"), 1), "line 3", record.ErrHashMismatch},
-		{"a removed call", bytes.Join([][]byte{lines[0], lines[1], lines[3]}, nil), "line 3", record.ErrBrokenLink},
-		{"an incomplete last line", data[:len(data)-10], "line 4", journal.ErrIncomplete},
+func TestBuilderRefusesALineItCannotRead(t *testing.T) {
+	var b Builder
+	for _, line := range []string{`{"kind":`, `{"kind":"call.decision","ts":"yesterday"}`} {
+		if err := b.Add([]byte(line)); err == nil {
+			t.Errorf("%s was counted", line)
+		}
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			report, err := Build(bytes.NewReader(tt.data))
-			if !errors.Is(err, tt.want) || !strings.Contains(err.Error(), tt.wantLine) {
-				t.Errorf("error %v, want %v at %s", err, tt.want, tt.wantLine)
-			}
-			if report.Records != 0 || report.Rows != nil {
-				t.Errorf("a report came with the error: %+v", report)
-			}
-		})
+	if b.Report().Calls != 0 {
+		t.Error("a refused line was counted")
 	}
 }
