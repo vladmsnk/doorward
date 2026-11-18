@@ -42,6 +42,7 @@ make hooks   # once per clone
 make ci      # tidy, fmt, vet, lint, tests with the race detector
 make fuzz    # every fuzz target, 30 s each (FUZZTIME=5m for longer)
 make build   # bin/doorward
+make demo    # a demo tool server behind doorward, a few calls, verify, report
 ```
 
 Run `make ci` before you push. CI runs the same, plus the fuzz targets and
@@ -138,10 +139,11 @@ For these:
 
 ```
 cmd/doorward/        composition root: names the build, wires adapters to use cases
+cmd/demo-invoices/   a small MCP server for the quick start; not part of the product
 internal/domain/     pure types and functions; today: canonical (the encoder hashes are taken over), record (journal lines and their chain), redact (the shape of arguments without their values), message (what is read from a request body), attribution (who a call came from, as claimed)
 internal/app/        use cases and the ports they need; today: observe (record a call, then let it pass), journal (read and check an export), inventory (the first report)
 internal/adapter/    one package per technology; today: cli, journalfile, mcpproxy
 spec/                invariants, glossary, fail modes, threat model, record schema, and a spec per trusted-core package
 docs/                roadmap, architecture, releases
-scripts/             check-dco.sh, fuzz.sh, hooks/
+scripts/             check-dco.sh, fuzz.sh, hooks/, demo.sh and demo-calls.sh for the quick start
 ```

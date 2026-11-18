@@ -1,0 +1,25 @@
+# The quick start: a demo tool server with doorward in front of it.
+# Not a production setup: plain HTTP, one journal file in a volume.
+services:
+  invoices:
+    build: .
+    entrypoint: ["/usr/local/bin/demo-invoices"]
+    command: ["--listen", ":9090"]
+
+  doorward:
+    build: .
+    command:
+      - serve
+      - --upstream=http://invoices:9090
+      - --server=invoices
+      - --journal=/data/journal.jsonl
+      - --listen=:8080
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - journal:/data
+    depends_on:
+      - invoices
+
+volumes:
+  journal:

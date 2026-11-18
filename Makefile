@@ -41,6 +41,12 @@ test:
 fuzz:
 	FUZZTIME=$(FUZZTIME) scripts/fuzz.sh
 
+# The whole of Mode A on this machine: a demo tool server, doorward in
+# front of it, a few calls, the journal check and the inventory report.
+.PHONY: demo
+demo:
+	scripts/demo.sh
+
 .PHONY: dco-check
 dco-check:
 	scripts/check-dco.sh $(DCO_BASE) HEAD
