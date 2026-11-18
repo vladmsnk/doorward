@@ -7,14 +7,29 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<header>
-<a class="brand" href="/">Doorward</a>
-<nav><a href="/">Overview</a><a href="/calls">Calls</a><a href="/verify">Verify</a><a href="/export.jsonl">Export</a></nav>
-</header>
-{{with .State}}<p class="state">Journal: {{.Records}} records, chain checked {{when .CheckedAt}}{{if .Head}}, head <code>{{.Head}}</code>{{end}}</p>{{end}}
-<main>
+<header class="top"><div class="wrap">
+<a class="brand" href="/">doorward</a>
+<nav aria-label="Audit">
+<a href="/"{{if eq .Nav "overview"}} aria-current="page"{{end}}>Inventory</a>
+<a href="/calls"{{if or (eq .Nav "calls") (eq .Nav "record")}} aria-current="page"{{end}}>Calls</a>
+<a href="/verify"{{if eq .Nav "verify"}} aria-current="page"{{end}}>Verify</a>
+<a href="/export.jsonl">Export</a>
+</nav>
+</div></header>
+{{with .State}}<section class="chain" aria-label="Journal"><div class="wrap">
+<span class="pill good">Chain checked</span>
+<dl class="facts">
+<div><dt>Records</dt><dd class="num">{{.Records}}</dd></div>
+<div><dt>Checked</dt><dd class="num">{{when .CheckedAt}}</dd></div>
+{{if .Head}}<div><dt>Head</dt><dd><code>{{.Head}}</code></dd></div>{{end}}
+</dl>
+</div></section>{{end}}
+<main class="wrap">
 {{template "content" .}}
 </main>
+<footer><div class="wrap">Read-only. Times are UTC. Arguments appear by shape, never by value.</div></footer>
 </body>
 </html>{{end}}
 {{define "text"}}{{range pieces .}}{{if .Unseen}}<span class="unseen">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}{{end}}
+{{define "who"}}<div class="main{{if not .Agent}} unknown{{end}}">{{template "text" (known .Agent)}}</div>
+<div class="sub">{{if .Principal}}<span class="k">principal</span> {{template "text" .Principal}}{{else}}<span class="unknown">principal unknown</span>{{end}}{{if .OnBehalfOf}} · <span class="k">for</span> {{template "text" .OnBehalfOf}}{{end}}</div>{{end}}

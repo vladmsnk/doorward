@@ -1,12 +1,22 @@
 {{define "title"}}Calls{{end}}
 {{define "content"}}
+<div class="head"><div>
 <h1>Calls, newest first</h1>
-{{if .Calls}}<table>
-<thead><tr><th>Record</th><th>Time (UTC)</th><th>Agent</th><th>Principal</th><th>On behalf of</th><th>Server</th><th>Method</th><th>Tool</th><th>Arguments, by shape</th><th>Read</th></tr></thead>
+<p class="lede">One row per recorded message. The record number opens the record in full.</p>
+</div></div>
+{{if .Calls}}<div class="scroll"><table>
+<thead><tr><th class="n">Record</th><th>Time</th><th>Who</th><th>What</th><th>Arguments, by shape</th><th>Read</th></tr></thead>
 <tbody>
-{{range .Calls}}<tr><td class="n"><a href="/records/{{.Seq}}">{{.Seq}}</a></td><td>{{clock .TS}}</td><td{{if not .Actor.Agent}} class="unknown"{{end}}>{{template "text" (known .Actor.Agent)}}</td><td{{if not .Actor.Principal}} class="unknown"{{end}}>{{template "text" (known .Actor.Principal)}}</td><td>{{template "text" .Actor.OnBehalfOf}}</td><td>{{.Target.Server}}</td><td>{{template "text" .Request.Method}}</td><td>{{template "text" .Target.Tool}}</td><td>{{with .Args}}<code>{{template "text" (text .RedactedView)}}</code>{{end}}</td><td{{if ne .Request.Parse "ok"}} class="alarm"{{end}}>{{.Request.Parse}}{{with .Request.Reason}}: {{.}}{{end}}</td></tr>
+{{range .Calls}}<tr>
+<td class="n num"><a href="/records/{{.Seq}}">{{.Seq}}</a></td>
+<td class="when num">{{clock .TS}}</td>
+<td>{{template "who" .Actor}}</td>
+<td>{{if .Target.Tool}}<div class="main"><code>{{template "text" .Target.Tool}}</code></div><div class="sub">{{template "text" .Request.Method}} · {{.Target.Server}}</div>{{else if .Request.Method}}<div class="main"><code>{{template "text" .Request.Method}}</code></div><div class="sub">{{.Target.Server}}</div>{{else}}<div class="sub">{{.Target.Server}}</div>{{end}}</td>
+<td>{{with .Args}}<code class="shape">{{template "text" (text .RedactedView)}}</code>{{end}}</td>
+<td>{{if eq .Request.Parse "ok"}}<span class="pill plain">ok</span>{{else}}<span class="pill {{if eq .Request.Parse "unparsed"}}alarm{{else}}warn{{end}}">{{.Request.Parse}}</span>{{with .Request.Reason}}<div class="sub">{{.}}</div>{{end}}{{end}}</td>
+</tr>
 {{end}}</tbody>
-</table>
-{{if .Older}}<p><a href="/calls?before={{.Older}}">Older calls</a></p>{{end}}
-{{else}}<p>No calls{{if .Before}} before record {{.Before}}{{end}}.</p>{{end}}
+</table></div>
+{{if .Older}}<div class="steps"><a class="button" href="/calls?before={{.Older}}">Older calls</a></div>{{end}}
+{{else}}<div class="empty"><p>No calls{{if .Before}} before record {{.Before}}{{end}}.</p></div>{{end}}
 {{end}}

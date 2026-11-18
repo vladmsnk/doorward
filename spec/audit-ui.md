@@ -17,6 +17,9 @@ The pages only read.
 Every page starts with the journal's state: how many records, when the
 chain was last checked, and the head hash.
 
+The pages follow the reader's light or dark setting and fit a phone. They
+load nothing from outside doorward: no fonts, no script.
+
 ## Rules
 
 | Rule | Detail |

@@ -69,7 +69,7 @@ messages as two different agents. Then open the audit:
 
 | Page | Shows |
 |---|---|
-| Overview | Which agents, acting for whom, called which tools, and how often |
+| Inventory | Which agents, acting for whom, called which tools, and how often |
 | Calls | Each call, newest first. Arguments appear by shape, never by value |
 | A record | One journal record in full, with its hash |
 | Verify | A check of every record from the first |

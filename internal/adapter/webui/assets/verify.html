@@ -1,6 +1,13 @@
 {{define "title"}}Verify{{end}}
 {{define "content"}}
-<h1>Check of the whole journal</h1>
-{{with .Verified}}<p class="good">Every record from the first was checked {{when .CheckedAt}}: {{.Records}} records, chain intact{{if .Head}}, head <code>{{.Head}}</code>{{end}}.</p>
-<p>This check ran inside doorward. To check without trusting doorward, download the <a href="/export.jsonl">export</a> and verify it elsewhere.</p>{{end}}
+{{with .Verified}}<div class="verdict">
+<span class="pill good">Chain intact</span>
+<h1>Every record was checked, from the first</h1>
+<dl class="facts">
+<div><dt>Records</dt><dd class="num">{{.Records}}</dd></div>
+<div><dt>Checked</dt><dd class="num">{{when .CheckedAt}}</dd></div>
+{{if .Head}}<div><dt>Head</dt><dd><code>{{.Head}}</code></dd></div>{{end}}
+</dl>
+</div>
+<p class="note">This check ran inside doorward. To check without trusting doorward, download the <a href="/export.jsonl">export</a> and run <code>doorward verify doorward-journal.jsonl</code> on another machine. It must print the same head.</p>{{end}}
 {{end}}

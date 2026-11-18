@@ -128,8 +128,11 @@ func (h *handler) authorized(r *http.Request) bool {
 }
 
 type page struct {
+	Nav      string // the page's name, for the navigation
 	State    *audit.State
 	Report   *audit.Overview
+	Agents   int // distinct agents in Report
+	MaxCalls int // the largest count in Report, the scale of its bars
 	Calls    []record.Decision
 	Before   uint64
 	Older    uint64
@@ -158,7 +161,14 @@ func (h *handler) state(w http.ResponseWriter, r *http.Request) (audit.Overview,
 
 func (h *handler) overview(w http.ResponseWriter, r *http.Request) {
 	if overview, ok := h.state(w, r); ok {
-		h.render(w, http.StatusOK, "overview", page{State: &overview.State, Report: &overview})
+		p := page{State: &overview.State, Report: &overview}
+		agents := map[string]bool{}
+		for _, row := range overview.Rows {
+			agents[row.Agent] = true
+			p.MaxCalls = max(p.MaxCalls, row.Calls)
+		}
+		p.Agents = len(agents)
+		h.render(w, http.StatusOK, "overview", p)
 	}
 }
 
@@ -243,6 +253,7 @@ func (h *handler) problem(w http.ResponseWriter, _ *http.Request, err error) {
 func (h *handler) render(w http.ResponseWriter, status int, name string, data page) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
+	data.Nav = name
 	if err := h.pages[name].ExecuteTemplate(w, "layout", data); err != nil {
 		h.config.Log.Error("a page could not be written", "page", name, "error", err)
 	}

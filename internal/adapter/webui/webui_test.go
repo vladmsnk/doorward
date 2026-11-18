@@ -141,12 +141,12 @@ func TestPages(t *testing.T) {
 		status int
 		want   []string
 	}{
-		{"/", 200, []string{"Journal: 7 records, chain checked 2026-11-18 12:00:00 UTC, head <code>sha256:abc123</code>", "invoice-assistant", "alice@example.test", ">unknown<", "unreadable body", "of which 1 with a body doorward could not read", "as the caller claimed"}},
-		{"/calls", 200, []string{`<a href="/records/6">6</a>`, "get_invoice", "{&#34;invoice_id&#34;:&#34;string&#34;}", "2026-11-10 09:00:03"}},
-		{"/records/3", 200, []string{"Record 3", `<a href="/records/2">Previous</a>`, `<a href="/records/4">Next</a>`, "&#34;seq&#34;: 3"}},
-		{"/records/0", 200, []string{`<a href="/records/1">Next</a>`}},
-		{"/records/6", 200, []string{`<a href="/records/5">Previous</a>`}},
-		{"/verify", 200, []string{"7 records, chain intact", "sha256:abc123", `<a href="/export.jsonl">export</a>`}},
+		{"/", 200, []string{"Chain checked", `<dt>Records</dt><dd class="num">7</dd>`, "2026-11-18 12:00:00 UTC", "<code>sha256:abc123</code>", "invoice-assistant", "alice@example.test", ">unknown<", "unreadable body", "<dt>Unreadable bodies</dt><dd>1</dd>", "<dt>Agents</dt><dd>2</dd>", `<progress value="1" max="2"`, "as the caller claimed", `<a href="/" aria-current="page">`}},
+		{"/calls", 200, []string{`<a href="/records/6">6</a>`, `<a href="/calls" aria-current="page">`, "get_invoice", "{&#34;invoice_id&#34;:&#34;string&#34;}", "2026-11-10 09:00:03"}},
+		{"/records/3", 200, []string{"Record 3", `<a class="button" href="/records/2">Previous</a>`, `<a class="button" href="/records/4">Next</a>`, "&#34;seq&#34;: 3"}},
+		{"/records/0", 200, []string{`<a class="button" href="/records/1">Next</a>`}},
+		{"/records/6", 200, []string{`<a class="button" href="/records/5">Previous</a>`}},
+		{"/verify", 200, []string{"Chain intact", `<dt>Records</dt><dd class="num">7</dd>`, "sha256:abc123", `<a href="/export.jsonl">export</a>`}},
 		{"/records/7", 404, []string{"No such record"}},
 		{"/records/-1", 404, []string{"No such record"}},
 		{"/records/abc", 404, []string{"No such record"}},
@@ -183,7 +183,7 @@ func TestCallsPaging(t *testing.T) {
 		t.Errorf("asked for calls before %d, want 400", f.audit.askedBefore)
 	}
 	last := f.audit.calls[pageSize-1].Seq
-	if !strings.Contains(body, fmt.Sprintf(`<a href="/calls?before=%d">Older calls</a>`, last)) {
+	if !strings.Contains(body, fmt.Sprintf(`<a class="button" href="/calls?before=%d">Older calls</a>`, last)) {
 		t.Errorf("no link to the calls before record %d", last)
 	}
 
@@ -402,7 +402,7 @@ func TestJournalThatDoesNotVerifyIsNotShown(t *testing.T) {
 			if status != 200 || !strings.Contains(body, "The journal does not verify") || !strings.Contains(body, "record 4") {
 				t.Errorf("%s with %v: status %d\n%s", path, failure, status, body)
 			}
-			if strings.Contains(body, "invoice-assistant") || strings.Contains(body, "Journal: 7 records") {
+			if strings.Contains(body, "invoice-assistant") || strings.Contains(body, "Chain checked") {
 				t.Errorf("%s shows the journal although it does not verify", path)
 			}
 		}

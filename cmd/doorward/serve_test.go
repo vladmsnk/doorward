@@ -213,10 +213,10 @@ func TestCallsShowUpInTheAudit(t *testing.T) {
 	}
 
 	for path, want := range map[string][]string{
-		"/":          {"Journal: 2 records", "invoice-assistant/1.4", "create_payment_draft", "unreadable body"},
-		"/calls":     {"create_payment_draft", "{&#34;amount&#34;:&#34;number&#34;,&#34;iban&#34;:&#34;string&#34;}", "unparsed: duplicate_key"},
+		"/":          {`<dt>Records</dt><dd class="num">2</dd>`, "invoice-assistant/1.4", "create_payment_draft", "unreadable body"},
+		"/calls":     {"create_payment_draft", "{&#34;amount&#34;:&#34;number&#34;,&#34;iban&#34;:&#34;string&#34;}", "unparsed", "duplicate_key"},
 		"/records/0": {"&#34;tool&#34;: &#34;create_payment_draft&#34;"},
-		"/verify":    {"2 records, chain intact"},
+		"/verify":    {"Chain intact", `<dt>Records</dt><dd class="num">2</dd>`},
 	} {
 		body := page(path)
 		for _, text := range want {

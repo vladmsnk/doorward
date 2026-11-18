@@ -1,17 +1,29 @@
-{{define "title"}}Overview{{end}}
+{{define "title"}}Inventory{{end}}
 {{define "content"}}
-<h1>Which agents called which tools</h1>
 {{with .Report}}
-<dl>
-<dt>Calls</dt><dd>{{.Calls}}{{if .Unreadable}}, of which {{.Unreadable}} with a body doorward could not read{{end}}</dd>
-{{if .Calls}}<dt>Period</dt><dd>{{when .First}} to {{when .Last}}</dd>{{end}}
-<dt>Identity</dt><dd>"asserted" means: as the caller claimed. Doorward did not verify it.</dd>
+<div class="head"><div>
+<h1>Which agents called which tools</h1>
+<p class="lede">Counted from the checked journal. Identity is <span class="pill plain">asserted</span>: as the caller claimed, not verified by doorward.</p>
+</div></div>
+<dl class="figures">
+<div><dt>Calls</dt><dd>{{.Calls}}</dd></div>
+<div><dt>Agents</dt><dd>{{$.Agents}}</dd></div>
+<div><dt>Unreadable bodies</dt><dd>{{.Unreadable}}</dd></div>
+{{if .Calls}}<div><dt>Period</dt><dd class="when">{{clock .First}} to {{when .Last}}</dd></div>{{end}}
 </dl>
-{{if .Rows}}<table>
-<thead><tr><th>Agent</th><th>Principal</th><th>On behalf of</th><th>Identity</th><th>Server</th><th>Method</th><th>Tool</th><th>Calls</th><th>First seen (UTC)</th><th>Last seen (UTC)</th></tr></thead>
+{{if .Rows}}<div class="scroll"><table>
+<thead><tr><th>Who</th><th>Identity</th><th>What</th><th class="n">Calls</th><th>First seen</th><th>Last seen</th></tr></thead>
 <tbody>
-{{range .Rows}}<tr><td{{if not .Agent}} class="unknown"{{end}}>{{template "text" (known .Agent)}}</td><td{{if not .Principal}} class="unknown"{{end}}>{{template "text" (known .Principal)}}</td><td>{{template "text" .OnBehalfOf}}</td><td>{{.Grade}}</td><td>{{.Server}}</td><td{{if not .Method}} class="unknown"{{end}}>{{if .Method}}{{template "text" .Method}}{{else}}unreadable body{{end}}</td><td>{{template "text" .Tool}}</td><td class="n">{{.Calls}}</td><td>{{clock .FirstSeen}}</td><td>{{clock .LastSeen}}</td></tr>
+{{range .Rows}}<tr>
+<td>{{template "who" .}}</td>
+<td><span class="pill plain">{{.Grade}}</span></td>
+<td>{{if .Tool}}<div class="main"><code>{{template "text" .Tool}}</code></div><div class="sub">{{template "text" .Method}} · {{.Server}}</div>{{else if .Method}}<div class="main"><code>{{template "text" .Method}}</code></div><div class="sub">{{.Server}}</div>{{else}}<span class="pill warn">unreadable body</span><div class="sub">{{.Server}}</div>{{end}}</td>
+<td class="n calls"><span class="num">{{.Calls}}</span><progress value="{{.Calls}}" max="{{$.MaxCalls}}" aria-hidden="true"></progress></td>
+<td class="when num">{{clock .FirstSeen}}</td>
+<td class="when num">{{clock .LastSeen}}</td>
+</tr>
 {{end}}</tbody>
-</table>{{else}}<p>No calls are recorded yet.</p>{{end}}
+</table></div>
+{{else}}<div class="empty"><p>No calls are recorded yet.</p><p>Point an MCP client at doorward's address instead of the tool server's, keeping the path. Each call then shows here.</p></div>{{end}}
 {{end}}
 {{end}}
