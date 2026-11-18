@@ -44,12 +44,12 @@ forwarded without a record.
 |---|---|---|
 | `--upstream URL` | Base URL of the MCP server, `http` or `https` | required |
 | `--server NAME` | The upstream's name in records | required |
-| `--journal FILE` | The journal file | required |
+| `DOORWARD_DATABASE_URL`, or `--database-url URL` | The PostgreSQL database of the journal. Prefer the variable: a flag shows in the process list | required |
 | `--listen ADDR` | Where doorward listens | `127.0.0.1:8080` |
 | `--max-body-bytes N` | Size limit for reading a body | `4194304` |
 
-Doorward does not start without a valid upstream, or if the journal does
-not verify.
+Doorward does not start without a valid upstream, without its database,
+or if the journal does not verify. The database URL is never printed.
 
 ## Not included
 

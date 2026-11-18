@@ -33,6 +33,8 @@ vet:
 lint:
 	golangci-lint run
 
+# The journal's tests need PostgreSQL 16: point DOORWARD_TEST_POSTGRES_DSN
+# at a database they may create schemas in. Without it they are skipped.
 .PHONY: test
 test:
 	$(GO) test -race -count=1 $(PKGS)
@@ -41,8 +43,8 @@ test:
 fuzz:
 	FUZZTIME=$(FUZZTIME) scripts/fuzz.sh
 
-# The whole of Mode A on this machine: a demo tool server, doorward in
-# front of it, a few calls, the journal check and the inventory report.
+# The whole of Mode A with Docker: PostgreSQL, a demo tool server,
+# doorward in front of it, a few calls.
 .PHONY: demo
 demo:
 	scripts/demo.sh

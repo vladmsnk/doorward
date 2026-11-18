@@ -11,11 +11,15 @@ func testDeps() Deps {
 	return Deps{
 		Version: "1.2.3 (abc)",
 		Serve: func(config ServeConfig) error {
-			if config.Journal == "locked.jsonl" {
-				return errors.New("another process is writing this journal")
+			if config.DatabaseURL == "postgres://down" {
+				return errors.New("the database does not answer")
+			}
+			if config.DatabaseURL != "postgres://db" {
+				return errors.New("the database URL did not arrive")
 			}
 			return nil
 		},
+		Getenv: func(string) string { return "" },
 		Verify: func(path string) (Verified, error) {
 			switch path {
 			case "good.jsonl":
@@ -46,16 +50,16 @@ func TestRun(t *testing.T) {
 		{name: "verify an empty journal", args: []string{"verify", "empty.jsonl"}, wantCode: 0, wantStdout: "0 records\n"},
 		{name: "serve without flags", args: []string{"serve"}, wantCode: 2, wantStderr: "--upstream must be an http or https URL"},
 		{name: "serve with an unknown flag", args: []string{"serve", "--nope"}, wantCode: 2, wantStderr: "flag provided but not defined"},
-		{name: "serve with a relative upstream", args: []string{"serve", "--upstream", "tools.internal/mcp", "--server", "invoices", "--journal", "j"}, wantCode: 2, wantStderr: "--upstream must be an http or https URL"},
-		{name: "serve with a file upstream", args: []string{"serve", "--upstream", "file:///etc/passwd", "--server", "invoices", "--journal", "j"}, wantCode: 2, wantStderr: "--upstream must be an http or https URL"},
-		{name: "serve with credentials in the upstream", args: []string{"serve", "--upstream", "https://user:pw@tools.internal", "--server", "invoices", "--journal", "j"}, wantCode: 2, wantStderr: "must not carry credentials"},
-		{name: "serve without a server name", args: []string{"serve", "--upstream", "https://tools.internal", "--journal", "j"}, wantCode: 2, wantStderr: "--server must be"},
-		{name: "serve with a server name that is not plain", args: []string{"serve", "--upstream", "https://tools.internal", "--server", "In voices", "--journal", "j"}, wantCode: 2, wantStderr: "--server must be"},
-		{name: "serve without a journal", args: []string{"serve", "--upstream", "https://tools.internal", "--server", "invoices"}, wantCode: 2, wantStderr: "--journal is required"},
-		{name: "serve with a zero body limit", args: []string{"serve", "--upstream", "https://tools.internal", "--server", "invoices", "--journal", "j", "--max-body-bytes", "0"}, wantCode: 2, wantStderr: "--max-body-bytes must be positive"},
-		{name: "serve with an extra argument", args: []string{"serve", "--upstream", "https://tools.internal", "--server", "invoices", "--journal", "j", "extra"}, wantCode: 2, wantStderr: "unexpected argument extra"},
-		{name: "serve that cannot start", args: []string{"serve", "--upstream", "https://tools.internal", "--server", "invoices", "--journal", "locked.jsonl"}, wantCode: 1, wantStderr: "another process is writing this journal"},
-		{name: "serve", args: []string{"serve", "--upstream", "https://tools.internal/base", "--server", "invoices", "--journal", "j"}, wantCode: 0},
+		{name: "serve with a relative upstream", args: []string{"serve", "--upstream", "tools.internal/mcp", "--server", "invoices", "--database-url", "postgres://db"}, wantCode: 2, wantStderr: "--upstream must be an http or https URL"},
+		{name: "serve with a file upstream", args: []string{"serve", "--upstream", "file:///etc/passwd", "--server", "invoices", "--database-url", "postgres://db"}, wantCode: 2, wantStderr: "--upstream must be an http or https URL"},
+		{name: "serve with credentials in the upstream", args: []string{"serve", "--upstream", "https://user:pw@tools.internal", "--server", "invoices", "--database-url", "postgres://db"}, wantCode: 2, wantStderr: "must not carry credentials"},
+		{name: "serve without a server name", args: []string{"serve", "--upstream", "https://tools.internal", "--database-url", "postgres://db"}, wantCode: 2, wantStderr: "--server must be"},
+		{name: "serve with a server name that is not plain", args: []string{"serve", "--upstream", "https://tools.internal", "--server", "In voices", "--database-url", "postgres://db"}, wantCode: 2, wantStderr: "--server must be"},
+		{name: "serve without a database", args: []string{"serve", "--upstream", "https://tools.internal", "--server", "invoices"}, wantCode: 2, wantStderr: "the journal's database is not set"},
+		{name: "serve with a zero body limit", args: []string{"serve", "--upstream", "https://tools.internal", "--server", "invoices", "--database-url", "postgres://db", "--max-body-bytes", "0"}, wantCode: 2, wantStderr: "--max-body-bytes must be positive"},
+		{name: "serve with an extra argument", args: []string{"serve", "--upstream", "https://tools.internal", "--server", "invoices", "--database-url", "postgres://db", "extra"}, wantCode: 2, wantStderr: "unexpected argument extra"},
+		{name: "serve that cannot start", args: []string{"serve", "--upstream", "https://tools.internal", "--server", "invoices", "--database-url", "postgres://down"}, wantCode: 1, wantStderr: "the database does not answer"},
+		{name: "serve", args: []string{"serve", "--upstream", "https://tools.internal/base", "--server", "invoices", "--database-url", "postgres://db"}, wantCode: 0},
 		{name: "version", args: []string{"version"}, wantCode: 0, wantStdout: "doorward 1.2.3 (abc)\n"},
 		{name: "help", args: []string{"help"}, wantCode: 0, wantStdout: "usage: doorward"},
 	}
@@ -96,4 +100,32 @@ func FuzzRun(f *testing.F) {
 			t.Fatalf("a refused command %q %q explained nothing", command, arg)
 		}
 	})
+}
+
+func TestServeTakesTheDatabaseFromTheEnvironment(t *testing.T) {
+	deps := testDeps()
+	deps.Getenv = func(name string) string {
+		if name == "DOORWARD_DATABASE_URL" {
+			return "postgres://db"
+		}
+		return ""
+	}
+	var stdout, stderr bytes.Buffer
+	if code := Run([]string{"serve", "--upstream", "https://tools.internal", "--server", "invoices"}, &stdout, &stderr, deps); code != exitOK {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+}
+
+// A wrong invocation must not print the database URL back: it holds a
+// password.
+func TestServeUsageDoesNotPrintTheDatabaseURL(t *testing.T) {
+	deps := testDeps()
+	deps.Getenv = func(string) string { return "postgres://doorward:s3cr3t-pw@db/journal" }
+	for _, args := range [][]string{{"serve", "--help"}, {"serve", "--nope"}, {"serve", "--upstream", "ftp://x", "--server", "a"}} {
+		var stdout, stderr bytes.Buffer
+		Run(args, &stdout, &stderr, deps)
+		if strings.Contains(stdout.String()+stderr.String(), "s3cr3t-pw") {
+			t.Errorf("%v printed the password: %s", args, stderr.String())
+		}
+	}
 }

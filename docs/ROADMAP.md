@@ -12,19 +12,22 @@ primary source before it appears in customer-facing material (step A17).
 ## Where we are
 
 Order changed on 16 Nov 2026: build what runs end to end first, harden it
-after. The first journal is a file; PostgreSQL comes after the first demo.
+after. Changed again on 18 Nov 2026: the journal is in PostgreSQL from the
+start, and the audit is read in a web UI, not from files or the command line.
 
 | Order | Step | State |
 |---|---|---|
 | 1 | A0 Spec pack, A1 Skeleton | done; the outside review of the spec pack is open |
 | 2 | A2 Canonical encoder; record types, digests, chain | done |
-| 3 | A3a Journal file, with `doorward verify` | done |
+| 3 | A3a Journal file | done, then replaced by A3b |
 | 4 | A8 Redaction, without paths kept in clear | done |
 | 5 | A5 Pass-through proxy | done, except the test of an OAuth-protected upstream with Claude Code and VS Code |
 | 6 | A7 Attribution, from the token, `clientInfo` and `User-Agent`; no source address | done |
 | 7 | A9 Inventory report, as HTML and CSV | done |
 | 8 | A11 Quick start: `docker compose` or `make demo`, a demo tool server, flags instead of a YAML file | done. **The first demo is ready to hand to a partner** |
-| 9 | A4 Verifier, A6 Outcome records, A2c Record checked against the schema, A3b PostgreSQL, A10 Logging-failure detection | **next**: hardening, before M1 exits |
+| 9 | A3b Journal in PostgreSQL | done: one chain across several instances; the database refuses UPDATE, DELETE and TRUNCATE |
+| 10 | Audit UI: overview, calls, one record, export, verify | **next** |
+| 11 | A4 Verifier, A6 Outcome records, A2c Record checked against the schema, A10 Logging-failure detection | hardening, before M1 exits |
 
 The v1 implementation was removed. It stays in the history up to commit
 `b10976c` and on the branch `deprecated-v1`.

@@ -1,6 +1,20 @@
 # The quick start: a demo tool server with doorward in front of it.
-# Not a production setup: plain HTTP, one journal file in a volume.
+# Not a production setup: plain HTTP, and passwords written in this file.
 services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: doorward
+      POSTGRES_PASSWORD: doorward
+      POSTGRES_DB: doorward
+    volumes:
+      - journal:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U doorward -d doorward"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
   invoices:
     build: .
     entrypoint: ["/usr/local/bin/demo-invoices"]
@@ -12,14 +26,16 @@ services:
       - serve
       - --upstream=http://invoices:9090
       - --server=invoices
-      - --journal=/data/journal.jsonl
       - --listen=:8080
+    environment:
+      DOORWARD_DATABASE_URL: postgres://doorward:doorward@postgres:5432/doorward?sslmode=disable
     ports:
       - "127.0.0.1:8080:8080"
-    volumes:
-      - journal:/data
     depends_on:
-      - invoices
+      postgres:
+        condition: service_healthy
+      invoices:
+        condition: service_started
 
 volumes:
   journal:

@@ -11,6 +11,25 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+
+    # The journal's tests run against real PostgreSQL: the lock and the
+    # triggers they test are the database's.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: doorward_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DOORWARD_TEST_POSTGRES_DSN: postgres://postgres:postgres@127.0.0.1:5432/doorward_test?sslmode=disable
+
     steps:
       - uses: actions/checkout@v7
 

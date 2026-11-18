@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/vladmsnk/doorward/internal/adapter/cli"
-	"github.com/vladmsnk/doorward/internal/adapter/journalfile"
+	"github.com/vladmsnk/doorward/internal/adapter/journalpg"
 	"github.com/vladmsnk/doorward/internal/adapter/mcpproxy"
 	"github.com/vladmsnk/doorward/internal/app/observe"
 )
@@ -22,11 +22,14 @@ const shutdownGrace = 10 * time.Second
 
 func serve(config cli.ServeConfig) error {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	journal, err := journalfile.Open(config.Journal)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	journal, err := journalpg.Open(ctx, config.DatabaseURL)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = journal.Close() }()
+	defer journal.Close()
 
 	server := &http.Server{
 		Addr:    config.Listen,
@@ -34,8 +37,6 @@ func serve(config cli.ServeConfig) error {
 		// No write timeout: an answer may be a stream that stays open.
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	go func() {
 		<-ctx.Done()
 		grace, cancel := context.WithTimeout(context.Background(), shutdownGrace)
@@ -43,7 +44,7 @@ func serve(config cli.ServeConfig) error {
 		_ = server.Shutdown(grace)
 	}()
 
-	logger.Info("doorward is observing", "listen", config.Listen, "upstream", config.Upstream.Host, "server", config.Server, "journal", config.Journal)
+	logger.Info("doorward is observing", "listen", config.Listen, "upstream", config.Upstream.Host, "server", config.Server)
 	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

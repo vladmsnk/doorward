@@ -22,7 +22,7 @@ const usage = `usage: doorward <command>
 
 commands:
   serve              forward every call to one MCP server and record it first
-  verify FILE        check a journal file: every hash and every link
+  verify FILE        check an exported journal: every hash and every link
   report inventory   which agents called which tools, from a journal file
   version            print the build's version
   help               print this text
@@ -34,15 +34,18 @@ type Deps struct {
 	Verify  func(path string) (Verified, error)
 	// Serve runs until the process is told to stop.
 	Serve func(config ServeConfig) error
+	// Getenv reads the process environment.
+	Getenv func(name string) string
 	// Inventory fails for a journal that does not verify.
 	Inventory func(path string) (inventory.Report, error)
 }
 
 type ServeConfig struct {
-	Listen       string
-	Upstream     *url.URL
-	Server       string
-	Journal      string
+	Listen   string
+	Upstream *url.URL
+	Server   string
+	// DatabaseURL holds a password: it is never printed.
+	DatabaseURL  string
 	MaxBodyBytes int64
 }
 
@@ -102,11 +105,16 @@ func serve(args []string, stderr io.Writer, deps Deps) int {
 	flags.SetOutput(stderr)
 	flags.StringVar(&upstream, "upstream", "", "base `URL` of the MCP server (required)")
 	flags.StringVar(&config.Server, "server", "", "the upstream's `name` in records (required)")
-	flags.StringVar(&config.Journal, "journal", "", "the journal `file` (required)")
+	flags.StringVar(&config.DatabaseURL, "database-url", "", "PostgreSQL `URL` of the journal; better set as DOORWARD_DATABASE_URL, since a flag shows in the process list")
 	flags.StringVar(&config.Listen, "listen", "127.0.0.1:8080", "`address` to listen on")
 	flags.Int64Var(&config.MaxBodyBytes, "max-body-bytes", 4<<20, "largest request body that is read, in `bytes`")
 	if err := flags.Parse(args); err != nil {
 		return exitUsage
+	}
+	// Not the flag's default: the usage text prints defaults, and the URL
+	// holds a password.
+	if config.DatabaseURL == "" {
+		config.DatabaseURL = deps.Getenv("DOORWARD_DATABASE_URL")
 	}
 	problem := ""
 	switch target, err := url.Parse(upstream); {
@@ -118,8 +126,8 @@ func serve(args []string, stderr io.Writer, deps Deps) int {
 		problem = "--upstream must not carry credentials, a query or a fragment"
 	case !validServerName(config.Server):
 		problem = "--server must be 1 to 64 of a-z, 0-9, '-' and '_'"
-	case config.Journal == "":
-		problem = "--journal is required"
+	case config.DatabaseURL == "":
+		problem = "the journal's database is not set: DOORWARD_DATABASE_URL or --database-url"
 	case config.MaxBodyBytes < 1:
 		problem = "--max-body-bytes must be positive"
 	default:
