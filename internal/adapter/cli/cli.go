@@ -3,8 +3,11 @@
 package cli
 
 import (
+	"flag"
 	"fmt"
 	"io"
+	"net/url"
+	"strings"
 )
 
 const (
@@ -16,6 +19,7 @@ const (
 const usage = `usage: doorward <command>
 
 commands:
+  serve         forward every call to one MCP server and record it first
   verify FILE   check a journal file: every hash and every link
   version       print the build's version
   help          print this text
@@ -25,6 +29,16 @@ commands:
 type Deps struct {
 	Version string
 	Verify  func(path string) (Verified, error)
+	// Serve runs until the process is told to stop.
+	Serve func(config ServeConfig) error
+}
+
+type ServeConfig struct {
+	Listen       string
+	Upstream     *url.URL
+	Server       string
+	Journal      string
+	MaxBodyBytes int64
 }
 
 // Verified describes a journal whose chain is intact.
@@ -40,6 +54,8 @@ func Run(args []string, stdout, stderr io.Writer, deps Deps) int {
 		return exitUsage
 	}
 	switch args[0] {
+	case "serve":
+		return serve(args[1:], stderr, deps)
 	case "verify":
 		return verify(args[1:], stdout, stderr, deps)
 	case "version":
@@ -70,4 +86,49 @@ func verify(args []string, stdout, stderr io.Writer, deps Deps) int {
 	}
 	fmt.Fprintf(stdout, "%d records, chain intact, head %s\n", result.Records, result.Head)
 	return exitOK
+}
+
+func serve(args []string, stderr io.Writer, deps Deps) int {
+	var config ServeConfig
+	var upstream string
+	flags := flag.NewFlagSet("doorward serve", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	flags.StringVar(&upstream, "upstream", "", "base `URL` of the MCP server (required)")
+	flags.StringVar(&config.Server, "server", "", "the upstream's `name` in records (required)")
+	flags.StringVar(&config.Journal, "journal", "", "the journal `file` (required)")
+	flags.StringVar(&config.Listen, "listen", "127.0.0.1:8080", "`address` to listen on")
+	flags.Int64Var(&config.MaxBodyBytes, "max-body-bytes", 4<<20, "largest request body that is read, in `bytes`")
+	if err := flags.Parse(args); err != nil {
+		return exitUsage
+	}
+	problem := ""
+	switch target, err := url.Parse(upstream); {
+	case flags.NArg() > 0:
+		problem = "unexpected argument " + flags.Arg(0)
+	case err != nil || target.Host == "" || (target.Scheme != "http" && target.Scheme != "https"):
+		problem = "--upstream must be an http or https URL"
+	case target.User != nil || target.RawQuery != "" || target.Fragment != "":
+		problem = "--upstream must not carry credentials, a query or a fragment"
+	case !validServerName(config.Server):
+		problem = "--server must be 1 to 64 of a-z, 0-9, '-' and '_'"
+	case config.Journal == "":
+		problem = "--journal is required"
+	case config.MaxBodyBytes < 1:
+		problem = "--max-body-bytes must be positive"
+	default:
+		config.Upstream = target
+	}
+	if problem != "" {
+		fmt.Fprintf(stderr, "doorward serve: %s\n", problem)
+		return exitUsage
+	}
+	if err := deps.Serve(config); err != nil {
+		fmt.Fprintf(stderr, "doorward serve: %v\n", err)
+		return exitFailed
+	}
+	return exitOK
+}
+
+func validServerName(name string) bool {
+	return name != "" && len(name) <= 64 && strings.Trim(name, "abcdefghijklmnopqrstuvwxyz0123456789-_") == ""
 }
