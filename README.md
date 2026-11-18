@@ -10,9 +10,8 @@ they tried to do, what the rule said, and what happened.
 
 Apache-2.0 · Go · **Status: restarted.** Doorward is being rebuilt on a
 new plan ([roadmap](docs/ROADMAP.md)). Today `doorward serve` forwards
-every call to one MCP server and records it first, `doorward verify`
-checks the journal, and `doorward report inventory` shows which agents
-called which tools. Nothing is blocked yet. The earlier implementation is
+every call to one MCP server and records it first, in a PostgreSQL
+journal that refuses changes. Nothing is blocked yet. The earlier implementation is
 in the history up to commit `b10976c`.
 
 ## The promise
@@ -54,41 +53,24 @@ three. Mode A is built first.
 ## Quick start
 
 A demo tool server (`demo-invoices`, three tools over invented invoices)
-with doorward in front of it. Nothing here touches a real system.
-
-**With Docker**
-
-```sh
-git clone https://github.com/vladmsnk/doorward && cd doorward
-docker compose up -d --build
-scripts/demo-calls.sh
-docker compose exec -T doorward doorward verify /data/journal.jsonl
-docker compose exec -T doorward doorward report inventory --journal /data/journal.jsonl > inventory.html
-```
-
-**With Go 1.26, no Docker**
+with doorward in front of it and PostgreSQL behind it. Nothing here
+touches a real system. Needs Docker and `curl`.
 
 ```sh
 git clone https://github.com/vladmsnk/doorward && cd doorward
 make demo
 ```
 
-Both end the same way:
-
-```
-9 records, chain intact, head sha256:…
-```
-
-and an `inventory.html` (`demo-data/inventory.html` for `make demo`) that
-shows two agents, whom each acted for, and the tools they called. The
-last demo call is deliberately ambiguous, with two tool names; doorward
-forwards it untouched and lists it as an unreadable body.
+It starts the three containers, sends ten messages as two different
+agents, and prints how many records the journal holds. The last message
+is deliberately ambiguous, with two tool names; doorward forwards it
+untouched and records it as unreadable.
 
 | To see | Do |
 |---|---|
-| Tampering is caught | Change one character in a copy of the journal and run `doorward verify` on it |
-| No argument values are stored | Search the journal for `DE02120300000000202051`, the IBAN the demo sends |
-| The credential is not stored | Search the journal for `Bearer` |
+| The journal refuses changes | `docker compose exec postgres psql -U doorward -c "DELETE FROM doorward_journal"` |
+| No argument values are stored | Search the `line` column for `DE02120300000000202051`, the IBAN the demo sends |
+| The credential is not stored | Search the `line` column for `Bearer` |
 
 **Your own MCP client**
 
@@ -109,7 +91,8 @@ The second is VS Code's `.vscode/mcp.json`. The demo has been run with
 **Your own tool server**
 
 ```sh
-doorward serve --upstream https://tools.internal.example --server invoices --journal journal.jsonl
+export DOORWARD_DATABASE_URL='postgres://doorward:…@db.internal.example/doorward'
+doorward serve --upstream https://tools.internal.example --server invoices
 ```
 
 Then swap the server's URL in the client's configuration for doorward's,

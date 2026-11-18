@@ -50,8 +50,8 @@ Covers Mode A in detail. Revised before each later phase starts.
 
 | ID | Threat | By | Mitigation | Step | Remains |
 |---|---|---|---|---|---|
-| T-1 | A record is rewritten | Database insider | Hash chain; independent verifier; signed checkpoints outside the database | A3a, A4, A18 | Before A18, a full rewrite shows only against an older export. After, records newer than the last checkpoint can be replaced. |
-| T-2 | Records are deleted or the tail cut | Database insider | `seq` without holes; checkpoints name the head; doorward's database role cannot UPDATE or DELETE | A3b, A18 | A superuser ignores the role. Deletion after the last checkpoint shows at the next one. |
+| T-1 | A record is rewritten | Database insider | Hash chain; independent verifier; signed checkpoints outside the database | A3b, A4, A18 | Before A18, a full rewrite shows only against an older export. After, records newer than the last checkpoint can be replaced. |
+| T-2 | Records are deleted or the tail cut | Database insider | `seq` without holes; triggers refuse UPDATE, DELETE and TRUNCATE for every user; doorward can run as a user with INSERT and SELECT only; checkpoints name the head | A3b, A18 | The table's owner can remove the triggers; the check at start finds what was changed, a checkpoint will find what was cut from the end. |
 | T-3 | Calls pass unrecorded and nobody notices | Failure, database insider | Gap records; health status; alert line | A10 | A crash during the outage loses the count, not the gap. |
 | T-4 | The agent calls the upstream directly | Agent, laptop | None in Mode A. Mode B takes the upstream credential away from the agent; the firm's network must block other paths. | B5 | Doorward sees only what passes through it. Said to every pilot. |
 | T-5 | Doorward and the upstream read a message differently | Agent | Forward the bytes received; decide on a copy; duplicate members, bad UTF-8 and batches count as unreadable; exact numbers only; member names matched exactly | A2, A5 | An upstream with an unusual JSON parser can still differ. |
@@ -83,5 +83,5 @@ Covers Mode A in detail. Revised before each later phase starts.
 | # | Question | Proposed |
 |---|---|---|
 | 1 | T-8: plain SHA-256 of arguments, or a keyed hash? Plain lets an auditor check a call against a record, and lets an insider test guesses. | Plain in v1. Name the risk in the pilot's data inventory. |
-| 2 | T-2: separate database roles for migrations and for serving? | Yes. Decide in A3b. |
+| 2 | T-2: separate database roles for migrations and for serving? | Applied in A3b: optional, described in the journal spec. Should it be required? |
 | 3 | T-12: does doorward terminate TLS itself? | Support both. Plain HTTP only on loopback or by explicit switch. Decide in A5. |

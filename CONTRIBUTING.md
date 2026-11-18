@@ -35,14 +35,21 @@ assistance is disclosed, not hidden:
 
 ## Development setup
 
-Go 1.26 and, for `make lint`, golangci-lint v2.15 or later.
+Go 1.26 and, for `make lint`, golangci-lint v2.15 or later. The journal's
+tests need PostgreSQL 16; without `DOORWARD_TEST_POSTGRES_DSN` they are
+skipped locally and fail in CI.
+
+```sh
+docker run -d --name doorward-test-db -e POSTGRES_PASSWORD=postgres -p 55432:5432 postgres:16-alpine
+export DOORWARD_TEST_POSTGRES_DSN='postgres://postgres:postgres@127.0.0.1:55432/postgres?sslmode=disable'
+```
 
 ```sh
 make hooks   # once per clone
 make ci      # tidy, fmt, vet, lint, tests with the race detector
 make fuzz    # every fuzz target, 30 s each (FUZZTIME=5m for longer)
 make build   # bin/doorward
-make demo    # a demo tool server behind doorward, a few calls, verify, report
+make demo    # with Docker: PostgreSQL, a demo tool server behind doorward, a few calls
 ```
 
 Run `make ci` before you push. CI runs the same, plus the fuzz targets and
@@ -103,7 +110,8 @@ better name or a smaller function first.
 ### Dependencies
 
 The standard library first. A new dependency is named and justified in the
-pull request that adds it. Dependencies are updated by a person, in a
+pull request that adds it. Today there is one: `github.com/jackc/pgx/v5`,
+the PostgreSQL driver, used by the journal adapter alone. Dependencies are updated by a person, in a
 signed-off commit like any other: a bot's commits cannot pass the sign-off
 check. The Dependencies workflow runs `govulncheck` every week and whenever
 `go.mod` changes. Update with `go get MODULE@VERSION`, then `go mod tidy`
@@ -142,7 +150,7 @@ cmd/doorward/        composition root: names the build, wires adapters to use ca
 cmd/demo-invoices/   a small MCP server for the quick start; not part of the product
 internal/domain/     pure types and functions; today: canonical (the encoder hashes are taken over), record (journal lines and their chain), redact (the shape of arguments without their values), message (what is read from a request body), attribution (who a call came from, as claimed)
 internal/app/        use cases and the ports they need; today: observe (record a call, then let it pass), journal (read and check an export), inventory (the first report)
-internal/adapter/    one package per technology; today: cli, journalfile, mcpproxy
+internal/adapter/    one package per technology; today: cli, journalpg, mcpproxy
 spec/                invariants, glossary, fail modes, threat model, record schema, and a spec per trusted-core package
 docs/                roadmap, architecture, releases
 scripts/             check-dco.sh, fuzz.sh, hooks/, demo.sh and demo-calls.sh for the quick start

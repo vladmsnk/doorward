@@ -3,7 +3,9 @@ package journal
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/vladmsnk/doorward/internal/domain/record"
@@ -41,5 +43,63 @@ func TestWalk(t *testing.T) {
 
 	if _, _, err := Walk(bytes.NewReader(data[:len(data)-1]), nil); !errors.Is(err, ErrIncomplete) {
 		t.Errorf("error %v, want %v", err, ErrIncomplete)
+	}
+}
+
+func lines(t *testing.T, count int) [][]byte {
+	t.Helper()
+	var (
+		out  [][]byte
+		prev *record.Link
+	)
+	for n := range count {
+		gap := &record.Gap{Reason: fmt.Sprintf("test_%d", n)}
+		line, err := record.Seal(gap, prev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		link := record.LinkOf(gap)
+		prev = &link
+		out = append(out, append(line, '\n'))
+	}
+	return out
+}
+
+func TestWalkNamesTheFirstBadLine(t *testing.T) {
+	tests := []struct {
+		name     string
+		change   func(l [][]byte) [][]byte
+		wantLine string
+		want     error
+	}{
+		{"changed last line", func(l [][]byte) [][]byte { l[4] = bytes.Replace(l[4], []byte("test_4"), []byte("test_9"), 1); return l }, "line 5", record.ErrHashMismatch},
+		{"changed first line", func(l [][]byte) [][]byte { l[0] = bytes.Replace(l[0], []byte("test_0"), []byte("test_9"), 1); return l }, "line 1", record.ErrHashMismatch},
+		{"deleted line", func(l [][]byte) [][]byte { return append(l[:2], l[3:]...) }, "line 3", record.ErrBrokenLink},
+		{"swapped lines", func(l [][]byte) [][]byte { l[1], l[2] = l[2], l[1]; return l }, "line 2", record.ErrBrokenLink},
+		{"deleted first line", func(l [][]byte) [][]byte { return l[1:] }, "line 1", record.ErrBrokenLink},
+		{"blank line", func(l [][]byte) [][]byte { return append(l[:1], append([][]byte{[]byte("\n")}, l[1:]...)...) }, "line 2", record.ErrMalformed},
+		{"incomplete last line", func(l [][]byte) [][]byte { l[4] = l[4][:len(l[4])/2]; return l }, "line 5", ErrIncomplete},
+		{"last line without its newline", func(l [][]byte) [][]byte { l[4] = bytes.TrimSuffix(l[4], []byte("\n")); return l }, "line 5", ErrIncomplete},
+		{"text after the last line", func(l [][]byte) [][]byte { return append(l, []byte("{")) }, "line 6", ErrIncomplete},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data := bytes.Join(tt.change(lines(t, 5)), nil)
+			_, _, err := Walk(bytes.NewReader(data), nil)
+			if !errors.Is(err, tt.want) || !strings.Contains(err.Error(), tt.wantLine) {
+				t.Errorf("error %v, want %v at %s", err, tt.want, tt.wantLine)
+			}
+		})
+	}
+}
+
+func TestChainKeepsItsPlaceAfterABadLine(t *testing.T) {
+	l := lines(t, 3)
+	var chain Chain
+	for _, line := range [][]byte{l[0], l[2], l[1], l[2]} {
+		_ = chain.Add(bytes.TrimSuffix(line, []byte("\n")))
+	}
+	if chain.Count() != 3 || chain.Head().Seq != 2 {
+		t.Errorf("count %d, head %+v", chain.Count(), chain.Head())
 	}
 }

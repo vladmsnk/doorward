@@ -11,7 +11,7 @@ disagree, the spec wins until it is changed.
 | [threat-model.md](threat-model.md) | Assets, adversaries, threats, what remains |
 | [record.md](record.md) | Record schema v1 |
 | [canonical.md](canonical.md) | The canonical encoder: output, refused input, exact numbers |
-| [journal.md](journal.md) | The journal file: append, one writer, the check at start |
+| [journal.md](journal.md) | The journal in PostgreSQL: append, one writer, what the database refuses, the check at start |
 | [redaction.md](redaction.md) | What a record keeps of a call's arguments |
 | [message.md](message.md) | What is read from a request body, and which bodies get a record |
 | [proxy.md](proxy.md) | The pass-through proxy: what is forwarded unchanged, `doorward serve` |

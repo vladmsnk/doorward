@@ -2,20 +2,41 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/vladmsnk/doorward/internal/adapter/cli"
-	"github.com/vladmsnk/doorward/internal/adapter/journalfile"
+	appjournal "github.com/vladmsnk/doorward/internal/app/journal"
+	"github.com/vladmsnk/doorward/internal/domain/record"
 )
+
+// memoryJournal seals records as the database journal does and keeps the
+// lines.
+type memoryJournal struct {
+	mu    sync.Mutex
+	lines [][]byte
+	head  *record.Link
+}
+
+func (j *memoryJournal) Append(_ context.Context, r record.Record) error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	line, err := record.Seal(r, j.head)
+	if err != nil {
+		return err
+	}
+	head := record.LinkOf(r)
+	j.head, j.lines = &head, append(j.lines, line)
+	return nil
+}
 
 // The whole of Mode A wired as `doorward serve` wires it: a client calls a
 // tool through doorward, and the journal file afterwards verifies and says
@@ -36,11 +57,7 @@ func TestServeRecordsWhatPassesThrough(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	path := filepath.Join(t.TempDir(), "journal.jsonl")
-	journal, err := journalfile.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	journal := &memoryJournal{}
 	config := cli.ServeConfig{Upstream: target, Server: "invoices", MaxBodyBytes: 1 << 20}
 	doorward := httptest.NewServer(newHandler(config, journal, slog.New(slog.NewTextHandler(io.Discard, nil))))
 	defer doorward.Close()
@@ -64,17 +81,10 @@ func TestServeRecordsWhatPassesThrough(t *testing.T) {
 			t.Fatalf("%s: status %d", body, res.StatusCode)
 		}
 	}
-	if err := journal.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	count, _, err := journalfile.Verify(path)
+	data := bytes.Join(journal.lines, []byte("\n"))
+	count, _, err := appjournal.Walk(bytes.NewReader(append(data, '\n')), nil)
 	if err != nil || count != 4 {
 		t.Fatalf("%d records (%v), want 4: the notification gets none", count, err)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
 	}
 	for _, private := range []string{"upstream-key-123", "DE02120300000000202051"} {
 		if bytes.Contains(data, []byte(private)) {
