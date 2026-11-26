@@ -81,6 +81,7 @@ func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[st
 		verifier = jwks.New(issuer, cfg.Identity.JWKSURL, func(s string) string { return httpgw.Resource(cfg.PublicURL, s) }, client, now)
 	}
 	gw := gateway.New(a.j, a.cat, a.rules, verifier, now, newID)
+	gw.AlwaysEnforce(ToolServer)
 	servers := map[string]httpgw.Server{}
 	for _, s := range cfg.Servers {
 		u, _ := url.Parse(s.Upstream)

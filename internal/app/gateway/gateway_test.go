@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -55,8 +57,8 @@ func setup(t *testing.T, verifier Verifier) fixture {
 	s := policy.Genesis()
 	s.Confirmations["jenkins\x00triggerBuild"] = domcat.Confirmation{Server: "jenkins", Op: "triggerBuild", Digest: tools[1].Digest, Tier: domcat.Write, ObjectArg: "jobFullName"}
 	s.Rules = []policy.Active{{ID: "p/0", Rule: policy.Rule{Agent: "deploy-bot", Server: "jenkins", Ops: []string{"triggerBuild"}, Objects: []string{"run-tests"}, Effect: policy.Allow}}}
-	n := 0
-	newID := func() string { n++; return fmt.Sprintf("%016x", n) }
+	var n atomic.Int64
+	newID := func() string { return fmt.Sprintf("%016x", n.Add(1)) }
 	rules := &staticRules{s: s}
 	return fixture{rules: rules, g: New(j, cat, rules, verifier, func() time.Time { return t0 }, newID), store: store, state: s}
 }
@@ -208,5 +210,43 @@ func TestStaleRulesFailClosed(t *testing.T) {
 	v := f.g.Decide(context.Background(), Request{Server: "jenkins", HTTPMethod: "POST", Body: []byte(build("run-tests"))})
 	if v.Forward || v.Status != 503 || lastDecision(t, f.store).Reason != ReasonRulesStale {
 		t.Fatalf("enforce mode must refuse while the rule set is stale (F-13): %+v", v)
+	}
+}
+
+func TestGapWrittenOnceUnderConcurrency(t *testing.T) {
+	f := setup(t, nil)
+	ctx := context.Background()
+	f.store.Fail = errors.New("down")
+	for i := 0; i < 3; i++ {
+		f.g.Decide(ctx, Request{Server: "jenkins", HTTPMethod: "POST", Body: []byte(build("run-tests"))})
+	}
+	f.store.Fail = nil
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			f.g.Decide(ctx, Request{Server: "jenkins", HTTPMethod: "POST", Body: []byte(build("run-tests"))})
+		}()
+	}
+	wg.Wait()
+	var missed int64
+	for _, l := range f.store.Lines() {
+		var g record.Gap
+		if record.DecodeAs(l, &g) == nil {
+			missed += g.Missed
+		}
+	}
+	if missed != 3 || f.g.Missed() != 0 {
+		t.Fatalf("gap records hold %d missed calls, %d pending; want 3 and 0", missed, f.g.Missed())
+	}
+}
+
+func TestAlwaysEnforce(t *testing.T) {
+	f := setup(t, nil)
+	f.g.AlwaysEnforce("jenkins")
+	v := f.g.Decide(context.Background(), Request{Server: "jenkins", HTTPMethod: "POST", Body: []byte(build("deploy-prod")), Authorization: tok("deploy-bot")})
+	if v.Forward || !lastDecision(t, f.store).Enforced {
+		t.Fatalf("a server that is always enforced forwarded a denied call: %+v", v)
 	}
 }

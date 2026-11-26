@@ -5,6 +5,7 @@ package gateway
 import (
 	"context"
 	"errors"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -49,6 +50,8 @@ type Gateway struct {
 	newID    func() string
 
 	mu       sync.Mutex
+	gapMu    sync.Mutex
+	enforced map[string]bool
 	sessions map[string]string
 	order    []string
 	gap      record.Gap
@@ -58,6 +61,15 @@ type Gateway struct {
 // verified.
 func New(j *journal.Journal, cat *catalog.Catalog, rules Rules, verifier Verifier, now func() time.Time, newID func() string) *Gateway {
 	return &Gateway{j: j, cat: cat, rules: rules, verifier: verifier, now: now, newID: newID, sessions: map[string]string{}}
+}
+
+// AlwaysEnforce puts servers in enforce mode whatever the rule set says,
+// as for doorward's own tool server, which shows the whole journal.
+func (g *Gateway) AlwaysEnforce(servers ...string) {
+	g.enforced = map[string]bool{}
+	for _, s := range servers {
+		g.enforced[s] = true
+	}
 }
 
 type Request struct {
@@ -91,6 +103,12 @@ type Verdict struct {
 func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 	m := message.Read(r.HTTPMethod, r.Body, r.TooLarge, r.Headers)
 	state := g.rules.Current()
+	if g.enforced[r.Server] && state.Mode(r.Server) != policy.Enforce {
+		forced := *state
+		forced.Modes = maps.Clone(state.Modes)
+		forced.Modes[r.Server] = policy.Enforce
+		state = &forced
+	}
 	actor, authErr := g.actor(ctx, r, m)
 	call := policy.Call{Agent: actor.Agent, Grade: actor.Grade, Server: r.Server, Op: m.Op, Readable: m.Readable,
 		ArgsExact: m.ArgsRecord == nil || m.ArgsRecord.Withheld == ""}
@@ -205,22 +223,36 @@ func (g *Gateway) client(r Request, m message.Message) string {
 func (g *Gateway) append(ctx context.Context, r record.Record) error {
 	ctx, cancel := context.WithTimeout(ctx, appendDeadline)
 	defer cancel()
+	if g.Missed() > 0 {
+		if err := g.flushGap(ctx); err != nil {
+			return err
+		}
+	}
+	return g.j.Append(ctx, r)
+}
+
+// flushGap writes the pending gap once: gapMu keeps two appends from both
+// writing it (I-5).
+func (g *Gateway) flushGap(ctx context.Context) error {
+	g.gapMu.Lock()
+	defer g.gapMu.Unlock()
 	g.mu.Lock()
 	pending := g.gap
 	g.mu.Unlock()
-	if pending.Missed > 0 {
-		gap := &record.Gap{Missed: pending.Missed, From: pending.From, To: pending.To}
-		if err := g.j.Append(ctx, gap); err != nil {
-			return err
-		}
-		g.mu.Lock()
-		g.gap.Missed -= pending.Missed
-		if g.gap.Missed == 0 {
-			g.gap = record.Gap{}
-		}
-		g.mu.Unlock()
+	if pending.Missed == 0 {
+		return nil
 	}
-	return g.j.Append(ctx, r)
+	if err := g.j.Append(ctx, &record.Gap{Missed: pending.Missed, From: pending.From, To: pending.To}); err != nil {
+		return err
+	}
+	g.mu.Lock()
+	g.gap.Missed -= pending.Missed
+	g.gap.From = pending.To
+	if g.gap.Missed == 0 {
+		g.gap = record.Gap{}
+	}
+	g.mu.Unlock()
+	return nil
 }
 
 func (g *Gateway) missed() {

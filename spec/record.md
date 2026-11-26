@@ -37,7 +37,7 @@ adds members and raises `schema`.)
 | `rule` | string | Deciding rule id; empty for default deny and protocol |
 | `reason` | string | `allowed`, `protocol`, `not_allowed`, `denied_by_rule`, `identity_not_verified`, `unreadable`, `args_not_exact`, `object_invalid`, `rules_stale`; `unauthenticated` when an issuer is configured and the token is missing or invalid (answered `401` before any rule) |
 | `enforced` | bool | Whether the server was in enforce mode |
-| `forwarded` | bool | Whether the request went upstream |
+| `forwarded` | bool | Whether doorward decided to send the request upstream; the outcome record says whether it arrived |
 | `watch` | array of strings | Observe rules that matched |
 
 `shape` replaces every value by its type: `"string"`, `"number"`,

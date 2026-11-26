@@ -53,8 +53,13 @@ within 2 s; `/healthz` shows when.
 | Header | Upstream gets |
 |---|---|
 | `Authorization` | Observe, or no credential configured: the agent's, unchanged (I-10). Enforce with a credential configured: removed, replaced by the configured credential |
-| `Mcp-Session-Id`, `MCP-Protocol-Version`, `Accept`, `Content-Type`, `Last-Event-ID` | Unchanged |
+| Every other header | Unchanged |
 | Hop-by-hop headers | Removed (RFC 9110 section 7.6.1) |
+| `X-Doorward-Internal`, `X-Doorward-Agent` | Removed from the request; set by the gateway for its own tool server only |
+
+A request with more than one `Authorization` header is refused with
+`400`. The agent's query string is not forwarded: the upstream gets the
+configured URL, query included, and nothing a request chose (P-2).
 
 The credential comes from an environment variable or file named in the
 configuration. It never appears in a record or a log (I-10).

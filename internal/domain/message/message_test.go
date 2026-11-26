@@ -76,7 +76,7 @@ func TestProtocolAndOthers(t *testing.T) {
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"claude-code"}}}`: {"rpc:initialize", true, Request},
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`:                                        {"rpc:notifications/initialized", true, Notification},
 		`{"jsonrpc":"2.0","id":3,"method":"tools/list"}`:                                                {"rpc:tools/list", true, Request},
-		`{"jsonrpc":"2.0","id":3,"method":"tasks/result","params":{"taskId":"x"}}`:                      {"rpc:tasks/result", true, Request},
+		`{"jsonrpc":"2.0","id":3,"method":"tasks/result","params":{"taskId":"x"}}`:                      {"rpc:tasks/result", false, Request},
 		`{"jsonrpc":"2.0","id":3,"method":"server/discover"}`:                                           {"rpc:server/discover", true, Request},
 		`{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"file:///etc"}}`:             {"rpc:resources/read", false, Request},
 		`{"jsonrpc":"2.0","id":4,"method":"prompts/get","params":{"name":"p"}}`:                         {"rpc:prompts/get", false, Request},

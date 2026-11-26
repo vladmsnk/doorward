@@ -163,6 +163,12 @@ func (e *e2e) token(agent, server string, life time.Duration) string {
 	return "eyJhbGciOiJub25lIn0." + b64(claims) + ".AA"
 }
 
+func runCmd(args ...string) (string, error) {
+	var out bytes.Buffer
+	err := dispatch(context.Background(), args, strings.NewReader(""), &out, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	return out.String(), err
+}
+
 func (e *e2e) cmd(stdin string, args ...string) string {
 	e.t.Helper()
 	var out bytes.Buffer
@@ -310,14 +316,14 @@ func (e *e2e) setupJenkins() {
 	grant := fmt.Sprintf(`{"type":"doorward.patch.v1","class":"widen","issued":%q,"rules":[
 	 {"agent":"deploy-bot","server":"jenkins","ops":["triggerBuild"],"objects":["run-tests"],"effect":"allow"},
 	 {"agent":"deploy-bot","server":"jenkins","ops":["getJobs"],"effect":"allow"},
-	 {"agent":"guardian","server":"doorward","ops":["journal_recent","rules_active","propose_patch"],"effect":"allow"}]}`, time.Now().UTC().Format(time.RFC3339))
+	 {"agent":"guardian","server":"doorward","ops":["journal_recent","rules_active","proposals_pending","propose_patch"],"effect":"allow"}]}`, time.Now().UTC().Format(time.RFC3339))
 	if res := e.signSubmit(grant); !strings.Contains(res, `"accepted"`) {
 		e.t.Fatalf("grant: %s", res)
 	}
 }
 
 func TestGuardianProposesThroughTheGateway(t *testing.T) {
-	e := start(t)
+	e := startWith(t, newIDP(t))
 	e.setupJenkins()
 	e.call("deploy-bot", `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"getJobs","arguments":{}}}`)
 	for i := 0; i < 40; i++ {
@@ -356,6 +362,11 @@ func TestGuardianProposesThroughTheGateway(t *testing.T) {
 	payload := html.UnescapeString(string(page[start+5 : end]))
 	if res := e.signSubmit(payload); !strings.Contains(res, `"accepted"`) {
 		t.Fatalf("signing the guardian's proposal: %s", res)
+	}
+	anonymous, _ := json.Marshal(map[string]string{"sub": "x", "client_id": "guardian"})
+	t.Setenv("E2E_FORGED_TOKEN", "eyJhbGciOiJub25lIn0."+b64(anonymous)+".AA")
+	if _, err := runCmd("guardian", "--gateway", e.front, "--token-env", "E2E_FORGED_TOKEN", "--once"); err == nil {
+		t.Fatal("the tool server must refuse a guardian whose token is not verified")
 	}
 	e.call("deploy-bot", `{"jsonrpc":"2.0","id":500,"method":"tools/call","params":{"name":"triggerBuild","arguments":{"jobFullName":"run-tests"}}}`)
 	e.call("deploy-bot", `{"jsonrpc":"2.0","id":501,"method":"tools/call","params":{"name":"getJobs","arguments":{}}}`)

@@ -15,10 +15,12 @@ general-purpose coding agent.
 |---|---|---|
 | `journal_recent` | read | Decision records after a `seq`, at most 500, optionally for one agent or server |
 | `rules_active` | read | Accepted patches in force, with expiry |
+| `proposals_pending` | read | Proposals waiting for a signature, made within the proposal lifetime |
 | `propose_patch` | write | Takes a patch and an optional JWS; returns `accepted`, `pending` or `refused` with check codes |
 
-Like any server it is default deny: the guardian agent needs a
-human-signed `widen` patch for these tools.
+It is always in enforce mode, whatever the rule set says, since it shows
+the whole journal: the guardian agent needs a verified token (so an issuer
+must be configured) and a human-signed `widen` patch naming these tools.
 
 ## Detectors
 

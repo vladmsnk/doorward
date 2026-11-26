@@ -108,6 +108,10 @@ func (h *Handler) mcp(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Header.Del(InternalHeader)
 	r.Header.Del(AgentHeader)
+	if len(r.Header.Values("Authorization")) > 1 {
+		http.Error(w, "doorward: more than one Authorization header", http.StatusBadRequest)
+		return
+	}
 	body, tooLarge, err := readBody(r)
 	if err != nil {
 		http.Error(w, "doorward: cannot read request", http.StatusBadRequest)
@@ -193,7 +197,6 @@ const maxInspect = 1 << 20
 
 func (h *Handler) forward(w http.ResponseWriter, r *http.Request, name string, srv Server, v gateway.Verdict, body io.Reader, known bool, length int64) {
 	target := *srv.Upstream
-	target.RawQuery = r.URL.RawQuery
 	up, err := http.NewRequestWithContext(r.Context(), r.Method, target.String(), body)
 	if err != nil {
 		http.Error(w, "doorward: bad upstream", http.StatusBadGateway)

@@ -22,12 +22,13 @@ Target: MCP Streamable HTTP, protocol versions 2025-06-18, 2025-11-25 and
 | Method | Operation | Tier |
 |---|---|---|
 | `tools/call` | `params.name` | from the catalog |
-| `initialize`, `server/discover`, `ping`, `tools/list`, `notifications/*`, `completion/complete`, `logging/setLevel`, `tasks/*`, `subscriptions/listen` | `rpc:<method>` | `protocol` |
+| `initialize`, `server/discover`, `ping`, `tools/list`, `notifications/*`, `completion/complete`, `logging/setLevel`, `subscriptions/listen` | `rpc:<method>` | `protocol` |
 | any other | `rpc:<method>` | from the catalog, so `unconfirmed` unless confirmed |
 
 `resources/*` and `prompts/*` read data and are not protocol: they need a
-rule like any tool. `tasks/*` only reach calls already decided at
-`tools/call`.
+rule like any tool. So do `tasks/*`: with the gateway's credential the
+server sees one identity for every agent, and could let one agent read or
+cancel another's tasks.
 
 ## Unreadable
 

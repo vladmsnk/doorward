@@ -183,7 +183,7 @@ var protocolMethods = map[string]bool{
 }
 
 func isProtocol(method string) bool {
-	return protocolMethods[method] || strings.HasPrefix(method, "notifications/") || strings.HasPrefix(method, "tasks/")
+	return protocolMethods[method] || strings.HasPrefix(method, "notifications/")
 }
 
 // decodeHeader undoes the =?base64?…?= sentinel of MCP 2026-07-28. A
