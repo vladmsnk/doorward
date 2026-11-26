@@ -44,7 +44,22 @@ func Open(ctx context.Context, dsn string) (*DB, error) {
 	return db, nil
 }
 
+// ready reports whether every table and trigger exists, so a database in
+// use never sees DDL: a trigger change takes a lock that conflicts with
+// appends.
+func (db *DB) ready(ctx context.Context) (bool, error) {
+	var n int
+	err := db.pool.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM pg_trigger WHERE tgrelid = to_regclass('doorward_journal')
+			AND tgname IN ('doorward_journal_no_change', 'doorward_journal_no_truncate'))
+		+ (CASE WHEN to_regclass('doorward_proposals') IS NULL THEN 0 ELSE 1 END)`).Scan(&n)
+	return n == 3, err
+}
+
 func (db *DB) migrate(ctx context.Context) error {
+	if ok, err := db.ready(ctx); err != nil || ok {
+		return err
+	}
 	tx, err := db.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("pg: %w", err)

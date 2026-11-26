@@ -159,3 +159,43 @@ func TestProposals(t *testing.T) {
 		t.Fatal(list)
 	}
 }
+
+func TestOpenWhileAppendingRunsNoDDL(t *testing.T) {
+	db, _ := open(t)
+	ctx := context.Background()
+	j := journal.New(db, time.Now)
+	dsn := os.Getenv("DOORWARD_TEST_POSTGRES_DSN")
+	var path string
+	_ = db.pool.QueryRow(ctx, "SHOW search_path").Scan(&path)
+	sep := "?"
+	if strings.Contains(dsn, "?") {
+		sep = "&"
+	}
+	stop := make(chan struct{})
+	done := make(chan error)
+	go func() {
+		for {
+			select {
+			case <-stop:
+				done <- nil
+				return
+			default:
+				if err := j.Append(ctx, gap(1)); err != nil {
+					done <- err
+					return
+				}
+			}
+		}
+	}()
+	for i := 0; i < 20; i++ {
+		other, err := Open(ctx, dsn+sep+"search_path="+path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		other.Close()
+	}
+	close(stop)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
