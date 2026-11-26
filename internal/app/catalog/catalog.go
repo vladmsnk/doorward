@@ -11,16 +11,19 @@ import (
 )
 
 type Catalog struct {
-	j       *journal.Journal
-	scanMu  sync.Mutex
-	mu      sync.RWMutex
-	tools   map[string][]record.Tool
+	j      *journal.Journal
+	scanMu sync.Mutex
+	mu     sync.RWMutex
+	tools  map[string][]record.Tool
+	// seqs holds the seq of the record each server's tools came from:
+	// a record applies only over an older one, whichever path read it.
+	seqs    map[string]int64
 	lastSeq int64
 }
 
 // Load reads the latest catalog record of every server.
 func Load(ctx context.Context, j *journal.Journal) (*Catalog, error) {
-	c := &Catalog{j: j, tools: map[string][]record.Tool{}}
+	c := &Catalog{j: j, tools: map[string][]record.Tool{}, seqs: map[string]int64{}}
 	return c, c.Refresh(ctx)
 }
 
@@ -44,9 +47,16 @@ func (c *Catalog) Refresh(ctx context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, r := range recs {
-		c.tools[r.Server], c.lastSeq = r.Tools, max(c.lastSeq, r.Seq)
+		c.apply(r)
+		c.lastSeq = max(c.lastSeq, r.Seq)
 	}
 	return err
+}
+
+func (c *Catalog) apply(r record.Catalog) {
+	if r.Seq > c.seqs[r.Server] {
+		c.tools[r.Server], c.seqs[r.Server] = r.Tools, r.Seq
+	}
 }
 
 // Tool returns what a server last said about one tool, or nil.
@@ -89,11 +99,12 @@ func (c *Catalog) Saw(ctx context.Context, server string, tools []record.Tool) e
 	if unchanged {
 		return nil
 	}
-	if err := c.j.Append(ctx, &record.Catalog{Server: server, Tools: tools}); err != nil {
+	rec := &record.Catalog{Server: server, Tools: tools}
+	if err := c.j.Append(ctx, rec); err != nil {
 		return err
 	}
 	c.mu.Lock()
-	c.tools[server] = tools
+	c.apply(*rec)
 	c.mu.Unlock()
 	return nil
 }
