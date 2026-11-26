@@ -1,0 +1,150 @@
+package policy
+
+import (
+	"math/rand/v2"
+	"testing"
+	"time"
+
+	"github.com/vladmsnk/doorward/internal/domain/catalog"
+)
+
+var now = time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
+
+func state(rules ...Rule) *State {
+	s := Genesis()
+	for i, r := range rules {
+		s.Rules = append(s.Rules, Active{ID: "p/" + string(rune('0'+i)), Rule: r})
+	}
+	return s
+}
+
+func call(op, tier string) Call {
+	return Call{Agent: "deploy-bot", Grade: "asserted", Server: "jenkins", Op: op, Tier: tier, Readable: true, ArgsExact: true}
+}
+
+func TestSteps(t *testing.T) {
+	allowBuild := Rule{Agent: "deploy-bot", Server: "jenkins", Ops: []string{"triggerBuild"}, Objects: []string{"run-tests"}, Effect: Allow}
+	allowAll := Rule{Agent: "deploy-bot", Server: "jenkins", Ops: []string{Any}, Effect: Allow}
+	denyBuild := Rule{Agent: "deploy-bot", Server: "jenkins", Ops: []string{"triggerBuild"}, Effect: Deny}
+	withObj := func(c Call, o string) Call { c.Object, c.HasObject = o, true; return c }
+	unreadable := call("", catalog.Unconfirmed)
+	unreadable.Readable = false
+	inexact := call("triggerBuild", catalog.Write)
+	inexact.ArgsExact = false
+	cases := []struct {
+		name   string
+		s      *State
+		c      Call
+		effect string
+		reason string
+	}{
+		{"unreadable", state(allowAll), unreadable, Deny, ReasonUnreadable},
+		{"protocol with no rules", state(), call("rpc:tools/list", catalog.Protocol), Allow, ReasonProtocol},
+		{"inexact numbers", state(allowAll), inexact, Deny, ReasonArgsInexact},
+		{"default deny (R-1)", state(), call("getJobs", catalog.Read), Deny, ReasonNotAllowed},
+		{"allowed", state(allowAll), call("getJobs", catalog.Read), Allow, ReasonAllowed},
+		{"deny wins (R-2)", state(allowAll, denyBuild), withObj(call("triggerBuild", catalog.Write), "run-tests"), Deny, ReasonDenied},
+		{"object in list", state(allowBuild), withObj(call("triggerBuild", catalog.Write), "run-tests"), Allow, ReasonAllowed},
+		{"object not in list", state(allowBuild), withObj(call("triggerBuild", catalog.Write), "deploy-prod"), Deny, ReasonNotAllowed},
+		{"no object for an object rule", state(allowBuild), call("triggerBuild", catalog.Write), Deny, ReasonNotAllowed},
+		{"wildcard does not open critical", state(allowAll), call("deleteJob", catalog.Critical), Deny, ReasonNotAllowed},
+		{"wildcard does not open unconfirmed (R-10)", state(allowAll), call("newTool", catalog.Unconfirmed), Deny, ReasonNotAllowed},
+		{"named critical opens", state(Rule{Agent: "deploy-bot", Server: "jenkins", Ops: []string{"deleteJob"}, Effect: Allow}), call("deleteJob", catalog.Critical), Allow, ReasonAllowed},
+		{"other agent", state(Rule{Agent: "report-bot", Server: "jenkins", Ops: []string{Any}, Effect: Allow}), call("getJobs", catalog.Read), Deny, ReasonNotAllowed},
+		{"other server", state(Rule{Agent: "deploy-bot", Server: "crm", Ops: []string{Any}, Effect: Allow}), call("getJobs", catalog.Read), Deny, ReasonNotAllowed},
+		{"any agent", state(Rule{Agent: Any, Server: "jenkins", Ops: []string{"getJobs"}, Effect: Allow}), call("getJobs", catalog.Read), Allow, ReasonAllowed},
+		{"watch decides nothing", state(Rule{Agent: Any, Server: "jenkins", Ops: []string{Any}, Effect: Watch}), call("getJobs", catalog.Read), Deny, ReasonNotAllowed},
+	}
+	for _, c := range cases {
+		d := Decide(c.c, c.s, now)
+		if d.Effect != c.effect || d.Reason != c.reason {
+			t.Errorf("%s: got %s %s", c.name, d.Effect, d.Reason)
+		}
+	}
+}
+
+func TestWatchAndExpiry(t *testing.T) {
+	s := state(Rule{Agent: Any, Server: "jenkins", Ops: []string{Any}, Effect: Allow})
+	s.Rules = append(s.Rules,
+		Active{ID: "w/0", Rule: Rule{Agent: "deploy-bot", Server: "jenkins", Ops: []string{"getJobs"}, Effect: Watch}},
+		Active{ID: "d/0", Rule: Rule{Agent: "deploy-bot", Server: "jenkins", Ops: []string{Any}, Effect: Deny}, Expires: now.Add(time.Hour)})
+	d := Decide(call("getJobs", catalog.Read), s, now)
+	if d.Effect != Deny || d.Rule != "d/0" || len(d.Watch) != 1 || d.Watch[0] != "w/0" {
+		t.Fatalf("%+v", d)
+	}
+	if d := Decide(call("getJobs", catalog.Read), s, now.Add(time.Hour)); d.Effect != Allow {
+		t.Fatalf("expired deny still applies: %+v", d)
+	}
+}
+
+func TestEnforceNeedsVerifiedIdentity(t *testing.T) {
+	s := state(Rule{Agent: "deploy-bot", Server: "jenkins", Ops: []string{"getJobs"}, Effect: Allow})
+	s.Modes["jenkins"] = Enforce
+	if d := Decide(call("getJobs", catalog.Read), s, now); d.Effect != Deny || d.Reason != ReasonNotVerified || !d.Enforced {
+		t.Fatalf("%+v", d)
+	}
+	c := call("getJobs", catalog.Read)
+	c.Grade = "verified"
+	if d := Decide(c, s, now); d.Effect != Allow || !d.Enforced {
+		t.Fatalf("%+v", d)
+	}
+	if d := Decide(call("rpc:initialize", catalog.Protocol), s, now); d.Effect != Allow {
+		t.Fatalf("protocol needs no token: %+v", d)
+	}
+	if s.Mode("crm") != Observe {
+		t.Fatal("default mode")
+	}
+}
+
+func randomRule(r *rand.Rand) Rule {
+	pick := func(xs ...string) string { return xs[r.IntN(len(xs))] }
+	rule := Rule{Agent: pick("a", "b", Any), Server: pick("s1", "s2"), Ops: []string{pick("x", "y", "z", Any)}, Effect: pick(Allow, Deny, Watch)}
+	if r.IntN(3) == 0 {
+		rule.Objects = []string{pick("o1", "o2")}
+	}
+	return rule
+}
+
+func randomCall(r *rand.Rand) Call {
+	pick := func(xs ...string) string { return xs[r.IntN(len(xs))] }
+	c := Call{Agent: pick("a", "b"), Grade: pick("asserted", "verified"), Server: pick("s1", "s2"), Op: pick("x", "y", "z"),
+		Tier: pick(catalog.Read, catalog.Write, catalog.Critical, catalog.Unconfirmed), Readable: true, ArgsExact: true}
+	if r.IntN(2) == 0 {
+		c.Object, c.HasObject = pick("o1", "o2"), true
+	}
+	return c
+}
+
+func TestProperties(t *testing.T) {
+	r := rand.New(rand.NewPCG(7, 9))
+	for i := 0; i < 5000; i++ {
+		s := Genesis()
+		for j := 0; j < r.IntN(6); j++ {
+			s.Rules = append(s.Rules, Active{ID: "r", Rule: randomRule(r)})
+		}
+		if r.IntN(2) == 0 {
+			s.Modes["s1"] = Enforce
+		}
+		c := randomCall(r)
+		before := Decide(c, s, now)
+		if again := Decide(c, s, now); again.Effect != before.Effect || again.Reason != before.Reason {
+			t.Fatal("not deterministic (R-4)")
+		}
+		extra := randomRule(r)
+		more := *s
+		more.Rules = append(append([]Active{}, s.Rules...), Active{ID: "new", Rule: extra})
+		after := Decide(c, &more, now)
+		if extra.Effect == Deny && before.Effect == Deny && after.Effect == Allow {
+			t.Fatalf("a deny opened a call: %+v %+v", extra, c)
+		}
+		if extra.Effect == Allow && before.Effect == Allow && after.Effect == Deny {
+			t.Fatalf("an allow closed a call: %+v %+v", extra, c)
+		}
+		if extra.Effect == Watch && after.Effect != before.Effect {
+			t.Fatalf("a watch rule changed a decision")
+		}
+		if len(s.Rules) == 0 && before.Effect != Deny {
+			t.Fatal("empty rule set allowed a call (R-1)")
+		}
+	}
+}
