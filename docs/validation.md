@@ -66,3 +66,21 @@ What doorward adds where Shirudo has none:
 | The seven MVP checks in containers | `make demo` |
 | A rewritten journal is caught | `verify` tests, `rules` `TestTamperedJournalStopsLoading` |
 | Concurrent writers keep one chain; the database refuses changes | `pg` tests |
+
+## Independent review
+
+A separate review of the trusted core on 26 Nov 2026 found one critical,
+three high, four medium and several low findings, each with a scenario.
+All are fixed, each with a test that reproduces the scenario.
+
+| Finding | Severity | Fix | Test |
+|---|---|---|---|
+| Names differing only in case (or by Unicode folding) were read one way by doorward and another by `encoding/json` upstreams: `ping` decided, `tools/call` run | critical | Fold collisions and case variants of protocol names are unreadable; an object argument a folding upstream reads differently denies the call | `message` `TestUnreadable`, `httpgw` `TestCaseVariantSmuggleIsRefused`, `gateway` `TestObjectThatAFoldingUpstreamReadsDifferently` |
+| 401 calls named the agent of an unverified token and fed the guardian | high | Detectors skip them; the checker refuses such evidence (`evidence_unverified`) | `detect` `TestForgedIdentitiesAreIgnored`, `patch` `TestCheckCodes` |
+| A trust record in the journal could add a key | high | Only configured keys verify patches; R-7 rechecked on replay; `doorward-verify --keys` | `rules` `TestTrustComesFromConfigurationOnly`, `TestGuardianWidenInTheJournalIsRefused`, `verify` `TestPinnedKeys` |
+| Concurrent submits wrote a stale `rules_before` and broke restarts | high | Append only if no patch arrived since the rule set was read; stale rules fail closed (F-13) | `rules` `TestConcurrentSubmitsKeepOneVersionChain`, `gateway` `TestStaleRulesFailClosed` |
+| doorward's tool server was in observe mode | medium | Always enforced | `gateway` `TestAlwaysEnforce`, e2e |
+| GET/DELETE bodies and the query string reached the upstream | medium | Unreadable; query not forwarded | `message` `TestOnlyPostCarriesAMessage` |
+| Gap counter raced | medium | Written once under its own lock | `gateway` `TestGapWrittenOnceUnderConcurrency` |
+| `tasks/*` allowed for every caller | medium | Need rules | `message` `TestProtocolAndOthers` |
+| Locks held across I/O; oversized shapes; baseline object edge; verifier leniency; `crit` | low | See the commits of 26 Nov 2026 | Package tests |

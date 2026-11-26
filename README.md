@@ -98,8 +98,9 @@ export.
 7. **Enforce.** Sign a settings patch:
    `{"type":"doorward.patch.v1","class":"settings","issued":"…","modes":[{"server":"jenkins","mode":"enforce"}]}`.
 8. **Run the guardian:** `doorward guardian --gateway https://doorward.example.com --token-env GUARDIAN_TOKEN`,
-   after granting its agent the `doorward` server's tools. Its proposals
-   appear on the proposals page.
+   after granting its agent the `doorward` server's four tools. That
+   server is always in enforce mode, so the guardian needs a token from
+   your identity provider. Its proposals appear on the proposals page.
 
 [docs/deploy.md](docs/deploy.md) is the checklist for production: TLS,
 database role, closing the direct path to the tool server, keys, backups.
