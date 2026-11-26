@@ -87,7 +87,7 @@ func parse(token string) (parsed, error) {
 		return parsed{}, ErrForm
 	}
 	h, err := canonical.Parse(hb)
-	if err != nil || !h.IsObject() {
+	if err != nil || !h.IsObject() || h.Get("crit") != nil {
 		return parsed{}, ErrForm
 	}
 	p, err := canonical.Parse(pb)

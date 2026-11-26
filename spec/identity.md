@@ -23,7 +23,7 @@ Bearer` passes when:
 
 | Check | Refused when |
 |---|---|
-| Form | Not three base64url parts, or header or payload not a JSON object |
+| Form | Not three base64url parts, header or payload not a JSON object, or a `crit` header (RFC 7515 4.1.11: no extension is understood) |
 | `alg` | Not `RS256`, `PS256`, `ES256` or `EdDSA` (so `none` and `HS*` are refused) |
 | `kid` | Missing, or not in the issuer's JWKS |
 | Key type | Does not match `alg` |

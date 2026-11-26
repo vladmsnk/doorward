@@ -45,7 +45,8 @@ Every matching `watch` rule is listed on the decision whatever the effect.
 
 Matching: agent equal or `"*"`; server equal; operation in `ops` or
 `ops` is `["*"]`; and, if the rule has `objects`, the call has an object
-in it.
+in it. A deny with objects therefore does not match a call without an
+object; to stop those too, deny the operation itself.
 
 ## Modes
 

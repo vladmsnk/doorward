@@ -95,6 +95,7 @@ func TestVerifyRefuses(t *testing.T) {
 	hs := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"HS256","kid":"r1"}`)) + "." + parts[1] + "." + parts[2]
 	nokid := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256"}`)) + "." + parts[1] + "." + parts[2]
 	confused := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"ES256","kid":"r1"}`)) + "." + parts[1] + "." + parts[2]
+	crit := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","kid":"r1","crit":["exp"]}`)) + "." + parts[1] + "." + parts[2]
 	dup := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","kid":"r1","kid":"e1"}`)) + "." + parts[1] + "." + parts[2]
 	cases := map[string]struct {
 		tok  string
@@ -103,6 +104,7 @@ func TestVerifyRefuses(t *testing.T) {
 		"garbage":            {"not.a.jwt.at.all", ErrForm},
 		"two parts":          {"a.b", ErrForm},
 		"duplicate header":   {dup, ErrForm},
+		"crit extension":     {crit, ErrForm},
 		"alg none":           {none, ErrAlg},
 		"alg HS256":          {hs, ErrAlg},
 		"no kid":             {nokid, ErrKid},
