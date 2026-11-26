@@ -1,0 +1,247 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/vladmsnk/doorward/internal/domain/record"
+)
+
+// fakeJenkins answers like an MCP server with three Jenkins tools.
+func fakeJenkins(t *testing.T) *httptest.Server {
+	tools := `[{"name":"getJobs","description":"List jobs","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}},
+	 {"name":"triggerBuild","description":"Trigger a build","inputSchema":{"type":"object","properties":{"jobFullName":{"type":"string"}}}},
+	 {"name":"deleteJob","description":"Delete a job","inputSchema":{"type":"object"},"annotations":{"destructiveHint":true}}]`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var m struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&m)
+		w.Header().Set("Content-Type", "application/json")
+		switch m.Method {
+		case "initialize":
+			w.Header().Set("Mcp-Session-Id", "sess-1")
+			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"jenkins","version":"1"}}}`, m.ID)
+		case "tools/list":
+			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"tools":%s}}`, m.ID, tools)
+		default:
+			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"done"}]}}`, m.ID)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+type e2e struct {
+	t      *testing.T
+	dir    string
+	config string
+	front  string
+	cancel context.CancelFunc
+	done   chan error
+}
+
+func start(t *testing.T) *e2e {
+	t.Helper()
+	dsn := os.Getenv("DOORWARD_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("DOORWARD_TEST_POSTGRES_DSN not set")
+	}
+	ctx := context.Background()
+	admin, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(admin.Close)
+	schema := fmt.Sprintf("e2e_%d", time.Now().UnixNano())
+	if _, err := admin.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = admin.Exec(context.Background(), "DROP SCHEMA "+schema+" CASCADE") })
+	sep := "?"
+	if strings.Contains(dsn, "?") {
+		sep = "&"
+	}
+	t.Setenv("E2E_DATABASE_URL", dsn+sep+"search_path="+schema)
+	t.Setenv("E2E_JENKINS_TOKEN", "upstream-secret")
+
+	dir := t.TempDir()
+	var keyLine bytes.Buffer
+	if err := dispatch(ctx, []string{"keygen", "--kid", "anna", "--out", filepath.Join(dir, "anna.jwk")}, nil, &keyLine, slog.Default()); err != nil {
+		t.Fatal(err)
+	}
+	jenkins := fakeJenkins(t)
+	cfg := fmt.Sprintf(`{"listen":"127.0.0.1:0","public_url":"http://doorward.test","database_url_env":"E2E_DATABASE_URL",
+	 "servers":[{"name":"jenkins","upstream":%q,"credential_env":"E2E_JENKINS_TOKEN","credential_prefix":"Bearer "}],
+	 "keys":[%s]}`, jenkins.URL+"/mcp", strings.TrimSpace(keyLine.String()))
+	path := filepath.Join(dir, "doorward.json")
+	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	conf, err := loadConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	e := &e2e{t: t, dir: dir, config: path, cancel: cancel, done: make(chan error, 1)}
+	ready := make(chan string, 1)
+	go func() {
+		e.done <- serve(runCtx, conf, slog.New(slog.NewTextHandler(io.Discard, nil)), func(a map[string]string) { ready <- a["127.0.0.1:0"] })
+	}()
+	select {
+	case addr := <-ready:
+		e.front = "http://" + addr
+	case err := <-e.done:
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cancel()
+		if err := <-e.done; err != nil {
+			t.Error(err)
+		}
+	})
+	return e
+}
+
+func (e *e2e) call(agent, body string) (int, string) {
+	e.t.Helper()
+	req, _ := http.NewRequest("POST", e.front+"/mcp/jenkins", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	claims, _ := json.Marshal(map[string]string{"sub": "anna@example.com", "client_id": agent})
+	req.Header.Set("Authorization", "Bearer eyJhbGciOiJub25lIn0."+b64(claims)+".AA")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
+}
+
+func (e *e2e) cmd(stdin string, args ...string) string {
+	e.t.Helper()
+	var out bytes.Buffer
+	if err := dispatch(context.Background(), args, strings.NewReader(stdin), &out, slog.Default()); err != nil {
+		e.t.Fatalf("%v: %v", args, err)
+	}
+	return out.String()
+}
+
+func (e *e2e) decisions() []record.Decision {
+	var out []record.Decision
+	for _, l := range strings.Split(strings.TrimSpace(e.cmd("", "export", "--config", e.config)), "\n") {
+		var d record.Decision
+		if record.DecodeAs([]byte(l), &d) == nil {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// signSubmit signs and submits a patch with the CLI, as an operator
+// would, and waits until the running gateway uses the new rule set.
+func (e *e2e) signSubmit(patchJSON string) string {
+	before := e.health()
+	jws := e.cmd(patchJSON, "patch", "sign", "--key", filepath.Join(e.dir, "anna.jwk"))
+	res := e.cmd(jws, "patch", "submit", "--config", e.config)
+	for i := 0; i < 50 && e.health() == before; i++ {
+		time.Sleep(100 * time.Millisecond)
+	}
+	return res
+}
+
+func (e *e2e) health() string {
+	resp, err := http.Get(e.front + "/healthz")
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	b, _ := io.ReadAll(resp.Body)
+	return string(b)
+}
+
+func TestEndToEndObserveThenRules(t *testing.T) {
+	e := start(t)
+	e.call("deploy-bot", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"claude-code"}}}`)
+	e.call("deploy-bot", `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+	status, body := e.call("deploy-bot", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"triggerBuild","arguments":{"jobFullName":"run-tests"}}}`)
+	if status != 200 || !strings.Contains(body, "done") {
+		t.Fatalf("observe mode must forward: %d %s", status, body)
+	}
+	d := e.decisions()
+	last := d[len(d)-1]
+	if last.Effect != "deny" || last.Reason != "not_allowed" || !last.Forwarded || last.Tier != "unconfirmed" || last.Actor.Agent != "deploy-bot" {
+		t.Fatalf("%+v", last)
+	}
+
+	var digests = map[string]string{}
+	var cat record.Catalog
+	for _, l := range strings.Split(strings.TrimSpace(e.cmd("", "export", "--config", e.config)), "\n") {
+		if record.DecodeAs([]byte(l), &cat) == nil {
+			for _, tool := range cat.Tools {
+				digests[tool.Name] = tool.Digest
+			}
+		}
+	}
+	settings := fmt.Sprintf(`{"type":"doorward.patch.v1","class":"settings","issued":%q,"catalog":[
+	 {"server":"jenkins","op":"triggerBuild","digest":%q,"tier":"write","object_arg":"jobFullName"},
+	 {"server":"jenkins","op":"getJobs","digest":%q,"tier":"read"}]}`, time.Now().UTC().Format(time.RFC3339), digests["triggerBuild"], digests["getJobs"])
+	if res := e.signSubmit(settings); !strings.Contains(res, `"accepted"`) {
+		t.Fatalf("settings: %s", res)
+	}
+	widen := fmt.Sprintf(`{"type":"doorward.patch.v1","class":"widen","issued":%q,"rules":[
+	 {"agent":"deploy-bot","server":"jenkins","ops":["triggerBuild"],"objects":["run-tests"],"effect":"allow"}]}`, time.Now().UTC().Format(time.RFC3339))
+	if res := e.signSubmit(widen); !strings.Contains(res, `"accepted"`) {
+		t.Fatalf("widen: %s", res)
+	}
+	e.call("deploy-bot", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"triggerBuild","arguments":{"jobFullName":"run-tests"}}}`)
+	e.call("deploy-bot", `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"triggerBuild","arguments":{"jobFullName":"deploy-prod"}}}`)
+	d = e.decisions()
+	ok, prod := d[len(d)-2], d[len(d)-1]
+	if ok.Effect != "allow" || ok.Object != "run-tests" || prod.Effect != "deny" || prod.Object != "deploy-prod" || !prod.Forwarded {
+		t.Fatalf("%+v\n%+v", ok, prod)
+	}
+
+	e.call("support-bot", `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"triggerBuild","arguments":{"jobFullName":"run-tests"}}}`)
+	if other := e.decisions(); other[len(other)-1].Effect != "deny" || other[len(other)-1].Actor.Agent != "support-bot" {
+		t.Fatalf("a rule for deploy-bot opened a call for support-bot: %+v", other[len(other)-1])
+	}
+
+	enforce := fmt.Sprintf(`{"type":"doorward.patch.v1","class":"settings","issued":%q,"modes":[{"server":"jenkins","mode":"enforce"}]}`, time.Now().UTC().Format(time.RFC3339))
+	if res := e.signSubmit(enforce); !strings.Contains(res, `"accepted"`) {
+		t.Fatalf("enforce: %s", res)
+	}
+	status, body = e.call("deploy-bot", `{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"triggerBuild","arguments":{"jobFullName":"run-tests"}}}`)
+	if status != 200 || !strings.Contains(body, "identity_not_verified") {
+		t.Fatalf("enforce without a verified identity must refuse: %s", body)
+	}
+	if out := e.cmd("", "verify", "--config", e.config); !strings.HasPrefix(out, "ok: ") {
+		t.Fatal(out)
+	}
+	export := filepath.Join(e.dir, "export.jsonl")
+	_ = os.WriteFile(export, []byte(e.cmd("", "export", "--config", e.config)), 0o600)
+	if out := e.cmd("", "verify", "--file", export); !strings.HasPrefix(out, "ok: ") {
+		t.Fatal(out)
+	}
+	if strings.Contains(e.cmd("", "export", "--config", e.config), "upstream-secret") {
+		t.Fatal("the upstream credential is in the journal")
+	}
+}
+
+func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }

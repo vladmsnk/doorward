@@ -2,38 +2,221 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
+
+	"github.com/vladmsnk/doorward/internal/domain/canonical"
+	"github.com/vladmsnk/doorward/internal/domain/patch"
+	"github.com/vladmsnk/doorward/internal/domain/record"
 )
 
 var version = "dev"
+
+const usage = `usage: doorward <command> [flags]
+
+  serve      --config doorward.json        run the gateway
+  verify     --config doorward.json | --file export.jsonl
+  export     --config doorward.json        write the journal, one record per line
+  keygen     --kid NAME --out FILE         make an Ed25519 signing key (JWK)
+  patch sign    --key FILE [patch.json]    sign a patch; prints the JWS
+  patch submit  --config F [patch.jws]     accept a signed patch
+  patch propose --config F [patch.json]    store an unsigned patch for review
+  version
+`
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	if len(os.Args) > 1 && os.Args[1] == "version" {
-		fmt.Println(version)
-		return
-	}
-	if len(os.Args) < 2 || os.Args[1] != "serve" {
-		fmt.Fprintln(os.Stderr, "usage: doorward serve --config doorward.json | version")
-		os.Exit(2)
-	}
-	fs := flag.NewFlagSet("serve", flag.ExitOnError)
-	path := fs.String("config", "doorward.json", "configuration file")
-	_ = fs.Parse(os.Args[2:])
-	cfg, err := loadConfig(*path)
-	if err == nil {
-		err = serve(ctx, cfg, log, nil)
-	}
-	if err != nil {
+	if err := dispatch(ctx, os.Args[1:], os.Stdin, os.Stdout, log); err != nil {
 		fmt.Fprintln(os.Stderr, "doorward:", err)
 		os.Exit(1)
 	}
+}
+
+var errUsage = errors.New("see usage")
+
+func dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer, log *slog.Logger) error {
+	if len(args) == 0 {
+		fmt.Fprint(out, usage)
+		return errUsage
+	}
+	cmd, rest := args[0], args[1:]
+	if cmd == "patch" && len(rest) > 0 {
+		cmd, rest = "patch "+rest[0], rest[1:]
+	}
+	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
+	configPath := fs.String("config", "doorward.json", "configuration file")
+	file := fs.String("file", "", "exported journal")
+	kid := fs.String("kid", "", "key id")
+	keyOut := fs.String("out", "", "key file to write")
+	keyFile := fs.String("key", "", "signing key file")
+	if err := fs.Parse(rest); err != nil {
+		return err
+	}
+	withApp := func(f func(*app) error) error {
+		cfg, err := loadConfig(*configPath)
+		if err != nil {
+			return err
+		}
+		a, err := open(ctx, cfg)
+		if err != nil {
+			return err
+		}
+		defer a.db.Close()
+		return f(a)
+	}
+	switch cmd {
+	case "version":
+		fmt.Fprintln(out, version)
+		return nil
+	case "serve":
+		cfg, err := loadConfig(*configPath)
+		if err != nil {
+			return err
+		}
+		return serve(ctx, cfg, log, nil)
+	case "verify":
+		if *file != "" {
+			return verifyFile(*file, out)
+		}
+		return withApp(func(a *app) error {
+			n, err := a.j.Verify(ctx)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(out, "ok: %d records\n", n)
+			return nil
+		})
+	case "export":
+		return withApp(func(a *app) error { return a.j.Export(ctx, out) })
+	case "keygen":
+		return keygen(*kid, *keyOut, out)
+	case "patch sign":
+		return sign(*keyFile, fs.Arg(0), in, out)
+	case "patch submit", "patch propose":
+		body, err := readArg(fs.Arg(0), in)
+		if err != nil {
+			return err
+		}
+		return withApp(func(a *app) error {
+			var res any
+			var err error
+			if cmd == "patch submit" {
+				res, err = a.rules.Submit(ctx, string(bytes.TrimSpace(body)))
+			} else {
+				res, err = a.rules.Propose(ctx, body, "cli")
+			}
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(out).Encode(res)
+		})
+	}
+	fmt.Fprint(out, usage)
+	return errUsage
+}
+
+func readArg(path string, in io.Reader) ([]byte, error) {
+	if path == "" || path == "-" {
+		return io.ReadAll(io.LimitReader(in, 4<<20))
+	}
+	return os.ReadFile(path) //nolint:gosec // the operator names the file
+}
+
+func verifyFile(path string, out io.Writer) error {
+	f, err := os.Open(path) //nolint:gosec // the operator names the file
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	c := record.NewChain()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 1<<20), 16<<20)
+	for sc.Scan() {
+		if _, err := c.Next(sc.Bytes()); err != nil {
+			return err
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return err
+	}
+	n, _ := c.Last()
+	fmt.Fprintf(out, "ok: %d records\n", n)
+	return nil
+}
+
+type jwk struct {
+	Kty string `json:"kty"`
+	Crv string `json:"crv"`
+	Kid string `json:"kid"`
+	X   string `json:"x"`
+	D   string `json:"d"`
+}
+
+func keygen(kid, path string, out io.Writer) error {
+	if kid == "" || path == "" {
+		return errors.New("keygen needs --kid and --out")
+	}
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return err
+	}
+	enc := base64.RawURLEncoding.EncodeToString
+	k := jwk{Kty: "OKP", Crv: "Ed25519", Kid: kid, X: enc(pub), D: enc(priv.Seed())}
+	b, _ := json.MarshalIndent(k, "", "  ")
+	if err := os.WriteFile(path, append(b, '\n'), 0o600); err != nil { //nolint:gosec // the operator names the file
+		return err
+	}
+	fmt.Fprintf(out, `{"kid": %q, "role": "human", "classes": ["widen", "narrow", "observe", "revoke", "settings"], "public_key": %q}`+"\n", kid, enc(pub))
+	return nil
+}
+
+func loadKey(path string) (string, ed25519.PrivateKey, error) {
+	raw, err := os.ReadFile(path) //nolint:gosec // the operator names the file
+	if err != nil {
+		return "", nil, err
+	}
+	var k jwk
+	if err := json.Unmarshal(raw, &k); err != nil || k.Kty != "OKP" || k.Crv != "Ed25519" {
+		return "", nil, errors.New("not an Ed25519 JWK")
+	}
+	seed, err := base64.RawURLEncoding.DecodeString(k.D)
+	if err != nil || len(seed) != ed25519.SeedSize {
+		return "", nil, errors.New("not an Ed25519 JWK")
+	}
+	return k.Kid, ed25519.NewKeyFromSeed(seed), nil
+}
+
+func sign(keyPath, patchPath string, in io.Reader, out io.Writer) error {
+	kid, priv, err := loadKey(keyPath)
+	if err != nil {
+		return err
+	}
+	body, err := readArg(patchPath, in)
+	if err != nil {
+		return err
+	}
+	payload, err := canonical.Transform(body)
+	if err != nil {
+		return err
+	}
+	if _, err := patch.Parse(payload); err != nil {
+		return fmt.Errorf("not a patch: %w", err)
+	}
+	fmt.Fprintln(out, patch.Sign(payload, kid, priv))
+	return nil
 }
