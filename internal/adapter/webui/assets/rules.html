@@ -1,0 +1,17 @@
+{{define "content"}}
+<h1>Rules</h1>
+<p>Rule set version <code>{{.Version}}</code></p>
+<h2>Modes</h2>
+<p class="note">A server not listed is in observe mode: every call is forwarded and the decision recorded.</p>
+<ul>{{range $server, $mode := .Modes}}<li>{{$server}}: <strong>{{$mode}}</strong></li>{{else}}<li>Every server observes.</li>{{end}}</ul>
+<h2>Rules, newest first</h2>
+<table>
+<thead><tr><th>Rule</th><th>Effect</th><th>Agent</th><th>Server</th><th>Operations</th><th>Objects</th><th>Expires</th></tr></thead>
+<tbody>
+{{range .Rules}}<tr{{if .Expired}} class="expired"{{end}}><td><code>{{.ID}}</code></td><td class="{{.Rule.Effect}}">{{.Rule.Effect}}</td><td>{{.Rule.Agent}}</td><td>{{.Rule.Server}}</td>
+<td><code>{{join .Rule.Ops ", "}}</code></td><td>{{join .Rule.Objects ", "}}</td>
+<td>{{if .Expires.IsZero}}never{{else}}{{.Expires.UTC.Format "2006-01-02 15:04 UTC"}}{{if .Expired}} (expired){{end}}{{end}}</td></tr>
+{{else}}<tr><td colspan="7">No rules: every call that is not protocol is denied (in observe mode, only recorded as such).</td></tr>{{end}}
+</tbody>
+</table>
+{{end}}

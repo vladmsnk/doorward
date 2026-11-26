@@ -16,6 +16,8 @@ import (
 	"github.com/vladmsnk/doorward/internal/adapter/httpgw"
 	"github.com/vladmsnk/doorward/internal/adapter/jwks"
 	"github.com/vladmsnk/doorward/internal/adapter/pg"
+	"github.com/vladmsnk/doorward/internal/adapter/webui"
+	"github.com/vladmsnk/doorward/internal/app/audit"
 	"github.com/vladmsnk/doorward/internal/app/catalog"
 	"github.com/vladmsnk/doorward/internal/app/gateway"
 	"github.com/vladmsnk/doorward/internal/app/journal"
@@ -62,8 +64,8 @@ func open(ctx context.Context, cfg *Config) (*app, error) {
 	return &app{cfg: cfg, db: db, j: j, cat: cat, rules: r}, nil
 }
 
-// serve runs the gateway. ready, if set, gets the address of each
-// listener once it listens.
+// serve runs the gateway and the pages. ready, if set, gets the address
+// of each listener once it listens.
 func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[string]string)) error {
 	a, err := open(ctx, cfg)
 	if err != nil {
@@ -91,29 +93,53 @@ func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[st
 		}
 		servers[s.Name] = srv
 	}
+	pages, err := uiHandler(a, cfg.UIListen)
+	if err != nil {
+		return err
+	}
 	front := httpgw.New(gw, httpgw.Config{Servers: servers, PublicURL: cfg.PublicURL, Issuer: issuer, Client: client, Now: now, Health: a.db.Ping,
 		Version: func() string { return a.rules.Current().Version }})
-	return run(ctx, log, a, map[string]http.Handler{cfg.Listen: front}, ready)
+	return run(ctx, log, a, []listener{{"gateway", cfg.Listen, front}, {"ui", cfg.UIListen, pages}}, ready)
+}
+
+// uiHandler serves the pages. Without DOORWARD_UI_PASSWORD they are
+// served only on a loopback address (spec/audit-ui.md).
+func uiHandler(a *app, addr string) (http.Handler, error) {
+	password := os.Getenv("DOORWARD_UI_PASSWORD")
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, fmt.Errorf("ui_listen: %w", err)
+	}
+	if ip := net.ParseIP(host); password == "" && (ip == nil || !ip.IsLoopback()) && host != "localhost" {
+		return nil, fmt.Errorf("ui_listen %s is not a loopback address: set DOORWARD_UI_PASSWORD", addr)
+	}
+	return webui.New(audit.New(a.j, a.cat, a.rules, a.db.Proposals(), now), password)
+}
+
+type listener struct {
+	name, addr string
+	handler    http.Handler
 }
 
 // run serves each handler on its address until ctx ends, and refreshes
 // the rule set so patches accepted by another instance take effect.
-func run(ctx context.Context, log *slog.Logger, a *app, handlers map[string]http.Handler, ready func(map[string]string)) error {
-	errs := make(chan error, len(handlers))
+// ready gets each listener's actual address by name.
+func run(ctx context.Context, log *slog.Logger, a *app, listeners []listener, ready func(map[string]string)) error {
+	errs := make(chan error, len(listeners))
 	var servers []*http.Server
 	addrs := map[string]string{}
-	for addr, h := range handlers {
-		ln, err := net.Listen("tcp", addr)
+	for _, l := range listeners {
+		ln, err := net.Listen("tcp", l.addr)
 		if err != nil {
 			for _, s := range servers {
 				_ = s.Close()
 			}
 			return err
 		}
-		s := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+		s := &http.Server{Handler: l.handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 		servers = append(servers, s)
-		log.Info("listening", "addr", ln.Addr().String())
-		addrs[addr] = ln.Addr().String()
+		log.Info("listening", "name", l.name, "addr", ln.Addr().String())
+		addrs[l.name] = ln.Addr().String()
 		go func() { errs <- s.Serve(ln) }()
 	}
 	if ready != nil {

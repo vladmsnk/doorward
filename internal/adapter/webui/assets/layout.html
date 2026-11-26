@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>doorward · {{.Page}}</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <strong>doorward</strong>
+  <nav>
+    <a href="/"{{if eq .Page "overview"}} aria-current="page"{{end}}>Overview</a>
+    <a href="/calls"{{if eq .Page "calls"}} aria-current="page"{{end}}>Calls</a>
+    <a href="/catalog"{{if eq .Page "catalog"}} aria-current="page"{{end}}>Catalog</a>
+    <a href="/rules"{{if eq .Page "rules"}} aria-current="page"{{end}}>Rules</a>
+    <a href="/proposals"{{if eq .Page "proposals"}} aria-current="page"{{end}}>Proposals</a>
+    <a href="/verify"{{if eq .Page "verify"}} aria-current="page"{{end}}>Verify</a>
+    <a href="/export">Export</a>
+  </nav>
+</header>
+<main>{{template "content" .}}</main>
+</body>
+</html>

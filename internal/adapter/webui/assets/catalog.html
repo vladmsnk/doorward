@@ -1,0 +1,12 @@
+{{define "content"}}
+<h1>Catalog</h1>
+<p class="note">What each server last described. An operation stays unconfirmed, and is treated as critical, until a person confirms it with a settings patch; a changed description drops the confirmation. Draft one with <code>doorward catalog draft</code>.</p>
+<table>
+<thead><tr><th>Server</th><th>Operation</th><th>Digest</th><th>Suggested</th><th>Tier in force</th><th>Object argument</th></tr></thead>
+<tbody>
+{{range .Ops}}<tr><td>{{.Server}}</td><td><code>{{.Op}}</code></td><td><code>{{.Digest}}</code></td><td>{{.Suggested}}</td>
+<td class="{{if .Confirmed}}allow{{else}}deny{{end}}">{{.Tier}}{{if .Stale}} <span class="tag">description changed</span>{{end}}</td><td>{{.ObjectArg}}</td></tr>
+{{else}}<tr><td colspan="6">No tool list seen yet.</td></tr>{{end}}
+</tbody>
+</table>
+{{end}}

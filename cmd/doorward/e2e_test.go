@@ -53,6 +53,7 @@ type e2e struct {
 	dir    string
 	config string
 	front  string
+	ui     string
 	cancel context.CancelFunc
 	done   chan error
 }
@@ -87,7 +88,7 @@ func start(t *testing.T) *e2e {
 		t.Fatal(err)
 	}
 	jenkins := fakeJenkins(t)
-	cfg := fmt.Sprintf(`{"listen":"127.0.0.1:0","public_url":"http://doorward.test","database_url_env":"E2E_DATABASE_URL",
+	cfg := fmt.Sprintf(`{"listen":"127.0.0.1:0","ui_listen":"127.0.0.1:0","public_url":"http://doorward.test","database_url_env":"E2E_DATABASE_URL",
 	 "servers":[{"name":"jenkins","upstream":%q,"credential_env":"E2E_JENKINS_TOKEN","credential_prefix":"Bearer "}],
 	 "keys":[%s]}`, jenkins.URL+"/mcp", strings.TrimSpace(keyLine.String()))
 	path := filepath.Join(dir, "doorward.json")
@@ -102,11 +103,12 @@ func start(t *testing.T) *e2e {
 	e := &e2e{t: t, dir: dir, config: path, cancel: cancel, done: make(chan error, 1)}
 	ready := make(chan string, 1)
 	go func() {
-		e.done <- serve(runCtx, conf, slog.New(slog.NewTextHandler(io.Discard, nil)), func(a map[string]string) { ready <- a["127.0.0.1:0"] })
+		e.done <- serve(runCtx, conf, slog.New(slog.NewTextHandler(io.Discard, nil)), func(a map[string]string) { ready <- a["gateway"] + " " + a["ui"] })
 	}()
 	select {
-	case addr := <-ready:
-		e.front = "http://" + addr
+	case addrs := <-ready:
+		gw, ui, _ := strings.Cut(addrs, " ")
+		e.front, e.ui = "http://"+gw, "http://"+ui
 	case err := <-e.done:
 		t.Fatal(err)
 	}
@@ -229,6 +231,15 @@ func TestEndToEndObserveThenRules(t *testing.T) {
 	status, body = e.call("deploy-bot", `{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"triggerBuild","arguments":{"jobFullName":"run-tests"}}}`)
 	if status != 200 || !strings.Contains(body, "identity_not_verified") {
 		t.Fatalf("enforce without a verified identity must refuse: %s", body)
+	}
+	resp, err := http.Get(e.ui + "/calls")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != 200 || !strings.Contains(string(page), "deploy-prod") {
+		t.Fatalf("calls page: %d", resp.StatusCode)
 	}
 	if out := e.cmd("", "verify", "--config", e.config); !strings.HasPrefix(out, "ok: ") {
 		t.Fatal(out)

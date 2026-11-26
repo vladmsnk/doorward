@@ -1,0 +1,13 @@
+{{define "content"}}
+<h1>Who calls what</h1>
+<p class="note">Protocol calls are left out. "Denied" counts calls the rules deny, enforced or not; "refused" counts calls that were not forwarded.</p>
+{{if .Usage}}
+<table>
+<thead><tr><th>Agent</th><th>Server</th><th>Operation</th><th>Objects</th><th class="n">Calls</th><th class="n">Denied</th><th class="n">Refused</th><th>First seen</th><th>Last seen</th></tr></thead>
+<tbody>
+{{range .Usage}}<tr><td>{{if .Agent}}{{.Agent}}{{else}}<em>unknown</em>{{end}}</td><td>{{.Server}}</td><td><code>{{.Op}}</code></td><td>{{join .Objects ", "}}</td><td class="n">{{.Calls}}</td><td class="n">{{.Denied}}</td><td class="n">{{.Refused}}</td><td>{{.First}}</td><td>{{.Last}}</td></tr>
+{{end}}
+</tbody>
+</table>
+{{else}}<p>No calls recorded yet. Point an agent at <code>/mcp/&lt;server&gt;</code> on the gateway.</p>{{end}}
+{{end}}

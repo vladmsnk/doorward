@@ -1,0 +1,5 @@
+{{define "content"}}
+<h1>Record {{.Head.Seq}}</h1>
+<dl><dt>Kind</dt><dd>{{.Head.Kind}}</dd><dt>Time</dt><dd>{{.Head.TS}}</dd><dt>Hash</dt><dd><code>{{.Head.Hash}}</code></dd><dt>Previous</dt><dd><code>{{.Head.Prev}}</code></dd></dl>
+<pre>{{.Pretty}}</pre>
+{{end}}

@@ -1,0 +1,16 @@
+{{define "content"}}
+<h1>Calls</h1>
+<p class="note">Newest first, at most 500. Arguments are recorded by shape and hash only.</p>
+<table>
+<thead><tr><th class="n">Record</th><th>Time</th><th>Agent</th><th>For</th><th>Server</th><th>Operation</th><th>Object</th><th>Tier</th><th>Decision</th><th>Forwarded</th><th>Outcome</th></tr></thead>
+<tbody>
+{{range .Calls}}<tr>
+<td class="n"><a href="/record/{{.Seq}}">{{.Seq}}</a></td><td>{{.TS}}</td>
+<td>{{if .Actor.Agent}}{{.Actor.Agent}}{{else}}<em>unknown</em>{{end}} <span class="grade">{{.Actor.Grade}}</span></td>
+<td>{{.Actor.Principal}}</td><td>{{.Server}}</td><td><code>{{if .Op}}{{.Op}}{{else}}{{.Unreadable}}{{end}}</code></td><td>{{.Object}}</td><td>{{.Tier}}</td>
+<td class="{{.Effect}}">{{.Effect}} <span class="reason">{{.Reason}}</span>{{if .Enforced}} <span class="tag">enforced</span>{{end}}</td>
+<td>{{if .Forwarded}}yes{{else}}no{{end}}</td><td>{{if .Outcome}}{{.Outcome}}{{else}}<em>unknown</em>{{end}}</td>
+</tr>{{end}}
+</tbody>
+</table>
+{{end}}

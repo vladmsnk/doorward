@@ -1,0 +1,6 @@
+{{define "content"}}
+<h1>Verify</h1>
+{{if .Failure}}<p class="result refused">The chain does not verify: {{.Failure}}. Records before that line are intact.</p>
+{{else}}<p class="result accepted">All {{.Count}} records verify from the first: each hash matches and each links to the one before.</p>{{end}}
+<p class="note">For proof that does not rely on this server, export the journal and run <code>doorward-verify</code> on it elsewhere.</p>
+{{end}}
