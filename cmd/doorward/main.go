@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -36,6 +37,8 @@ const usage = `usage: doorward <command> [flags]
   patch sign    --key FILE [patch.json]    sign a patch; prints the JWS
   patch submit  --config F [patch.jws]     accept a signed patch
   patch propose --config F [patch.json]    store an unsigned patch for review
+  patch list    --config F                 list proposals: digest, status, proposer
+  patch show    --config F DIGEST          print a proposal's patch, ready to sign
   catalog draft  --config F --server S --profile profiles/jenkins.json
                                            draft the confirmations of a server's tools
   baseline draft --config F --server S [--since 168h]
@@ -81,6 +84,7 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer, l
 	fs.StringVar(&gf.tokenFile, "token-file", "", "file holding the guardian's bearer token, read before each call")
 	fs.DurationVar(&gf.every, "every", 30*time.Second, "time between runs")
 	fs.BoolVar(&gf.once, "once", false, "run once and exit")
+	fs.DurationVar(&gf.ttl, "ttl", time.Hour, "how long the guardian's patches last")
 	if err := fs.Parse(rest); err != nil {
 		return err
 	}
@@ -141,6 +145,23 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer, l
 				return err
 			}
 			return json.NewEncoder(out).Encode(res)
+		})
+	case "patch list":
+		return withApp(func(a *app) error {
+			list, err := a.db.Proposals().List(ctx)
+			for _, p := range list {
+				fmt.Fprintf(out, "%s %s %s %s %s\n", p.Digest, p.Status, p.Proposer, p.Created.UTC().Format(time.RFC3339), strings.Join(p.Problems, ","))
+			}
+			return err
+		})
+	case "patch show":
+		return withApp(func(a *app) error {
+			p, err := a.db.Proposals().Get(ctx, fs.Arg(0))
+			if err != nil {
+				return err
+			}
+			_, err = out.Write(append(p.Payload, '\n'))
+			return err
 		})
 	case "guardian":
 		gf.key = *keyFile

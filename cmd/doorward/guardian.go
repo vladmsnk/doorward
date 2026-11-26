@@ -28,7 +28,7 @@ func (k keySigner) Sign(payload []byte) string { return patch.Sign(payload, k.ki
 
 type guardianFlags struct {
 	gateway, tokenEnv, tokenFile, key string
-	every                             time.Duration
+	every, ttl                        time.Duration
 	once                              bool
 }
 
@@ -62,7 +62,9 @@ func runGuardian(ctx context.Context, f guardianFlags, out io.Writer, log *slog.
 	if base := os.Getenv("DOORWARD_GUARDIAN_LLM_URL"); base != "" {
 		explain = llm.New(base, os.Getenv("DOORWARD_GUARDIAN_LLM_MODEL"), os.Getenv("DOORWARD_GUARDIAN_LLM_API_KEY"), hc)
 	}
-	g := guardian.New(mcpclient.Tools{C: client}, explain, signer, detect.Defaults(), now)
+	cfg := detect.Defaults()
+	cfg.TTL = f.ttl
+	g := guardian.New(mcpclient.Tools{C: client}, explain, signer, cfg, now)
 	for {
 		outcomes, err := g.Once(ctx)
 		if err != nil {

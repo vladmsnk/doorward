@@ -252,7 +252,14 @@ func note(f Finding, c Config) string {
 	case Burst:
 		return fmt.Sprintf("burst: %d calls of %s within %s; on average %.1f in such a window over the day before", f.Count, f.Op, c.BurstWindow, f.Baseline)
 	case Probing:
-		return fmt.Sprintf("probing: %d denied calls on %s within %s by an agent that holds a grant there", f.Count, f.Server, c.BurstWindow)
+		return fmt.Sprintf("probing: %s on %s within %s by an agent that holds a grant there", calls(f.Count, "denied call"), f.Server, c.BurstWindow)
 	}
-	return fmt.Sprintf("critical: %d denied calls of the critical operation %s", f.Count, f.Op)
+	return fmt.Sprintf("critical: %s of the critical operation %s", calls(f.Count, "denied call"), f.Op)
+}
+
+func calls(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+	return fmt.Sprintf("%d %ss", n, what)
 }
