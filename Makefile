@@ -49,6 +49,12 @@ fuzz:
 	FUZZTIME=$(FUZZTIME) scripts/fuzz.sh
 
 
+# The MVP demonstration with Docker: PostgreSQL, a demo identity
+# provider, a demo Jenkins MCP server, doorward and the seven checks.
+.PHONY: demo
+demo:
+	scripts/demo.sh --clean
+
 .PHONY: dco-check
 dco-check:
 	scripts/check-dco.sh $(DCO_BASE) HEAD
