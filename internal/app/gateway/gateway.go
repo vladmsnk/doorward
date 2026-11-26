@@ -23,9 +23,10 @@ type Rules interface {
 	Current() *policy.State
 }
 
-// Verifier checks a bearer token against the configured issuer.
+// Verifier checks a bearer token against the configured issuer, with
+// the server's resource URL as audience.
 type Verifier interface {
-	Verify(ctx context.Context, token string) (identity.Claims, error)
+	Verify(ctx context.Context, server, token string) (identity.Claims, error)
 }
 
 const (
@@ -144,7 +145,7 @@ func (g *Gateway) actor(ctx context.Context, r Request, m message.Message) (reco
 		if tok == "" {
 			return record.Actor{Client: client, Grade: identity.GradeUnknown}, errNoToken
 		}
-		c, err := g.verifier.Verify(ctx, tok)
+		c, err := g.verifier.Verify(ctx, r.Server, tok)
 		if err != nil {
 			unverified, _ := identity.ReadUnverified(tok)
 			a := identity.Actor(unverified, identity.GradeAsserted, client)

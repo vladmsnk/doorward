@@ -25,7 +25,7 @@ func (r staticRules) Current() *policy.State { return r.s }
 
 type fakeVerifier struct{}
 
-func (fakeVerifier) Verify(_ context.Context, tok string) (identity.Claims, error) {
+func (fakeVerifier) Verify(_ context.Context, _, tok string) (identity.Claims, error) {
 	if tok == "good" {
 		return identity.Claims{Sub: "anna", ClientID: "deploy-bot"}, nil
 	}
