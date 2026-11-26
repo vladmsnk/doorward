@@ -15,6 +15,7 @@ Target: MCP Streamable HTTP, protocol versions 2025-06-18, 2025-11-25 and
 | `POST` | One JSON-RPC response (client answering a server request) | operation `rpc:response`, tier `protocol` |
 | `GET` | None | operation `rpc:stream`, tier `protocol` |
 | `DELETE` | None | operation `rpc:session_end`, tier `protocol` |
+| `GET` or `DELETE` with a body, any other method | | unreadable, `not_request`: a body nobody read must not reach a server that might run it |
 
 ## Operation and tier
 

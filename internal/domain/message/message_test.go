@@ -90,6 +90,20 @@ func TestProtocolAndOthers(t *testing.T) {
 	}
 }
 
+func TestOnlyPostCarriesAMessage(t *testing.T) {
+	body := []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"deleteJob"}}`)
+	for _, hm := range []string{"GET", "DELETE"} {
+		if m := Read(hm, body, false, Headers{}); m.Readable || m.Unreadable != "not_request" {
+			t.Errorf("%s with a body must not pass as a stream request: %+v", hm, m)
+		}
+	}
+	for _, hm := range []string{"PUT", "PATCH", "OPTIONS", "HEAD"} {
+		if m := Read(hm, body, false, Headers{}); m.Readable {
+			t.Errorf("%s read as a message", hm)
+		}
+	}
+}
+
 func TestHeaderMismatch(t *testing.T) {
 	body := []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"getJobs"}}`)
 	b64 := "=?base64?" + base64.StdEncoding.EncodeToString([]byte("getJobs")) + "?="

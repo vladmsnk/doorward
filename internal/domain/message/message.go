@@ -56,10 +56,17 @@ type Headers struct {
 // Read reads one request. tooLarge says the body was cut at MaxBody.
 func Read(httpMethod string, body []byte, tooLarge bool, h Headers) Message {
 	switch httpMethod {
-	case "GET":
-		return Message{Kind: Stream, Readable: true, Method: "GET", Op: OpStream, Protocol: true}
-	case "DELETE":
+	case "GET", "DELETE":
+		if len(body) > 0 || tooLarge {
+			return unreadable("not_request")
+		}
+		if httpMethod == "GET" {
+			return Message{Kind: Stream, Readable: true, Method: "GET", Op: OpStream, Protocol: true}
+		}
 		return Message{Kind: SessionEnd, Readable: true, Method: "DELETE", Op: OpSessionEnd, Protocol: true}
+	case "POST":
+	default:
+		return unreadable("not_request")
 	}
 	if tooLarge {
 		return unreadable("too_large")
