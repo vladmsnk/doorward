@@ -1,0 +1,240 @@
+// Package identity reads and verifies the bearer token of a call and
+// names its actor (spec/identity.md). Pure: keys and time are arguments.
+package identity
+
+import (
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"math/big"
+	"strings"
+	"time"
+
+	"github.com/vladmsnk/doorward/internal/domain/canonical"
+	"github.com/vladmsnk/doorward/internal/domain/record"
+)
+
+const (
+	GradeUnknown  = "unknown"
+	GradeAsserted = "asserted"
+	GradeVerified = "verified"
+)
+
+var (
+	ErrForm      = errors.New("identity: not a JWT")
+	ErrAlg       = errors.New("identity: algorithm not accepted")
+	ErrKid       = errors.New("identity: unknown key id")
+	ErrKeyType   = errors.New("identity: key does not match algorithm")
+	ErrSignature = errors.New("identity: bad signature")
+	ErrIssuer    = errors.New("identity: wrong issuer")
+	ErrAudience  = errors.New("identity: wrong audience")
+	ErrExpired   = errors.New("identity: expired or no expiry")
+	ErrNotYet    = errors.New("identity: not valid yet")
+)
+
+type Claims struct {
+	Iss, Sub, ClientID, Azp, ActSub string
+	Aud                             []string
+	Exp, Nbf, Iat                   *float64
+}
+
+// Actor names the agent and principal of claims.
+func Actor(c Claims, grade, client string) record.Actor {
+	agent := c.ActSub
+	if agent == "" {
+		agent = c.ClientID
+	}
+	if agent == "" {
+		agent = c.Azp
+	}
+	a := record.Actor{Agent: agent, Client: client, Grade: grade}
+	if c.Sub != agent {
+		a.Principal = c.Sub
+	}
+	return a
+}
+
+// FromHeader returns the token of an Authorization header, if it is a
+// bearer token.
+func FromHeader(h string) string {
+	scheme, tok, ok := strings.Cut(h, " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") {
+		return ""
+	}
+	return strings.TrimSpace(tok)
+}
+
+type parsed struct {
+	alg, kid     string
+	claims       Claims
+	signingInput []byte
+	sig          []byte
+}
+
+func parse(token string) (parsed, error) {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return parsed{}, ErrForm
+	}
+	hb, err1 := base64.RawURLEncoding.DecodeString(parts[0])
+	pb, err2 := base64.RawURLEncoding.DecodeString(parts[1])
+	sig, err3 := base64.RawURLEncoding.DecodeString(parts[2])
+	if err1 != nil || err2 != nil || err3 != nil {
+		return parsed{}, ErrForm
+	}
+	h, err := canonical.Parse(hb)
+	if err != nil || !h.IsObject() {
+		return parsed{}, ErrForm
+	}
+	p, err := canonical.Parse(pb)
+	if err != nil || !p.IsObject() {
+		return parsed{}, ErrForm
+	}
+	return parsed{
+		alg:          str(h.Get("alg")),
+		kid:          str(h.Get("kid")),
+		claims:       claimsOf(p),
+		signingInput: []byte(parts[0] + "." + parts[1]),
+		sig:          sig,
+	}, nil
+}
+
+func str(v *canonical.Value) string {
+	if v == nil || !v.IsString() {
+		return ""
+	}
+	return v.Str()
+}
+
+func num(v *canonical.Value) *float64 {
+	if v == nil || v.Kind() != canonical.Number {
+		return nil
+	}
+	n := v.Num()
+	return &n
+}
+
+func claimsOf(p *canonical.Value) Claims {
+	c := Claims{
+		Iss: str(p.Get("iss")), Sub: str(p.Get("sub")),
+		ClientID: str(p.Get("client_id")), Azp: str(p.Get("azp")),
+		ActSub: str(p.Get("act").Get("sub")),
+		Exp:    num(p.Get("exp")), Nbf: num(p.Get("nbf")), Iat: num(p.Get("iat")),
+	}
+	switch aud := p.Get("aud"); {
+	case aud == nil:
+	case aud.IsString():
+		c.Aud = []string{aud.Str()}
+	case aud.Kind() == canonical.Array:
+		for _, a := range aud.Items() {
+			if a.IsString() {
+				c.Aud = append(c.Aud, a.Str())
+			}
+		}
+	}
+	return c
+}
+
+// ReadUnverified returns a token's claims without checking anything.
+func ReadUnverified(token string) (Claims, bool) {
+	p, err := parse(token)
+	return p.claims, err == nil
+}
+
+type Policy struct {
+	Issuer   string
+	Audience string
+	Leeway   time.Duration
+}
+
+// Verify checks a token against keys, policy and time (RFC 7519, RFC 7515).
+func Verify(token string, keys KeySet, pol Policy, now time.Time) (Claims, error) {
+	p, err := parse(token)
+	if err != nil {
+		return Claims{}, err
+	}
+	if !accepted[p.alg] {
+		return Claims{}, ErrAlg
+	}
+	k, ok := keys[p.kid]
+	if p.kid == "" || !ok {
+		return Claims{}, ErrKid
+	}
+	if err := verifySig(p, k); err != nil {
+		return Claims{}, err
+	}
+	c := p.claims
+	if c.Iss != pol.Issuer {
+		return Claims{}, ErrIssuer
+	}
+	if !contains(c.Aud, pol.Audience) {
+		return Claims{}, ErrAudience
+	}
+	t := float64(now.Unix())
+	lee := pol.Leeway.Seconds()
+	if c.Exp == nil || *c.Exp <= t-lee {
+		return Claims{}, ErrExpired
+	}
+	if (c.Nbf != nil && *c.Nbf > t+lee) || (c.Iat != nil && *c.Iat > t+lee) {
+		return Claims{}, ErrNotYet
+	}
+	return c, nil
+}
+
+var accepted = map[string]bool{"RS256": true, "PS256": true, "ES256": true, "EdDSA": true}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+func verifySig(p parsed, k Key) error {
+	if k.Alg != "" && k.Alg != p.alg {
+		return ErrKeyType
+	}
+	sum := sha256.Sum256(p.signingInput)
+	switch pub := k.Public.(type) {
+	case *rsa.PublicKey:
+		var err error
+		switch p.alg {
+		case "RS256":
+			err = rsa.VerifyPKCS1v15(pub, crypto.SHA256, sum[:], p.sig)
+		case "PS256":
+			err = rsa.VerifyPSS(pub, crypto.SHA256, sum[:], p.sig, &rsa.PSSOptions{SaltLength: rsa.PSSSaltLengthEqualsHash})
+		default:
+			return ErrKeyType
+		}
+		if err != nil {
+			return ErrSignature
+		}
+	case *ecdsa.PublicKey:
+		if p.alg != "ES256" {
+			return ErrKeyType
+		}
+		if len(p.sig) != 64 {
+			return ErrSignature
+		}
+		r, s := new(big.Int).SetBytes(p.sig[:32]), new(big.Int).SetBytes(p.sig[32:])
+		if !ecdsa.Verify(pub, sum[:], r, s) {
+			return ErrSignature
+		}
+	case ed25519.PublicKey:
+		if p.alg != "EdDSA" {
+			return ErrKeyType
+		}
+		if !ed25519.Verify(pub, p.signingInput, p.sig) {
+			return ErrSignature
+		}
+	default:
+		return ErrKeyType
+	}
+	return nil
+}
