@@ -9,7 +9,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf16"
 )
 
@@ -58,10 +57,10 @@ func value(dec *json.Decoder) (any, error) {
 					return nil, err
 				}
 				name := k.(string)
-				if seen[fold(name)] {
+				if seen[name] {
 					return nil, errDuplicate
 				}
-				seen[fold(name)] = true
+				seen[name] = true
 				v, err := value(dec)
 				if err != nil {
 					return nil, err
@@ -171,18 +170,60 @@ func quote(buf *bytes.Buffer, s string) {
 	buf.WriteByte('"')
 }
 
-// fold maps names that encoding/json would treat as one to one key: the
-// smallest rune of each rune's case-folding orbit.
-func fold(name string) string {
-	out := make([]rune, 0, len(name))
-	for _, r := range name {
-		least := r
-		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
-			least = min(least, f)
-		}
-		out = append(out, least)
+// get returns the member named exactly name, or nil. Records are read
+// only through it, never through encoding/json's case-insensitive
+// matching, so a member differing in case cannot stand in for another.
+func (n *node) get(name string) *node {
+	if n == nil || n.kind != 'o' {
+		return nil
 	}
-	return string(out)
+	for _, m := range n.obj {
+		if m[0].(string) == name {
+			return m[1].(*node)
+		}
+	}
+	return nil
+}
+
+func (n *node) str() (string, bool) {
+	if n == nil || n.kind != 's' {
+		return "", false
+	}
+	return n.s, true
+}
+
+func (n *node) text() string {
+	s, _ := n.str()
+	return s
+}
+
+// int is the integer value of a number node, or 0.
+func (n *node) int() int64 {
+	if n == nil || n.kind != 'n' {
+		return 0
+	}
+	i, _ := strconv.ParseInt(n.s, 10, 64)
+	return i
+}
+
+func (n *node) items() []*node {
+	if n == nil || n.kind != 'a' {
+		return nil
+	}
+	out := make([]*node, len(n.arr))
+	for i, v := range n.arr {
+		out[i] = v.(*node)
+	}
+	return out
+}
+
+// names lists an object's member names.
+func (n *node) names() []string {
+	var out []string
+	for _, m := range n.obj {
+		out = append(out, m[0].(string))
+	}
+	return out
 }
 
 // es6 prints a double as ECMAScript's Number.prototype.toString does.

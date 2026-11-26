@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -46,7 +47,9 @@ func reseal(t *testing.T, lines []string, i int) []string {
 	t.Helper()
 	prev := strings.Repeat("0", 64)
 	if i > 0 {
-		var h head
+		var h struct {
+			Hash string `json:"hash"`
+		}
 		_ = json.Unmarshal([]byte(lines[i-1]), &h)
 		prev = h.Hash
 	}
@@ -153,36 +156,102 @@ func TestES6(t *testing.T) {
 	}
 }
 
-func TestPinnedKeys(t *testing.T) {
-	lines := golden(t, "journal-patches.jsonl")
+type configKey struct {
+	KID          string   `json:"kid"`
+	Role         string   `json:"role"`
+	Classes      []string `json:"classes"`
+	PublicKey    string   `json:"public_key"`
+	MaxTTL       string   `json:"max_ttl,omitempty"`
+	RetiredAfter int64    `json:"retired_after,omitempty"`
+}
+
+// goldenKeys returns the keys of the golden journal's trust record as a
+// doorward.json would list them.
+func goldenKeys(t *testing.T, lines []string) []configKey {
+	t.Helper()
 	var tr struct {
-		Keys []trustKey `json:"keys"`
+		Keys []configKey `json:"keys"`
 	}
-	_ = json.Unmarshal([]byte(lines[0]), &tr)
-	dir := t.TempDir()
-	write := func(keys []trustKey) string {
-		b, _ := json.Marshal(map[string]any{"keys": keys})
-		p := dir + "/doorward.json"
-		_ = os.WriteFile(p, b, 0o600)
-		return p
+	if err := json.Unmarshal([]byte(lines[0]), &tr); err != nil {
+		t.Fatal(err)
 	}
-	all, err := pinnedKeys(write(tr.Keys))
+	return tr.Keys
+}
+
+func pin(t *testing.T, keys []configKey) map[string]key {
+	t.Helper()
+	b, _ := json.Marshal(map[string]any{"keys": keys})
+	p := t.TempDir() + "/doorward.json"
+	if err := os.WriteFile(p, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pinned, err := pinnedKeys(p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := verify(strings.NewReader(strings.Join(lines, "\n")+"\n"), all); err != nil {
+	return pinned
+}
+
+func runPinned(lines []string, pinned map[string]key) error {
+	_, err := verify(strings.NewReader(strings.Join(lines, "\n")+"\n"), pinned)
+	return err
+}
+
+func TestPinnedKeys(t *testing.T) {
+	lines := golden(t, "journal-patches.jsonl")
+	keys := goldenKeys(t, lines)
+	if err := runPinned(lines, pin(t, keys)); err != nil {
 		t.Fatalf("with the configured keys: %v", err)
 	}
-	onlyAnna, _ := pinnedKeys(write(tr.Keys[:1]))
-	if _, err := verify(strings.NewReader(strings.Join(lines, "\n")+"\n"), onlyAnna); err == nil || !strings.Contains(err.Error(), "not a trusted key") {
-		t.Fatalf("a patch signed by a key not configured must fail: %v", err)
+	edit := func(f func(k []configKey)) []configKey {
+		c := slices.Clone(keys)
+		f(c)
+		return c
+	}
+	cases := map[string]struct {
+		keys []configKey
+		want string
+	}{
+		"key not configured":          {keys[:1], "not a trusted key"},
+		"class not listed":            {edit(func(k []configKey) { k[1].Classes = []string{"narrow"} }), "may not sign a observe patch"},
+		"guardian listed for widen":   {edit(func(k []configKey) { k[0].Role = "guardian" }), "may not sign a widen patch"},
+		"signed after retirement":     {edit(func(k []configKey) { k[0].RetiredAfter = 4 }), "line 5: key anna was retired"},
+		"guardian beyond its max_ttl": {edit(func(k []configKey) { k[1].MaxTTL = "30m" }), "max_ttl (R-8)"},
+	}
+	for name, c := range cases {
+		if err := runPinned(lines, pin(t, c.keys)); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: got %v, want %q", name, err, c.want)
+		}
+	}
+	if err := runPinned(lines, pin(t, edit(func(k []configKey) { k[0].RetiredAfter = 8 }))); err != nil {
+		t.Fatalf("patches signed before retirement must verify: %v", err)
 	}
 }
 
-func TestFoldedDuplicateIsNotCanonical(t *testing.T) {
+func TestGuardianEvidenceMustBeAttributable(t *testing.T) {
 	lines := golden(t, "journal-patches.jsonl")
-	lines[1] = strings.Replace(lines[1], `"rules":`, "\"rule\u017f\":\"x\",\"rules\":", 1)
-	if _, err := run(lines); err == nil {
-		t.Fatal("a folded duplicate member was accepted")
+	lines[1] = strings.Replace(lines[1], `"reason":"not_allowed"`, `"reason":"unauthenticated"`, 1)
+	lines = reseal(t, lines, 1)
+	if _, err := run(lines); err == nil || !strings.Contains(err.Error(), "line 7: guardian evidence 2") {
+		t.Fatalf("a guardian patch citing an unauthenticated call: %v", err)
+	}
+}
+
+func TestMembersAreReadByExactName(t *testing.T) {
+	lines := golden(t, "journal-patches.jsonl")
+	folded := slices.Clone(lines)
+	folded[1] = strings.Replace(folded[1], `"actor":{`, `"actor":{"Agent":"mallory",`, 1)
+	folded = reseal(t, folded, 1)
+	if _, err := run(folded); err != nil {
+		t.Fatalf("a nested member differing only in case is data, and the exact one is read: %v", err)
+	}
+	extra := slices.Clone(lines)
+	extra[1] = strings.Replace(extra[1], `"rules":`, "\"rule\u017f\":\"x\",\"rules\":", 1)
+	extra = reseal(t, extra, 1)
+	if _, err := run(extra); err == nil || !strings.Contains(err.Error(), "line 2: not a record") {
+		t.Fatalf("a member outside the kind's list was accepted: %v", err)
+	}
+	if _, err := parse([]byte(`{"a":1,"a":2}`)); err == nil {
+		t.Fatal("an exact duplicate member was accepted")
 	}
 }
