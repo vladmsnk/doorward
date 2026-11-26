@@ -24,11 +24,11 @@ func TestBaseline(t *testing.T) {
 	recs := []record.Decision{
 		rec("deploy-bot", "triggerBuild", "run-tests"), rec("deploy-bot", "triggerBuild", "deploy-staging"), rec("deploy-bot", "triggerBuild", "run-tests"),
 		rec("deploy-bot", "getJobs", ""), rec("deploy-bot", "replayBuild", "run-tests"), rec("report-bot", "getJobs", ""),
-		rec("report-bot", "newTool", ""), {Server: "crm", Op: "getJobs", Readable: true, Actor: record.Actor{Agent: "x"}},
+		rec("report-bot", "newTool", ""), rec("report-bot", "triggerBuild", ""), {Server: "crm", Op: "getJobs", Readable: true, Actor: record.Actor{Agent: "x"}},
 		{Server: "jenkins", Op: "rpc:tools/list", Tier: catalog.Protocol, Readable: true, Actor: record.Actor{Agent: "y"}},
 	}
 	p, leftOut := Baseline("jenkins", recs, tier, time.Date(2026, 11, 26, 0, 0, 0, 0, time.UTC))
-	if len(leftOut) != 2 || leftOut[0] != "newTool" || leftOut[1] != "replayBuild" {
+	if len(leftOut) != 3 || leftOut[0] != "newTool" || leftOut[1] != "replayBuild" || leftOut[2] != "triggerBuild (call without an object)" {
 		t.Fatalf("critical and unconfirmed operations must be left out: %v", leftOut)
 	}
 	want := []policy.Rule{

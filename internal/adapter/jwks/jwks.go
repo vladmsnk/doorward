@@ -19,6 +19,7 @@ const (
 	refetchAfter = 30 * time.Second
 	maxJWKS      = 1 << 20
 	leeway       = time.Minute
+	fetchTimeout = 5 * time.Second
 )
 
 type Verifier struct {
@@ -28,10 +29,11 @@ type Verifier struct {
 	client   *http.Client
 	now      func() time.Time
 
-	mu      sync.Mutex
-	keys    identity.KeySet
-	fetched time.Time
-	tried   time.Time
+	mu       sync.Mutex
+	fetching bool
+	keys     identity.KeySet
+	fetched  time.Time
+	tried    time.Time
 }
 
 func New(issuer, jwksURL string, audience func(string) string, client *http.Client, now func() time.Time) *Verifier {
@@ -51,17 +53,30 @@ func (v *Verifier) Verify(ctx context.Context, server, token string) (identity.C
 	return c, err
 }
 
+// current returns the cached keys, fetching new ones first when they are
+// stale. One caller fetches at a time, without holding the lock, so a
+// slow provider delays only that caller.
 func (v *Verifier) current(ctx context.Context, unknownKid bool) identity.KeySet {
 	v.mu.Lock()
-	defer v.mu.Unlock()
 	now := v.now()
 	stale := v.keys == nil || now.Sub(v.fetched) > cacheFor || unknownKid
 	first := v.keys == nil && v.tried.IsZero()
-	if first || (stale && now.Sub(v.tried) > refetchAfter) {
-		v.tried = now
-		if ks, err := v.fetch(ctx); err == nil {
-			v.keys, v.fetched = ks, now
-		}
+	due := first || (stale && now.Sub(v.tried) > refetchAfter)
+	if v.fetching || !due {
+		keys := v.keys
+		v.mu.Unlock()
+		return keys
+	}
+	v.fetching, v.tried = true, now
+	v.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
+	ks, err := v.fetch(ctx)
+	cancel()
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.fetching = false
+	if err == nil {
+		v.keys, v.fetched = ks, now
 	}
 	return v.keys
 }

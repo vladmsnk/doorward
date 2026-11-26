@@ -12,6 +12,7 @@ import (
 
 type Catalog struct {
 	j       *journal.Journal
+	scanMu  sync.Mutex
 	mu      sync.RWMutex
 	tools   map[string][]record.Tool
 	lastSeq int64
@@ -26,16 +27,26 @@ func Load(ctx context.Context, j *journal.Journal) (*Catalog, error) {
 // Refresh reads catalog records appended since the last read, also by
 // other instances.
 func (c *Catalog) Refresh(ctx context.Context) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.j.Scan(ctx, c.lastSeq, []string{record.KindCatalog}, func(line []byte) error {
+	c.scanMu.Lock()
+	defer c.scanMu.Unlock()
+	c.mu.RLock()
+	after := c.lastSeq
+	c.mu.RUnlock()
+	var recs []record.Catalog
+	err := c.j.Scan(ctx, after, []string{record.KindCatalog}, func(line []byte) error {
 		var r record.Catalog
 		if err := record.DecodeAs(line, &r); err != nil {
 			return err
 		}
-		c.tools[r.Server], c.lastSeq = r.Tools, r.Seq
+		recs = append(recs, r)
 		return nil
 	})
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, r := range recs {
+		c.tools[r.Server], c.lastSeq = r.Tools, max(c.lastSeq, r.Seq)
+	}
+	return err
 }
 
 // Tool returns what a server last said about one tool, or nil.
@@ -68,18 +79,22 @@ func (c *Catalog) Servers() []string {
 	return out
 }
 
-// Saw records a server's tool set when it differs from the last one.
+// Saw records a server's tool set when it differs from the last one. The
+// append happens outside the lock, so lookups never wait on the journal;
+// two instances seeing the same change may both record it.
 func (c *Catalog) Saw(ctx context.Context, server string, tools []record.Tool) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if same(c.tools[server], tools) {
+	c.mu.RLock()
+	unchanged := same(c.tools[server], tools)
+	c.mu.RUnlock()
+	if unchanged {
 		return nil
 	}
-	rec := &record.Catalog{Server: server, Tools: tools}
-	if err := c.j.Append(ctx, rec); err != nil {
+	if err := c.j.Append(ctx, &record.Catalog{Server: server, Tools: tools}); err != nil {
 		return err
 	}
+	c.mu.Lock()
 	c.tools[server] = tools
+	c.mu.Unlock()
 	return nil
 }
 

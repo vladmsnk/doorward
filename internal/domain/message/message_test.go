@@ -2,6 +2,8 @@ package message
 
 import (
 	"encoding/base64"
+	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -158,4 +160,21 @@ func FuzzRead(f *testing.F) {
 			t.Fatal("readable without an operation")
 		}
 	})
+}
+
+func TestShapeIsBounded(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x","arguments":{`)
+	for i := 0; i < 10000; i++ {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		fmt.Fprintf(&b, `"k%d":{"a":[1],"b":"x"}`, i)
+	}
+	b.WriteString(`}}}`)
+	m := read(b.String())
+	out, _ := json.Marshal(m.ArgsRecord.Shape)
+	if len(out) > 64<<10 || len(m.ArgsRecord.SHA256) != 64 {
+		t.Fatalf("shape of %d bytes", len(out))
+	}
 }

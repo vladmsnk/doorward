@@ -282,6 +282,8 @@ func (g *Gateway) Done(ctx context.Context, server string, v Verdict, o Outcome)
 	if v.Message.ClientName != "" && o.SessionID != "" {
 		g.remember(o.SessionID, v.Message.ClientName)
 	}
+	ctx, cancel := context.WithTimeout(ctx, appendDeadline)
+	defer cancel()
 	if o.ToolList != nil {
 		if tools, err := domcat.ToolsFromAnswer(o.ToolList); err == nil {
 			if v.Message.NextPage {

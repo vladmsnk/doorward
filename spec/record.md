@@ -43,6 +43,8 @@ adds members and raises `schema`.)
 `shape` replaces every value by its type: `"string"`, `"number"`,
 `"boolean"`, `"null"`, an object of shapes, or an array holding the shape
 of its first element. Deeper than 8 levels is `"object"` or `"array"`.
+An object keeps at most 256 members (the rest are counted under `"…"`),
+and a shape at most 4096 values (`"truncated"` past that).
 
 ## `outcome`: one per forwarded request, after its answer
 

@@ -6,6 +6,7 @@ package message
 import (
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/vladmsnk/doorward/internal/domain/canonical"
@@ -217,10 +218,24 @@ func argsRecord(args *canonical.Value) *record.Args {
 	return r
 }
 
-// Shape replaces every value with its type name (I-11).
-func Shape(v *canonical.Value) any { return shape(v, 0) }
+// Shape replaces every value with its type name (I-11). It keeps at most
+// 256 members of an object and 4096 values in all, so a record stays
+// small whatever the body.
+func Shape(v *canonical.Value) any {
+	budget := maxShapeNodes
+	return shape(v, 0, &budget)
+}
 
-func shape(v *canonical.Value, depth int) any {
+const (
+	maxShapeMembers = 256
+	maxShapeNodes   = 4096
+)
+
+func shape(v *canonical.Value, depth int, budget *int) any {
+	*budget--
+	if *budget < 0 {
+		return "truncated"
+	}
 	switch v.Kind() {
 	case canonical.String:
 		return "string"
@@ -237,14 +252,18 @@ func shape(v *canonical.Value, depth int) any {
 		if len(v.Items()) == 0 {
 			return []any{}
 		}
-		return []any{shape(v.Items()[0], depth+1)}
+		return []any{shape(v.Items()[0], depth+1, budget)}
 	}
 	if depth >= maxShapeDepth {
 		return "object"
 	}
 	out := map[string]any{}
-	for _, m := range v.Members() {
-		out[m.Name] = shape(m.Value, depth+1)
+	for i, m := range v.Members() {
+		if i == maxShapeMembers {
+			out["\u2026"] = fmt.Sprintf("%d more members", len(v.Members())-i)
+			break
+		}
+		out[m.Name] = shape(m.Value, depth+1, budget)
 	}
 	return out
 }

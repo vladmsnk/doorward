@@ -30,11 +30,20 @@ func Baseline(server string, recs []record.Decision, tier func(op string) (strin
 			}
 			continue
 		}
+		if hasObject && d.Object == "" {
+			// A grant without objects would open every object; a person
+			// adds one by name if a call without an object is meant.
+			note := d.Op + " (call without an object)"
+			if !slices.Contains(leftOut, note) {
+				leftOut = append(leftOut, note)
+			}
+			continue
+		}
 		k := key{d.Actor.Agent, d.Op}
 		if objects[k] == nil {
 			objects[k] = map[string]bool{}
 		}
-		if hasObject && d.Object != "" {
+		if hasObject {
 			objects[k][d.Object] = true
 		}
 	}
