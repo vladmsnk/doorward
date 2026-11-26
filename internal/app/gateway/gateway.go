@@ -11,6 +11,7 @@ import (
 
 	"github.com/vladmsnk/doorward/internal/app/catalog"
 	"github.com/vladmsnk/doorward/internal/app/journal"
+	"github.com/vladmsnk/doorward/internal/domain/canonical"
 	domcat "github.com/vladmsnk/doorward/internal/domain/catalog"
 	"github.com/vladmsnk/doorward/internal/domain/identity"
 	"github.com/vladmsnk/doorward/internal/domain/message"
@@ -88,7 +89,7 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 	actor, authErr := g.actor(ctx, r, m)
 	call := policy.Call{Agent: actor.Agent, Grade: actor.Grade, Server: r.Server, Op: m.Op, Readable: m.Readable,
 		ArgsExact: m.ArgsRecord == nil || m.ArgsRecord.Withheld == ""}
-	call.Tier, call.Object, call.HasObject = g.tier(state, r.Server, m)
+	call.Tier, call.Object, call.HasObject, call.ObjectInvalid = g.tier(state, r.Server, m)
 	var d policy.Decision
 	if authErr != nil {
 		d = policy.Decision{Effect: policy.Deny, Reason: "unauthenticated", Enforced: state.Mode(r.Server) == policy.Enforce}
@@ -122,20 +123,33 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 	return v
 }
 
-func (g *Gateway) tier(s *policy.State, server string, m message.Message) (tier, object string, has bool) {
+func (g *Gateway) tier(s *policy.State, server string, m message.Message) (tier, object string, has, invalid bool) {
 	if !m.Readable {
-		return domcat.Unconfirmed, "", false
+		return domcat.Unconfirmed, "", false, false
 	}
 	if m.Protocol {
-		return domcat.Protocol, "", false
+		return domcat.Protocol, "", false, false
 	}
 	tier, arg := domcat.TierOf(g.cat.Tool(server, m.Op), s.Confirmation(server, m.Op))
-	if arg != "" && m.Args != nil {
-		if v := m.Args.Get(arg); v != nil && v.IsString() {
-			return tier, v.Str(), true
+	if arg == "" || m.Args == nil {
+		return tier, "", false, false
+	}
+	if !m.Args.IsObject() {
+		return tier, "", false, true
+	}
+	for _, mem := range m.Args.Members() {
+		if mem.Name != arg && canonical.FoldKey(mem.Name) == canonical.FoldKey(arg) {
+			return tier, "", false, true
 		}
 	}
-	return tier, "", false
+	switch v := m.Args.Get(arg); {
+	case v == nil:
+		return tier, "", false, false
+	case !v.IsString():
+		return tier, "", false, true
+	default:
+		return tier, v.Str(), true, false
+	}
 }
 
 var errNoToken = errors.New("gateway: no bearer token")

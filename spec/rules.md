@@ -33,6 +33,9 @@ Pure (R-3, R-4). In order:
 1. Unreadable: `deny`, reason `unreadable`.
 2. Tier `protocol`: `allow`, reason `protocol`.
 3. Arguments not exact: `deny`, reason `args_not_exact`.
+   The object argument not a string, or present only as a case variant of
+   its name, which a folding upstream would read: `deny`, reason
+   `object_invalid`.
 4. A matching `deny` rule: `deny`, reason `denied_by_rule`, that rule (R-2). The first in order is named.
 5. A matching `allow` rule: `allow`, reason `allowed`, that rule. For a `critical` or `unconfirmed` call the rule must name the operation; `"*"` does not open it.
 6. Otherwise `deny`, reason `not_allowed` (R-1).

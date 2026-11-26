@@ -54,7 +54,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Method string          `json:"method"`
 		Params json.RawMessage `json:"params"`
 	}
-	if _, err := canonical.Parse(body); err != nil || json.Unmarshal(body, &req) != nil {
+	if v, err := canonical.Parse(body); err != nil || v.FoldCollision() || json.Unmarshal(body, &req) != nil {
 		http.Error(w, "unreadable", http.StatusBadRequest)
 		return
 	}

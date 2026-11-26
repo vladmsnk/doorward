@@ -28,6 +28,7 @@ const (
 	ReasonNotVerified = "identity_not_verified"
 	ReasonUnreadable  = "unreadable"
 	ReasonArgsInexact = "args_not_exact"
+	ReasonObjectBad   = "object_invalid"
 
 	Any = "*"
 )
@@ -90,6 +91,9 @@ type Call struct {
 	Tier      string
 	Readable  bool
 	ArgsExact bool
+	// ObjectInvalid: the object argument is not a string, or only a case
+	// variant of its name is present, which a folding upstream would read.
+	ObjectInvalid bool
 }
 
 type Decision struct {
@@ -135,6 +139,8 @@ func decide(c Call, s *State, now time.Time) Decision {
 		return Decision{Effect: Allow, Reason: ReasonProtocol}
 	case !c.ArgsExact:
 		return Decision{Effect: Deny, Reason: ReasonArgsInexact}
+	case c.ObjectInvalid:
+		return Decision{Effect: Deny, Reason: ReasonObjectBad}
 	}
 	for _, a := range s.Rules {
 		if a.Rule.Effect == Deny && a.live(now) && a.Rule.matches(c) {

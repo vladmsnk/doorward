@@ -79,9 +79,14 @@ func Read(httpMethod string, body []byte, tooLarge bool, h Headers) Message {
 		return unreadable("duplicate_key")
 	case err != nil:
 		return unreadable("invalid_json")
+	case v.FoldCollision():
+		return unreadable("duplicate_key")
 	case v.Kind() == canonical.Array:
 		return unreadable("batch")
 	case !v.IsObject():
+		return unreadable("not_request")
+	}
+	if variant(v, envelopeNames) || variant(v.Get("params"), paramNames) {
 		return unreadable("not_request")
 	}
 	if rpc := v.Get("jsonrpc"); rpc == nil || !rpc.IsString() || rpc.Str() != "2.0" {
@@ -127,14 +132,6 @@ func Read(httpMethod string, body []byte, tooLarge bool, h Headers) Message {
 			m.Args = args
 			m.ArgsRecord = argsRecord(args)
 		}
-	case "resources/read":
-		if u := params.Get("uri"); u != nil && u.IsString() {
-			name = u.Str()
-		}
-	case "prompts/get":
-		if n := params.Get("name"); n != nil && n.IsString() {
-			name = n.Str()
-		}
 	case "tools/list":
 		m.NextPage = params.Get("cursor") != nil
 	case "initialize":
@@ -142,10 +139,38 @@ func Read(httpMethod string, body []byte, tooLarge bool, h Headers) Message {
 			m.ClientName = c.Str()
 		}
 	}
+	if name == "" {
+		if n := params.Get("name"); n != nil && n.IsString() {
+			name = n.Str()
+		} else if u := params.Get("uri"); u != nil && u.IsString() {
+			name = u.Str()
+		}
+	}
 	if h.HasName && decodeHeader(h.Name) != name {
 		return unreadable("header_mismatch")
 	}
 	return m
+}
+
+var (
+	envelopeNames = []string{"jsonrpc", "id", "method", "params", "result", "error"}
+	paramNames    = []string{"name", "arguments", "uri"}
+)
+
+// variant reports whether obj has a member that is a case variant of one
+// of names without being it: an upstream folding names would read it.
+func variant(obj *canonical.Value, names []string) bool {
+	if obj == nil || !obj.IsObject() {
+		return false
+	}
+	for _, m := range obj.Members() {
+		for _, n := range names {
+			if m.Name != n && canonical.FoldKey(m.Name) == canonical.FoldKey(n) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func unreadable(reason string) Message {

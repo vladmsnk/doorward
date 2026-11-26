@@ -223,3 +223,17 @@ func TestUpstreamDown(t *testing.T) {
 		t.Fatalf("%d %+v", resp.StatusCode, o)
 	}
 }
+
+func TestCaseVariantSmuggleIsRefused(t *testing.T) {
+	r := setup(t, false)
+	r.state.Modes["jenkins"] = policy.Enforce
+	for _, body := range []string{
+		`{"jsonrpc":"2.0","id":2,"method":"ping","Method":"tools/call","params":{"name":"journal_recent","arguments":{}}}`,
+		`{"jsonrpc":"2.0","id":2,"result":{},"Method":"tools/call","params":{"name":"x"}}`,
+	} {
+		resp := post(t, r.front.URL+"/mcp/jenkins", body, nil)
+		if resp.StatusCode != 400 || r.seen.n != 0 {
+			t.Fatalf("%s: status %d, forwarded %d", body, resp.StatusCode, r.seen.n)
+		}
+	}
+}

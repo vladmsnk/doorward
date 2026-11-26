@@ -41,6 +41,7 @@ func TestSteps(t *testing.T) {
 		{"unreadable", state(allowAll), unreadable, Deny, ReasonUnreadable},
 		{"protocol with no rules", state(), call("rpc:tools/list", catalog.Protocol), Allow, ReasonProtocol},
 		{"inexact numbers", state(allowAll), inexact, Deny, ReasonArgsInexact},
+		{"invalid object", state(allowAll), Call{Agent: "deploy-bot", Server: "jenkins", Op: "triggerBuild", Tier: catalog.Write, Readable: true, ArgsExact: true, ObjectInvalid: true}, Deny, ReasonObjectBad},
 		{"default deny (R-1)", state(), call("getJobs", catalog.Read), Deny, ReasonNotAllowed},
 		{"allowed", state(allowAll), call("getJobs", catalog.Read), Allow, ReasonAllowed},
 		{"deny wins (R-2)", state(allowAll, denyBuild), withObj(call("triggerBuild", catalog.Write), "run-tests"), Deny, ReasonDenied},

@@ -33,7 +33,7 @@
 | T-7 | Journal shaped to steer the guardian against another agent | R-9: only agents in the evidence; expiry; human signs | A human who signs without reading |
 | T-8 | Rule changed in the database | Rule set rebuilt from verified `patch` records; version on every decision; verifier recomputes it | None |
 | T-9 | Journal edited or truncated | Hash chain; database refuses UPDATE, DELETE, TRUNCATE for doorward's role; verifier | An owner who drops the table and rewrites it all can only be caught by an earlier export |
-| T-10 | Parser differential | Exact bytes forwarded; duplicate keys refused; batch refused | None known |
+| T-10 | Parser differential | Exact bytes forwarded; duplicate keys, also names equal under case folding, refused; case variants of protocol names refused; an object argument a folding upstream would read differently denies the call; bodies on GET and DELETE refused; batch refused; `Mcp-Method` and `Mcp-Name` must match the body | An upstream that reads requests by rules other than JSON's and case folding |
 | T-11 | Server changes a tool's meaning | Digest in the confirmation; changed digest is `unconfirmed` (R-10) | A server whose behaviour changes without its description |
 | T-12 | Model output steers decisions | Model writes only `note`; escaped | None |
 | T-13 | Stored cross-site scripting in pages | Escaping (P-3); no argument values stored | None |

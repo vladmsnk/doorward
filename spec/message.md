@@ -35,12 +35,13 @@ rule like any tool. `tasks/*` only reach calls already decided at
 |---|---|
 | Not JSON, or JSON the canonical encoder refuses for syntax | `invalid_json` |
 | Invalid UTF-8 | `invalid_utf8` |
-| Duplicate member names anywhere | `duplicate_key` |
+| Duplicate member names anywhere, also names equal under Unicode simple case folding (`method` and `Method`, `params` and `param\u017f`): upstreams built on `encoding/json` and similar read them as one | `duplicate_key` |
+| A member of the envelope (`jsonrpc`, `id`, `method`, `params`, `result`, `error`) or of `params` (`name`, `arguments`, `uri`) spelt in another case | `not_request` |
 | A JSON array (batch, removed from MCP in 2025-06-18) | `batch` |
 | Not an object with `"jsonrpc":"2.0"` and a string `method` (or a response) | `not_request` |
 | `tools/call` without a string `params.name` | `not_request` |
 | Longer than 4 MiB | `too_large` |
-| An `Mcp-Method` header that differs from `method`, or an `Mcp-Name` header (plain or `=?base64?…?=`) that differs from `params.name` or `params.uri` (2026-07-28) | `header_mismatch` |
+| An `Mcp-Method` header that differs from `method`, or an `Mcp-Name` header (plain or `=?base64?…?=`) that differs from `params.name`, or `params.uri` when there is no name, (2026-07-28) | `header_mismatch` |
 
 An unreadable message is forwarded untouched in observe mode and refused
 in enforce mode (I-9).

@@ -5,6 +5,7 @@ package canonical
 import (
 	"errors"
 	"strconv"
+	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 )
@@ -35,8 +36,9 @@ type Member struct {
 	Value *Value
 }
 
-// Value is a parsed JSON value. Member lookup is exact: no case folding,
-// unlike encoding/json, so what doorward reads is what upstream reads.
+// Value is a parsed JSON value. Member lookup is exact. Upstreams built on
+// encoding/json match names case-insensitively, with Unicode folding, so
+// readers of request bodies must also refuse what FoldCollision finds.
 type Value struct {
 	kind    Kind
 	boolean bool
@@ -65,6 +67,45 @@ func (v *Value) Get(name string) *Value {
 		}
 	}
 	return nil
+}
+
+// FoldKey maps a name to the smallest rune of each rune's case-folding
+// orbit, so two names encoding/json would treat as one get one key.
+func FoldKey(name string) string {
+	out := make([]rune, 0, len(name))
+	for _, r := range name {
+		least := r
+		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+			if f < least {
+				least = f
+			}
+		}
+		out = append(out, least)
+	}
+	return string(out)
+}
+
+// FoldCollision reports whether any object in v has two member names that
+// are equal under Unicode case folding.
+func (v *Value) FoldCollision() bool {
+	switch v.kind {
+	case Array:
+		for _, it := range v.items {
+			if it.FoldCollision() {
+				return true
+			}
+		}
+	case Object:
+		seen := make(map[string]bool, len(v.members))
+		for _, m := range v.members {
+			k := FoldKey(m.Name)
+			if seen[k] || m.Value.FoldCollision() {
+				return true
+			}
+			seen[k] = true
+		}
+	}
+	return false
 }
 
 // NewObject returns an object value with the given members.

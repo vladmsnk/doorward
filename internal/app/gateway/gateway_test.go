@@ -179,3 +179,15 @@ func TestDoneRecordsOutcomeCatalogAndClient(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestObjectThatAFoldingUpstreamReadsDifferently(t *testing.T) {
+	f := setup(t, nil)
+	f.state.Rules = append(f.state.Rules, policy.Active{ID: "p/1", Rule: policy.Rule{Agent: "deploy-bot", Server: "jenkins", Ops: []string{"triggerBuild"}, Effect: policy.Allow}})
+	for _, args := range []string{`{"JobFullName":"deploy-prod"}`, `{"jobFullName":["deploy-prod"]}`, `"deploy-prod"`} {
+		body := `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"triggerBuild","arguments":` + args + `}}`
+		f.g.Decide(context.Background(), Request{Server: "jenkins", HTTPMethod: "POST", Body: []byte(body), Authorization: tok("deploy-bot")})
+		if d := lastDecision(t, f.store); d.Effect != policy.Deny || d.Reason != policy.ReasonObjectBad {
+			t.Errorf("%s: %+v", args, d)
+		}
+	}
+}
