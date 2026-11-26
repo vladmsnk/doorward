@@ -84,3 +84,15 @@ All are fixed, each with a test that reproduces the scenario.
 | Gap counter raced | medium | Written once under its own lock | `gateway` `TestGapWrittenOnceUnderConcurrency` |
 | `tasks/*` allowed for every caller | medium | Need rules | `message` `TestProtocolAndOthers` |
 | Locks held across I/O; oversized shapes; baseline object edge; verifier leniency; `crit` | low | See the commits of 26 Nov 2026 | Package tests |
+
+A second pass over the fixes on the same day found one high and five low
+findings, four of them introduced by the fixes. All are fixed:
+
+| Finding | Severity | Fix | Test |
+|---|---|---|---|
+| Replay checked a recorded patch's key and R-7 only: a narrow-only, observe-only or emptied key's patch of another class, or a guardian patch without expiry or evidence, applied through the database or a second instance; `doorward-verify` accepted them too | high | Replay and the verifier check the key's classes, `retired_after`, and a guardian key's R-8 and R-9 bounds from the record's `ts` | `rules` `TestJournalPatchesAreRecheckedAgainstTheirKey`, `TestRetiredKey`, `patch` `TestRecheck`, `verify` `TestPinnedKeys`, `TestGuardianEvidenceMustBeAttributable` |
+| A forged token recorded while rules were stale lost its `unauthenticated` reason | low | Stale refusal only for authenticated calls | `gateway` `TestStaleRulesFailClosed` |
+| Callers during the first JWKS fetch got no keys; a cancelled caller cost the fetch | low | Detached fetch; callers without keys wait for it | `jwks` `TestCallersDuringAFetchWaitForIt` |
+| A catalog refresh could put back an older tool set | low | Tools carry their record's seq | `catalog` `TestRefreshDoesNotUndoANewerToolSet` |
+| The verifier refused names differing by case folding, which older argument shapes hold | low | Exact names, each kind's member list | `verify` `TestMembersAreReadByExactName` |
+| Submit retried without delay and could fail under contention | low | Jittered doubling backoff, eight attempts | `rules` `TestManyInstancesSubmittingAtOnceAllSucceed` |

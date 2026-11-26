@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-func golden(t *testing.T, name string) []string {
+func golden(t testing.TB, name string) []string {
 	t.Helper()
 	b, err := os.ReadFile("../spec/examples/" + name)
 	if err != nil {
@@ -254,4 +254,22 @@ func TestMembersAreReadByExactName(t *testing.T) {
 	if _, err := parse([]byte(`{"a":1,"a":2}`)); err == nil {
 		t.Fatal("an exact duplicate member was accepted")
 	}
+}
+
+func FuzzVerify(f *testing.F) {
+	for _, l := range golden(f, "journal-patches.jsonl") {
+		f.Add([]byte(l))
+	}
+	f.Add([]byte(`{"a":1,"A":2,"ſ":[1e21,-0,"\u0001"]}`))
+	f.Fuzz(func(t *testing.T, in []byte) {
+		_, _ = verify(bytes.NewReader(in), nil)
+		out, err := canonical(in, "")
+		if err != nil {
+			return
+		}
+		again, err := canonical(out, "")
+		if err != nil || !bytes.Equal(again, out) {
+			t.Fatalf("canonical form is not stable: %q -> %q (%v)", out, again, err)
+		}
+	})
 }
