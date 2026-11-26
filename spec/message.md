@@ -4,7 +4,8 @@ What the gateway reads from an MCP request. The bytes it forwards are the
 bytes it received (I-8); this reads a copy. Package
 `internal/domain/message`.
 
-Target: MCP Streamable HTTP, protocol versions 2025-06-18 and 2025-11-25.
+Target: MCP Streamable HTTP, protocol versions 2025-06-18, 2025-11-25 and
+2026-07-28 (checked against the schemas in modelcontextprotocol/modelcontextprotocol).
 
 ## Request kinds
 
@@ -20,11 +21,12 @@ Target: MCP Streamable HTTP, protocol versions 2025-06-18 and 2025-11-25.
 | Method | Operation | Tier |
 |---|---|---|
 | `tools/call` | `params.name` | from the catalog |
-| `initialize`, `ping`, `tools/list`, `notifications/*`, `completion/complete`, `logging/setLevel` | `rpc:<method>` | `protocol` |
+| `initialize`, `server/discover`, `ping`, `tools/list`, `notifications/*`, `completion/complete`, `logging/setLevel`, `tasks/*`, `subscriptions/listen` | `rpc:<method>` | `protocol` |
 | any other | `rpc:<method>` | from the catalog, so `unconfirmed` unless confirmed |
 
 `resources/*` and `prompts/*` read data and are not protocol: they need a
-rule like any tool.
+rule like any tool. `tasks/*` only reach calls already decided at
+`tools/call`.
 
 ## Unreadable
 
@@ -37,6 +39,7 @@ rule like any tool.
 | Not an object with `"jsonrpc":"2.0"` and a string `method` (or a response) | `not_request` |
 | `tools/call` without a string `params.name` | `not_request` |
 | Longer than 4 MiB | `too_large` |
+| An `Mcp-Method` header that differs from `method`, or an `Mcp-Name` header (plain or `=?base64?…?=`) that differs from `params.name` or `params.uri` (2026-07-28) | `header_mismatch` |
 
 An unreadable message is forwarded untouched in observe mode and refused
 in enforce mode (I-9).

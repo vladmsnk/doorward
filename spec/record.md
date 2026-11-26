@@ -29,7 +29,7 @@ adds members and raises `schema`.)
 | `object` | string | Present when the catalog names an object argument and it is a string |
 | `tier` | string | `read`, `write`, `critical`, `protocol`, `unconfirmed` |
 | `readable` | bool | Whether the body was read |
-| `unreadable` | string | Reason when not: `invalid_json`, `duplicate_key`, `batch`, `not_request`, `too_large`, `invalid_utf8` |
+| `unreadable` | string | Reason when not: `invalid_json`, `duplicate_key`, `batch`, `not_request`, `too_large`, `invalid_utf8`, `header_mismatch` |
 | `actor` | object | `agent`, `principal`, `client`, `grade` |
 | `args` | object | `shape` and `sha256`; or `shape` and `withheld` (reason) |
 | `rules` | hex string | Rule set version the decision was made under |
