@@ -43,6 +43,8 @@ type Message struct {
 	Args       *canonical.Value
 	ArgsRecord *record.Args
 	ClientName string
+	// NextPage is set on a tools/list request that continues a listing.
+	NextPage bool
 }
 
 // Headers are the 2026-07-28 request headers that mirror the body.
@@ -126,6 +128,8 @@ func Read(httpMethod string, body []byte, tooLarge bool, h Headers) Message {
 		if n := params.Get("name"); n != nil && n.IsString() {
 			name = n.Str()
 		}
+	case "tools/list":
+		m.NextPage = params.Get("cursor") != nil
 	case "initialize":
 		if c := params.Get("clientInfo").Get("name"); c != nil && c.IsString() {
 			m.ClientName = c.Str()
