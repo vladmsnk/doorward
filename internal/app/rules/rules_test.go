@@ -261,17 +261,135 @@ func TestTrustComesFromConfigurationOnly(t *testing.T) {
 	}
 }
 
-func TestGuardianWidenInTheJournalIsRefused(t *testing.T) {
+// inject appends a patch record as a database writer could, with
+// versions that chain, bypassing Submit.
+func inject(t *testing.T, g rig, p patch.Patch, kid string, k ed25519.PrivateKey) {
+	t.Helper()
+	ctx := context.Background()
+	if err := g.r.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := patch.Encode(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := g.r.Current()
+	after := patch.Apply(before, p, patch.Digest(payload))
+	rec := &record.Patch{Digest: patch.Digest(payload), JWS: patch.Sign(payload, kid, k), KID: kid, Class: p.Class,
+		RulesBefore: before.Version, RulesAfter: after.Version}
+	if err := g.j.Append(ctx, rec); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func evidenceOf(t *testing.T, g rig, agent string) int64 {
+	t.Helper()
+	d := &record.Decision{Attempt: "a1", Server: "jenkins", Method: "tools/call", Op: "getJobs", Tier: "read", Readable: true,
+		Actor: record.Actor{Agent: agent, Grade: "asserted"}, Rules: g.r.Current().Version, Effect: policy.Deny, Reason: "no_rule"}
+	if err := g.j.Append(context.Background(), d); err != nil {
+		t.Fatal(err)
+	}
+	return d.Seq
+}
+
+func watch(agent string, evidence ...int64) patch.Patch {
+	return patch.Patch{Type: patch.Type, Class: patch.ObserveC, Issued: t0.Format(time.RFC3339),
+		Expires:  t0.Add(time.Hour).Format(time.RFC3339),
+		Rules:    []policy.Rule{{Agent: agent, Server: "jenkins", Ops: []string{"getJobs"}, Effect: policy.Watch}},
+		Evidence: evidence}
+}
+
+func reload(g rig, cfg Config) error {
+	ctx := context.Background()
+	cat, _ := catalog.Load(ctx, g.j)
+	_, err := Load(ctx, g.j, cat, g.props, cfg, func() time.Time { return t0 })
+	return err
+}
+
+func TestJournalPatchesAreRecheckedAgainstTheirKey(t *testing.T) {
+	cases := map[string]func(g rig) (patch.Patch, string, ed25519.PrivateKey){
+		"guardian widens (R-7)": func(g rig) (patch.Patch, string, ed25519.PrivateKey) {
+			return widen(), "guardian", g.guard
+		},
+		"class the key may not sign": func(g rig) (patch.Patch, string, ed25519.PrivateKey) {
+			p := watch("deploy-bot", evidenceOf(t, g, "deploy-bot"))
+			p.Class, p.Rules[0].Effect = patch.Narrow, policy.Deny
+			return p, "guardian", g.guard
+		},
+		"guardian without expiry (R-8)": func(g rig) (patch.Patch, string, ed25519.PrivateKey) {
+			p := watch("deploy-bot", evidenceOf(t, g, "deploy-bot"))
+			p.Expires = ""
+			return p, "guardian", g.guard
+		},
+		"guardian beyond its max_ttl (R-8)": func(g rig) (patch.Patch, string, ed25519.PrivateKey) {
+			p := watch("deploy-bot", evidenceOf(t, g, "deploy-bot"))
+			p.Expires = t0.Add(30 * 24 * time.Hour).Format(time.RFC3339)
+			return p, "guardian", g.guard
+		},
+		"guardian without evidence (R-9)": func(g rig) (patch.Patch, string, ed25519.PrivateKey) {
+			return watch("deploy-bot"), "guardian", g.guard
+		},
+		"guardian naming an agent outside its evidence (R-9)": func(g rig) (patch.Patch, string, ed25519.PrivateKey) {
+			return watch("deploy-bot", evidenceOf(t, g, "other-bot")), "guardian", g.guard
+		},
+		"guardian with a wildcard agent": func(g rig) (patch.Patch, string, ed25519.PrivateKey) {
+			return watch(policy.Any, evidenceOf(t, g, "deploy-bot")), "guardian", g.guard
+		},
+	}
+	for name, mk := range cases {
+		t.Run(name, func(t *testing.T) {
+			g := setup(t)
+			p, kid, k := mk(g)
+			inject(t, g, p, kid, k)
+			if err := reload(g, g.config); !errors.Is(err, ErrJournal) {
+				t.Fatalf("loaded: %v", err)
+			}
+		})
+	}
+	t.Run("guardian citing a record after the patch", func(t *testing.T) {
+		g := setup(t)
+		_ = g.r.Refresh(context.Background())
+		inject(t, g, watch("deploy-bot", int64(len(g.store.Lines()))+2), "guardian", g.guard)
+		evidenceOf(t, g, "deploy-bot")
+		if err := reload(g, g.config); !errors.Is(err, ErrJournal) {
+			t.Fatalf("loaded: %v", err)
+		}
+	})
+	t.Run("a guardian patch within its bounds loads", func(t *testing.T) {
+		g := setup(t)
+		inject(t, g, watch("deploy-bot", evidenceOf(t, g, "deploy-bot")), "guardian", g.guard)
+		if err := reload(g, g.config); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+func TestRetiredKey(t *testing.T) {
 	g := setup(t)
 	ctx := context.Background()
-	payload, _ := patch.Encode(widen())
-	jws := patch.Sign(payload, "guardian", g.guard)
-	before := g.r.Current()
-	after := patch.Apply(before, widen(), patch.Digest(payload))
-	_ = g.j.Append(ctx, &record.Patch{Digest: patch.Digest(payload), JWS: jws, KID: "guardian", Class: patch.Widen, RulesBefore: before.Version, RulesAfter: after.Version})
+	res, err := g.r.Submit(ctx, signed(t, widen(), "anna", g.anna))
+	if err != nil || res.Status != StatusAccepted {
+		t.Fatal(err, res)
+	}
+	retired := g.config
+	retired.Trust = slices.Clone(g.config.Trust)
+	retired.Trust[0].RetiredAfter = res.Seq
+	if err := reload(g, retired); err != nil {
+		t.Fatalf("patches signed before retirement must still load: %v", err)
+	}
 	cat, _ := catalog.Load(ctx, g.j)
-	if _, err := Load(ctx, g.j, cat, g.props, g.config, func() time.Time { return t0 }); !errors.Is(err, ErrJournal) {
-		t.Fatalf("R-7 must hold for patches read from the journal: %v", err)
+	r, err := Load(ctx, g.j, cat, g.props, retired, func() time.Time { return t0 })
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := widen()
+	second.Rules[0].Ops = []string{"getBuild"}
+	if res, err := r.Submit(ctx, signed(t, second, "anna", g.anna)); err != nil || !slices.Contains(res.Problems, patch.CodeKeyRetired) {
+		t.Fatalf("a retired key signed a new patch: %v %+v", err, res)
+	}
+	inject(t, g, second, "anna", g.anna)
+	if err := reload(g, retired); !errors.Is(err, ErrJournal) {
+		t.Fatalf("a retired key's patch written to the journal loaded: %v", err)
 	}
 }
 

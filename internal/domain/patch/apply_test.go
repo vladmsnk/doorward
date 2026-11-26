@@ -103,6 +103,7 @@ func TestCheckCodes(t *testing.T) {
 		{"unknown server", edit(func(p *Patch) { p.Rules[0].Server = "crm" }), nil, CodeUnknownServer},
 		{"revoke unknown", Patch{Type: Type, Class: Revoke, Issued: ts(0), Revoke: strings.Repeat("3", 64)}, human, CodeRevokeUnknown},
 		{"revoke settings", Patch{Type: Type, Class: Revoke, Issued: ts(0), Revoke: strings.Repeat("2", 64)}, human, CodeRevokeUnknown},
+		{"retired key", widen(), &Key{KID: "old", Role: RoleHuman, Classes: []string{Widen}, RetiredAfter: 3}, CodeKeyRetired},
 	}
 	for _, c := range cases {
 		if codes := Check(c.p, strings.Repeat("9", 64), c.signer, ctx()); !slices.Contains(codes, c.want) {
@@ -125,6 +126,38 @@ func TestCheckCodes(t *testing.T) {
 	twice.Revoked[strings.Repeat("1", 64)] = true
 	if codes := Check(Patch{Type: Type, Class: Revoke, Issued: ts(0), Revoke: strings.Repeat("1", 64)}, strings.Repeat("9", 64), human, twice); !slices.Contains(codes, CodeRevokeTwice) {
 		t.Errorf("revoke twice: %v", codes)
+	}
+}
+
+func TestRecheck(t *testing.T) {
+	human := Key{KID: "anna", Role: RoleHuman, Classes: []string{Widen}, RetiredAfter: 10}
+	guardian := Key{KID: "g", Role: RoleGuardian, Classes: []string{Narrow}, MaxTTL: time.Hour}
+	evidence := ctx().Evidence
+	edit := func(f func(*Patch)) Patch { p := narrow(); f(&p); return p }
+	if codes := Recheck(narrow(), guardian, 20, now, evidence); len(codes) != 0 {
+		t.Fatalf("a guardian patch within its bounds: %v", codes)
+	}
+	if codes := Recheck(widen(), human, 10, now, evidence); len(codes) != 0 {
+		t.Fatalf("a patch signed before retirement: %v", codes)
+	}
+	cases := []struct {
+		name string
+		p    Patch
+		key  Key
+		want string
+	}{
+		{"after retirement", widen(), human, CodeKeyRetired},
+		{"class not listed", narrow(), human, CodeClassNotAllowed},
+		{"guardian widens (R-7)", widen(), guardian, CodeGuardianWidens},
+		{"no expiry (R-8)", edit(func(p *Patch) { p.Expires = "" }), guardian, CodeExpiryRequired},
+		{"beyond max_ttl from the record (R-8)", edit(func(p *Patch) { p.Expires = ts(2 * time.Hour) }), guardian, CodeTTLTooLong},
+		{"no evidence (R-9)", edit(func(p *Patch) { p.Evidence = nil }), guardian, CodeEvidenceRequired},
+		{"agent not in evidence (R-9)", edit(func(p *Patch) { p.Rules[0].Agent = "report-bot" }), guardian, CodeAgentNotEvidenced},
+	}
+	for _, c := range cases {
+		if codes := Recheck(c.p, c.key, 11, now, evidence); !slices.Contains(codes, c.want) {
+			t.Errorf("%s: got %v, want %s", c.name, codes, c.want)
+		}
 	}
 }
 

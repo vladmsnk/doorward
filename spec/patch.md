@@ -34,12 +34,28 @@ the payload.
 
 ## Keys
 
-Configured. The configuration is the only source of trust: a patch
-record, also one read back from the journal, counts only if it verifies
-with a configured key, and a guardian key never widens there either. A
-`trust` record documents what an instance was configured with and grants
-nothing. A retired key stays in the configuration with no classes, so the
-patches it signed still verify while it signs nothing new.
+Configured. The configuration is the only source of trust. A `trust`
+record documents what an instance was configured with and grants
+nothing.
+
+A patch record read back from the journal counts only if, against the
+configured keys:
+
+| Check | Code |
+|---|---|
+| It verifies with a configured key | `unknown_key`, `bad_signature` |
+| The key may sign its class | `class_not_allowed`, `guardian_widens` |
+| Its seq is not after the key's `retired_after` | `key_retired` |
+| Guardian key: `expires` at most `max_ttl` plus 1 min after the record's `ts` (R-8) | `expiry_required`, `ttl_too_long` |
+| Guardian key: evidence cites earlier decisions that are not `unauthenticated` nor grade `unknown`, and names every agent of its rules, none `"*"` (R-9) | `evidence_*`, `agent_not_in_evidence`, `wildcard_agent` |
+
+Otherwise the rule set does not load. Whoever can write to the database
+still needs a configured key, within its limits.
+
+Retiring a key: set `retired_after` to the last seq whose patches it
+signed. They still verify; the key signs nothing new (`key_retired`).
+To change a key's classes, retire it and add a new key: classes apply to
+every patch a key ever signed.
 
 | Role | May sign | Fixed limits |
 |---|---|---|
@@ -62,6 +78,7 @@ The checker is pure. A patch is refused with every code that applies:
 | `class_not_allowed` | The key may not sign this class |
 | `guardian_widens` | A guardian key or a proposal with `widen`, `revoke` or `settings` (R-7) |
 | `expiry_required`, `ttl_too_long` | Guardian without `expires`, or longer than the key's `max_ttl_s` (R-8) |
+| `key_retired` | The key has `retired_after` set |
 | `expired` | `expires` is not after now |
 | `evidence_required`, `evidence_unknown` | Guardian without evidence, or a `seq` that is not a decision record |
 | `evidence_unverified` | Evidence refused for its token (`unauthenticated`) or with grade `unknown`; with an issuer configured, any evidence whose grade is not `verified` (T-7) |

@@ -72,7 +72,7 @@ record. Patches are checked against the latest one.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `keys` | array | `kid`, `role` (`human` or `guardian`), `classes`, `public_key` (Ed25519, base64url), `max_ttl_s` |
+| `keys` | array | `kid`, `role` (`human` or `guardian`), `classes`, `public_key` (Ed25519, base64url), `max_ttl_s`, `retired_after` (omitted when 0) |
 
 ## `catalog`: what a server says it offers
 

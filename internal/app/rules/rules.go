@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -154,7 +155,7 @@ func (r *Rules) refresh(ctx context.Context) error {
 			if err := record.DecodeAs(line, &pr); err != nil {
 				return err
 			}
-			if err := r.replayRecord(pr); err != nil {
+			if err := r.replayRecord(ctx, pr); err != nil {
 				return fmt.Errorf("%w: record %d: %w", ErrJournal, h.Seq, err)
 			}
 		}
@@ -163,7 +164,7 @@ func (r *Rules) refresh(ctx context.Context) error {
 	})
 }
 
-func (r *Rules) replayRecord(pr record.Patch) error {
+func (r *Rules) replayRecord(ctx context.Context, pr record.Patch) error {
 	payload, kid, err := patch.Open(pr.JWS, r.keys)
 	if err != nil {
 		return fmt.Errorf("%w: signed by %q, not a configured key", err, pr.KID)
@@ -172,8 +173,18 @@ func (r *Rules) replayRecord(pr record.Patch) error {
 	if err != nil {
 		return err
 	}
-	if k := r.keys[kid]; k.Role == patch.RoleGuardian && (p.Class == patch.Widen || p.Class == patch.Revoke || p.Class == patch.Settings) {
-		return errors.New("a guardian key signed a patch that widens (R-7)")
+	at, err := time.Parse(record.TimeLayout, pr.TS)
+	if err != nil {
+		return errors.New("ts is not a record time")
+	}
+	before := func(seq int64) (record.Decision, bool) {
+		if seq >= pr.Seq {
+			return record.Decision{}, false
+		}
+		return r.evidence(ctx, seq)
+	}
+	if codes := patch.Recheck(p, r.keys[kid], pr.Seq, at, before); len(codes) > 0 {
+		return fmt.Errorf("key %s may not have signed it: %s", kid, strings.Join(codes, ", "))
 	}
 	s := r.Current()
 	if patch.Digest(payload) != pr.Digest || kid != pr.KID || p.Class != pr.Class || s.Version != pr.RulesBefore {
@@ -204,16 +215,18 @@ func (r *Rules) Tier(s *policy.State, server, op string) string {
 func (r *Rules) context(ctx context.Context) patch.Context {
 	return patch.Context{
 		State: r.Current(), Accepted: maps.Clone(r.accepted), Revoked: maps.Clone(r.revoked), Servers: r.servers,
-		Evidence: func(seq int64) (record.Decision, bool) {
-			line, err := r.j.Get(ctx, seq)
-			var d record.Decision
-			if err != nil || record.DecodeAs(line, &d) != nil {
-				return d, false
-			}
-			return d, true
-		},
-		Tier: r.Tier, ProposalTTL: r.cfg.ProposalTTL, Now: r.now(), RequireVerified: r.cfg.RequireVerified,
+		Evidence: func(seq int64) (record.Decision, bool) { return r.evidence(ctx, seq) },
+		Tier:     r.Tier, ProposalTTL: r.cfg.ProposalTTL, Now: r.now(), RequireVerified: r.cfg.RequireVerified,
 	}
+}
+
+func (r *Rules) evidence(ctx context.Context, seq int64) (record.Decision, bool) {
+	line, err := r.j.Get(ctx, seq)
+	var d record.Decision
+	if err != nil || record.DecodeAs(line, &d) != nil {
+		return d, false
+	}
+	return d, true
 }
 
 type Result struct {

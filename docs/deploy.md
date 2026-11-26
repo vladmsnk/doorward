@@ -43,10 +43,15 @@ says what breaks without it.
   `classes: ["observe"]` it can only add watch rules; add `narrow` only
   when people have signed its proposals unchanged for a while. It can
   never sign `widen`, `revoke` or `settings` (R-7).
-- The configuration is the only source of trust. To retire a key, keep
-  it in `keys` with `"classes": []`: the patches it signed still verify,
-  and it can sign nothing new. Removing it outright stops doorward from
-  starting while patches it signed are in the journal.
+- The configuration is the only source of trust, also for patches read
+  back from the journal: their key, its classes and, for a guardian key,
+  its limits are checked again on every start.
+- To retire a key, keep it in `keys` with `"retired_after": <seq>`, the
+  seq of the last patch it signed (`doorward export --config F | grep '"kid":"<kid>"'`):
+  those still verify, nothing later does. Removing it outright stops
+  doorward from starting while patches it signed are in the journal.
+- To change a key's classes, retire it and add a new key. Narrowing the
+  classes of a key that signed patches stops doorward from starting.
 - Verify exports with `doorward-verify --keys doorward.json export.jsonl`,
   so the check does not trust keys the journal brings itself.
 

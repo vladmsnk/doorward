@@ -103,6 +103,9 @@ type TrustKey struct {
 	Classes   []string `json:"classes"`
 	PublicKey string   `json:"public_key"`
 	MaxTTLS   int64    `json:"max_ttl_s"`
+	// RetiredAfter is the last seq at which the key's patches count; 0
+	// when it is not retired.
+	RetiredAfter int64 `json:"retired_after,omitempty"`
 }
 
 type Trust struct {
@@ -137,9 +140,12 @@ func (*Trust) kind() string    { return KindTrust }
 func (*Catalog) kind() string  { return KindCatalog }
 func (*Gap) kind() string      { return KindGap }
 
+// TimeLayout is the layout of a record's ts.
+const TimeLayout = "2006-01-02T15:04:05.000Z"
+
 // Time formats t as records hold it.
 func Time(t time.Time) string {
-	return t.UTC().Format("2006-01-02T15:04:05.000Z")
+	return t.UTC().Format(TimeLayout)
 }
 
 // Seal fills r's head as the record after (prevSeq, prevHash) and returns

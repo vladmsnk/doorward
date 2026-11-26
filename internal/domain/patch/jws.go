@@ -21,13 +21,16 @@ const (
 	RoleGuardian = "guardian"
 )
 
-// Key is a signing key from the latest trust record.
+// Key is a configured signing key.
 type Key struct {
 	KID     string
 	Role    string
 	Classes []string
 	Public  ed25519.PublicKey
 	MaxTTL  time.Duration
+	// RetiredAfter, when set, is the last journal seq at which a patch
+	// signed by this key counts.
+	RetiredAfter int64
 }
 
 func (k Key) May(class string) bool {
@@ -44,10 +47,11 @@ func KeysOf(keys []record.TrustKey) (map[string]Key, error) {
 	out := map[string]Key{}
 	for _, k := range keys {
 		pub, err := base64.RawURLEncoding.DecodeString(k.PublicKey)
-		if err != nil || len(pub) != ed25519.PublicKeySize || k.KID == "" || (k.Role != RoleHuman && k.Role != RoleGuardian) {
+		if err != nil || len(pub) != ed25519.PublicKeySize || k.KID == "" || (k.Role != RoleHuman && k.Role != RoleGuardian) || k.RetiredAfter < 0 {
 			return nil, ErrTrust
 		}
-		out[k.KID] = Key{KID: k.KID, Role: k.Role, Classes: k.Classes, Public: pub, MaxTTL: time.Duration(k.MaxTTLS) * time.Second}
+		out[k.KID] = Key{KID: k.KID, Role: k.Role, Classes: k.Classes, Public: pub,
+			MaxTTL: time.Duration(k.MaxTTLS) * time.Second, RetiredAfter: k.RetiredAfter}
 	}
 	return out, nil
 }

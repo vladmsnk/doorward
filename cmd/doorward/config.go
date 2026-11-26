@@ -46,6 +46,9 @@ type KeyConfig struct {
 	Classes   []string `json:"classes"`
 	PublicKey string   `json:"public_key"`
 	MaxTTL    string   `json:"max_ttl"`
+	// RetiredAfter is the last journal seq at which the key's patches
+	// count: earlier patches still verify, later ones are refused.
+	RetiredAfter int64 `json:"retired_after"`
 }
 
 // GuardianConfig names the agent the guardian acts as; see spec/guardian.md.
@@ -131,7 +134,8 @@ func (c *Config) trust() []record.TrustKey {
 		if k.Role == patch.RoleGuardian && ttl == 0 {
 			ttl = time.Hour
 		}
-		out = append(out, record.TrustKey{KID: k.KID, Role: k.Role, Classes: classes, PublicKey: k.PublicKey, MaxTTLS: int64(ttl.Seconds())})
+		out = append(out, record.TrustKey{KID: k.KID, Role: k.Role, Classes: classes, PublicKey: k.PublicKey,
+			MaxTTLS: int64(ttl.Seconds()), RetiredAfter: k.RetiredAfter})
 	}
 	return out
 }

@@ -65,7 +65,7 @@ type entry struct {
 func Find(recs []record.Decision, s *policy.State, now time.Time, c Config, covered func(key string) bool) []Finding {
 	var es []entry
 	for _, d := range recs {
-		at, err := time.Parse("2006-01-02T15:04:05.000Z", d.TS)
+		at, err := time.Parse(record.TimeLayout, d.TS)
 		if err != nil || d.Tier == catalog.Protocol || !d.Readable || d.Actor.Agent == "" || !Attributable(d) {
 			continue
 		}

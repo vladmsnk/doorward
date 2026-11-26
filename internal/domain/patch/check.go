@@ -31,6 +31,7 @@ const (
 	CodeRevokeUnknown     = "revoke_unknown"
 	CodeRevokeTwice       = "revoke_twice"
 	CodeUnknownServer     = "unknown_server"
+	CodeKeyRetired        = "key_retired"
 )
 
 // Context is what the checker knows about the journal and configuration.
@@ -62,16 +63,16 @@ func Check(p Patch, digest string, signer *Key, c Context) []string {
 		}
 	}
 	guardian := signer == nil || signer.Role == RoleGuardian
-	if guardian && (p.Class == Widen || p.Class == Revoke || p.Class == Settings) {
+	if signer != nil {
+		checkKey(p, *signer, add)
+		if signer.RetiredAfter > 0 {
+			add(CodeKeyRetired)
+		}
+	} else if p.Class == Widen || p.Class == Revoke || p.Class == Settings {
 		add(CodeGuardianWidens)
 	}
-	if signer != nil && !signer.May(p.Class) {
-		add(CodeClassNotAllowed)
-	}
-	var expires time.Time
 	if p.Expires != "" {
-		expires, _ = time.Parse(time.RFC3339, p.Expires)
-		if !expires.After(c.Now) {
+		if expires, _ := time.Parse(time.RFC3339, p.Expires); !expires.After(c.Now) {
 			add(CodeExpired)
 		}
 	}
@@ -80,13 +81,7 @@ func Check(p Patch, digest string, signer *Key, c Context) []string {
 		if signer != nil {
 			maxTTL = signer.MaxTTL
 		}
-		switch {
-		case p.Expires == "":
-			add(CodeExpiryRequired)
-		case expires.Sub(c.Now) > maxTTL:
-			add(CodeTTLTooLong)
-		}
-		checkEvidence(p, c, add)
+		checkGuardian(p, maxTTL, c.Now, c.Evidence, c.RequireVerified, add)
 		if p.SelfTest == nil || len(p.SelfTest.Deny)+len(p.SelfTest.Allow) == 0 {
 			add(CodeSelfTestRequired)
 		}
@@ -120,19 +115,61 @@ func Check(p Patch, digest string, signer *Key, c Context) []string {
 	return codes
 }
 
-func checkEvidence(p Patch, c Context, add func(string)) {
+// RecordedLeeway absorbs the gap between the checker's clock and the
+// time the journal gives the patch record.
+const RecordedLeeway = time.Minute
+
+// Recheck returns the codes that still apply to a patch read back from
+// the journal at seq, recorded at time at. It holds whoever wrote the
+// record: the key's classes and retirement, and for a guardian key the
+// bounds of R-7, R-8 and R-9 measured from the record's time. evidence
+// returns only decision records before seq.
+func Recheck(p Patch, signer Key, seq int64, at time.Time, evidence func(seq int64) (record.Decision, bool)) []string {
+	var codes []string
+	add := func(code string) {
+		if !slices.Contains(codes, code) {
+			codes = append(codes, code)
+		}
+	}
+	checkKey(p, signer, add)
+	if signer.RetiredAfter > 0 && seq > signer.RetiredAfter {
+		add(CodeKeyRetired)
+	}
+	if signer.Role == RoleGuardian {
+		checkGuardian(p, signer.MaxTTL+RecordedLeeway, at, evidence, false, add)
+	}
+	return codes
+}
+
+func checkKey(p Patch, k Key, add func(string)) {
+	if k.Role == RoleGuardian && (p.Class == Widen || p.Class == Revoke || p.Class == Settings) {
+		add(CodeGuardianWidens)
+	}
+	if !k.May(p.Class) {
+		add(CodeClassNotAllowed)
+	}
+}
+
+func checkGuardian(p Patch, maxTTL time.Duration, now time.Time, evidence func(int64) (record.Decision, bool), requireVerified bool, add func(string)) {
+	expires, err := time.Parse(time.RFC3339, p.Expires)
+	switch {
+	case p.Expires == "" || err != nil:
+		add(CodeExpiryRequired)
+	case expires.Sub(now) > maxTTL:
+		add(CodeTTLTooLong)
+	}
 	if len(p.Evidence) == 0 {
 		add(CodeEvidenceRequired)
 		return
 	}
 	agents := map[string]bool{}
 	for _, seq := range p.Evidence {
-		d, ok := c.Evidence(seq)
+		d, ok := evidence(seq)
 		if !ok {
 			add(CodeEvidenceUnknown)
 			continue
 		}
-		if d.Reason == "unauthenticated" || d.Actor.Grade == "unknown" || (c.RequireVerified && d.Actor.Grade != identity.GradeVerified) {
+		if d.Reason == "unauthenticated" || d.Actor.Grade == identity.GradeUnknown || (requireVerified && d.Actor.Grade != identity.GradeVerified) {
 			add(CodeEvidenceUnproven)
 			continue
 		}
@@ -189,7 +226,7 @@ func Replay(before, after *policy.State, recs []record.Decision, tier func(s *po
 		if !d.Readable || d.Reason == "unauthenticated" {
 			continue
 		}
-		at, err := time.Parse("2006-01-02T15:04:05.000Z", d.TS)
+		at, err := time.Parse(record.TimeLayout, d.TS)
 		if err != nil {
 			continue
 		}
