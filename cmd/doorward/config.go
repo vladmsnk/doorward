@@ -1,0 +1,150 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"regexp"
+	"time"
+
+	"github.com/vladmsnk/doorward/internal/domain/patch"
+	"github.com/vladmsnk/doorward/internal/domain/record"
+)
+
+// Config is doorward.json. Unknown members are refused, so a misspelt
+// setting is an error, not a silent default.
+type Config struct {
+	Listen         string          `json:"listen"`
+	UIListen       string          `json:"ui_listen"`
+	PublicURL      string          `json:"public_url"`
+	DatabaseURLEnv string          `json:"database_url_env"`
+	Identity       *IdentityConfig `json:"identity"`
+	Servers        []ServerConfig  `json:"servers"`
+	Keys           []KeyConfig     `json:"keys"`
+	ProposalTTL    string          `json:"proposal_ttl"`
+	Guardian       *GuardianConfig `json:"guardian"`
+}
+
+type IdentityConfig struct {
+	Issuer  string `json:"issuer"`
+	JWKSURL string `json:"jwks_url"`
+}
+
+type ServerConfig struct {
+	Name             string `json:"name"`
+	Upstream         string `json:"upstream"`
+	CredentialEnv    string `json:"credential_env"`
+	CredentialPrefix string `json:"credential_prefix"`
+}
+
+type KeyConfig struct {
+	KID       string   `json:"kid"`
+	Role      string   `json:"role"`
+	Classes   []string `json:"classes"`
+	PublicKey string   `json:"public_key"`
+	MaxTTL    string   `json:"max_ttl"`
+}
+
+// GuardianConfig names the agent the guardian acts as; see spec/guardian.md.
+type GuardianConfig struct {
+	Agent string `json:"agent"`
+}
+
+// ToolServer is the reserved name of doorward's own tool server.
+const ToolServer = "doorward"
+
+var serverName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
+func loadConfig(path string) (*Config, error) {
+	raw, err := os.ReadFile(path) //nolint:gosec // the operator names the file
+	if err != nil {
+		return nil, err
+	}
+	var c Config
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&c); err != nil {
+		return nil, fmt.Errorf("config %s: %w", path, err)
+	}
+	if err := c.check(); err != nil {
+		return nil, fmt.Errorf("config %s: %w", path, err)
+	}
+	return &c, nil
+}
+
+func (c *Config) check() error {
+	if c.Listen == "" {
+		c.Listen = ":8080"
+	}
+	if c.UIListen == "" {
+		c.UIListen = "127.0.0.1:8081"
+	}
+	if c.DatabaseURLEnv == "" {
+		c.DatabaseURLEnv = "DOORWARD_DATABASE_URL"
+	}
+	if c.ProposalTTL == "" {
+		c.ProposalTTL = "1h"
+	}
+	if _, err := time.ParseDuration(c.ProposalTTL); err != nil {
+		return fmt.Errorf("proposal_ttl: %w", err)
+	}
+	if u, err := url.Parse(c.PublicURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return errors.New("public_url: an http or https URL is required")
+	}
+	if c.Identity != nil && (c.Identity.Issuer == "" || c.Identity.JWKSURL == "") {
+		return errors.New("identity: issuer and jwks_url are both required")
+	}
+	seen := map[string]bool{}
+	for _, s := range c.Servers {
+		if !serverName.MatchString(s.Name) || s.Name == ToolServer || seen[s.Name] {
+			return fmt.Errorf("server %q: a unique lower-case name other than %q is required", s.Name, ToolServer)
+		}
+		seen[s.Name] = true
+		if u, err := url.Parse(s.Upstream); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return fmt.Errorf("server %s: upstream must be an http or https URL", s.Name)
+		}
+	}
+	if _, err := patch.KeysOf(c.trust()); err != nil {
+		return fmt.Errorf("keys: %w", err)
+	}
+	for _, k := range c.Keys {
+		if k.MaxTTL != "" {
+			if _, err := time.ParseDuration(k.MaxTTL); err != nil {
+				return fmt.Errorf("key %s: max_ttl: %w", k.KID, err)
+			}
+		}
+	}
+	return nil
+}
+
+func (c *Config) trust() []record.TrustKey {
+	var out []record.TrustKey
+	for _, k := range c.Keys {
+		classes := k.Classes
+		if classes == nil {
+			classes = []string{}
+		}
+		ttl, _ := time.ParseDuration(k.MaxTTL)
+		if k.Role == patch.RoleGuardian && ttl == 0 {
+			ttl = time.Hour
+		}
+		out = append(out, record.TrustKey{KID: k.KID, Role: k.Role, Classes: classes, PublicKey: k.PublicKey, MaxTTLS: int64(ttl.Seconds())})
+	}
+	return out
+}
+
+func (c *Config) serverNames() []string {
+	names := []string{ToolServer}
+	for _, s := range c.Servers {
+		names = append(names, s.Name)
+	}
+	return names
+}
+
+func (c *Config) proposalTTL() time.Duration {
+	d, _ := time.ParseDuration(c.ProposalTTL)
+	return d
+}

@@ -39,6 +39,8 @@ type Config struct {
 	Client    *http.Client
 	Now       func() time.Time
 	Health    func(context.Context) error
+	// Version gives the rule set version in force, shown by /healthz.
+	Version func() string
 }
 
 type Handler struct {
@@ -86,7 +88,11 @@ func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "journal unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	_, _ = io.WriteString(w, "ok\n")
+	version := ""
+	if h.cfg.Version != nil {
+		version = " rules " + h.cfg.Version()
+	}
+	_, _ = io.WriteString(w, "ok"+version+"\n")
 }
 
 func (h *Handler) mcp(w http.ResponseWriter, r *http.Request) {

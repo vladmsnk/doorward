@@ -10,7 +10,13 @@ The HTTP front doorward puts before each configured server. Packages
 |---|---|
 | `/mcp/<server>` | MCP Streamable HTTP for that server. Any other server name is `404` and not forwarded (P-2) |
 | `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp/<server>` | RFC 9728 metadata, when an issuer is configured |
-| `/healthz` | `200` while the journal accepts appends, else `503` |
+| `/healthz` | `200` and the rule set version in force while the journal accepts appends, else `503` |
+
+## Rule set
+
+The gateway re-reads `patch` and `trust` records every 2 s, so a patch
+accepted by another instance or with `doorward patch submit` takes effect
+within 2 s; `/healthz` shows when.
 
 ## Steps for one request
 
