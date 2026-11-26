@@ -19,9 +19,13 @@ import (
 	"github.com/vladmsnk/doorward/internal/domain/record"
 )
 
-type staticRules struct{ s *policy.State }
+type staticRules struct {
+	s   *policy.State
+	err error
+}
 
-func (r staticRules) Current() *policy.State { return r.s }
+func (r *staticRules) Current() *policy.State { return r.s }
+func (r *staticRules) Err() error             { return r.err }
 
 type fakeVerifier struct{}
 
@@ -35,6 +39,7 @@ func (fakeVerifier) Verify(_ context.Context, _, tok string) (identity.Claims, e
 var t0 = time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
 
 type fixture struct {
+	rules *staticRules
 	g     *Gateway
 	store *memstore.Store
 	state *policy.State
@@ -52,7 +57,8 @@ func setup(t *testing.T, verifier Verifier) fixture {
 	s.Rules = []policy.Active{{ID: "p/0", Rule: policy.Rule{Agent: "deploy-bot", Server: "jenkins", Ops: []string{"triggerBuild"}, Objects: []string{"run-tests"}, Effect: policy.Allow}}}
 	n := 0
 	newID := func() string { n++; return fmt.Sprintf("%016x", n) }
-	return fixture{g: New(j, cat, staticRules{s}, verifier, func() time.Time { return t0 }, newID), store: store, state: s}
+	rules := &staticRules{s: s}
+	return fixture{rules: rules, g: New(j, cat, rules, verifier, func() time.Time { return t0 }, newID), store: store, state: s}
 }
 
 func build(job string) string {
@@ -189,5 +195,18 @@ func TestObjectThatAFoldingUpstreamReadsDifferently(t *testing.T) {
 		if d := lastDecision(t, f.store); d.Effect != policy.Deny || d.Reason != policy.ReasonObjectBad {
 			t.Errorf("%s: %+v", args, d)
 		}
+	}
+}
+
+func TestStaleRulesFailClosed(t *testing.T) {
+	f := setup(t, nil)
+	f.rules.err = errors.New("refresh failed")
+	if v := f.g.Decide(context.Background(), Request{Server: "jenkins", HTTPMethod: "POST", Body: []byte(build("run-tests"))}); !v.Forward {
+		t.Fatal("observe mode forwards whatever the rule set's state")
+	}
+	f.state.Modes["jenkins"] = policy.Enforce
+	v := f.g.Decide(context.Background(), Request{Server: "jenkins", HTTPMethod: "POST", Body: []byte(build("run-tests"))})
+	if v.Forward || v.Status != 503 || lastDecision(t, f.store).Reason != ReasonRulesStale {
+		t.Fatalf("enforce mode must refuse while the rule set is stale (F-13): %+v", v)
 	}
 }

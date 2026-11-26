@@ -106,7 +106,12 @@ func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[st
 	if err != nil {
 		return err
 	}
-	front := httpgw.New(gw, httpgw.Config{Servers: servers, PublicURL: cfg.PublicURL, Issuer: issuer, Client: client, Now: now, Health: a.db.Ping,
+	front := httpgw.New(gw, httpgw.Config{Servers: servers, PublicURL: cfg.PublicURL, Issuer: issuer, Client: client, Now: now, Health: func(ctx context.Context) error {
+		if err := a.rules.Err(); err != nil {
+			return err
+		}
+		return a.db.Ping(ctx)
+	},
 		Version: func() string { return a.rules.Current().Version }})
 	return run(ctx, log, a, []listener{{name: "gateway", addr: cfg.Listen, handler: front}, {name: "ui", addr: cfg.UIListen, handler: pages},
 		{name: "tools", ln: toolsLn, handler: tools}}, ready)

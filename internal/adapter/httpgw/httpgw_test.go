@@ -26,6 +26,7 @@ import (
 type rules struct{ s *policy.State }
 
 func (r rules) Current() *policy.State { return r.s }
+func (r rules) Err() error             { return nil }
 
 type seen struct {
 	mu      sync.Mutex

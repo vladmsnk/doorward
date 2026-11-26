@@ -14,3 +14,4 @@
 | F-10 | Arguments hold a number that is not exact | Forward; `withheld` | Refuse |
 | F-11 | Guardian cannot reach the gateway | No proposals; nothing else changes | Same |
 | F-12 | Model endpoint fails | Proposal without the explanation | Same |
+| F-13 | The rule set cannot be refreshed (a patch record does not verify, the database is unreachable) | Forward; `/healthz` 503 | Refuse `503`, record `rules_stale`: a narrowing or revoking patch may be missing |

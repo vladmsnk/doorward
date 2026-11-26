@@ -43,9 +43,12 @@ says what breaks without it.
   `classes: ["observe"]` it can only add watch rules; add `narrow` only
   when people have signed its proposals unchanged for a while. It can
   never sign `widen`, `revoke` or `settings` (R-7).
-- Changing `keys` writes a new trust record at the next start. Patches
-  signed by a removed key stay valid in the journal; revoke their rules
-  with a `revoke` patch if needed.
+- The configuration is the only source of trust. To retire a key, keep
+  it in `keys` with `"classes": []`: the patches it signed still verify,
+  and it can sign nothing new. Removing it outright stops doorward from
+  starting while patches it signed are in the journal.
+- Verify exports with `doorward-verify --keys doorward.json export.jsonl`,
+  so the check does not trust keys the journal brings itself.
 
 ## Pages
 

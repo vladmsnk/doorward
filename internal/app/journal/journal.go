@@ -3,6 +3,7 @@ package journal
 
 import (
 	"context"
+	"errors"
 	"io"
 	"time"
 
@@ -10,9 +11,12 @@ import (
 )
 
 // Store keeps lines in order. Append calls seal with the last record's
-// seq and hash while it holds the only right to append.
+// seq and hash while it holds the only right to append. AppendUnless does
+// the same but fails with ErrConflict, appending nothing, when a record of
+// one of kinds was appended after seq after.
 type Store interface {
 	Append(ctx context.Context, seal func(lastSeq int64, lastHash string) ([]byte, error)) error
+	AppendUnless(ctx context.Context, kinds []string, after int64, seal func(lastSeq int64, lastHash string) ([]byte, error)) error
 	Scan(ctx context.Context, after int64, kinds []string, fn func(line []byte) error) error
 	Get(ctx context.Context, seq int64) ([]byte, error)
 }
@@ -31,6 +35,18 @@ func New(store Store, now func() time.Time) *Journal {
 func (j *Journal) Append(ctx context.Context, r record.Record) error {
 	ts := j.now()
 	return j.store.Append(ctx, func(lastSeq int64, lastHash string) ([]byte, error) {
+		return record.Seal(r, lastSeq, lastHash, ts)
+	})
+}
+
+// ErrConflict: a record AppendUnless guards against was appended first.
+var ErrConflict = errors.New("journal: a newer record of that kind exists")
+
+// AppendUnless appends r only if no record of kinds was appended after
+// seq after.
+func (j *Journal) AppendUnless(ctx context.Context, kinds []string, after int64, r record.Record) error {
+	ts := j.now()
+	return j.store.AppendUnless(ctx, kinds, after, func(lastSeq int64, lastHash string) ([]byte, error) {
 		return record.Seal(r, lastSeq, lastHash, ts)
 	})
 }

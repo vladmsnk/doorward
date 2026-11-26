@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/vladmsnk/doorward/internal/app/journal"
 	"github.com/vladmsnk/doorward/internal/domain/record"
 )
 
@@ -79,6 +80,12 @@ func (db *DB) Close() { db.pool.Close() }
 func (db *DB) Ping(ctx context.Context) error { return db.pool.Ping(ctx) }
 
 func (db *DB) Append(ctx context.Context, seal func(lastSeq int64, lastHash string) ([]byte, error)) error {
+	return db.AppendUnless(ctx, nil, 0, seal)
+}
+
+// AppendUnless appends under the journal lock, unless a record of kinds
+// was appended after seq after; kinds empty means no condition.
+func (db *DB) AppendUnless(ctx context.Context, kinds []string, after int64, seal func(lastSeq int64, lastHash string) ([]byte, error)) error {
 	tx, err := db.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("pg: %w", err)
@@ -86,6 +93,15 @@ func (db *DB) Append(ctx context.Context, seal func(lastSeq int64, lastHash stri
 	defer func() { _ = tx.Rollback(ctx) }()
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", journalLock); err != nil {
 		return fmt.Errorf("pg: lock: %w", err)
+	}
+	if len(kinds) > 0 {
+		var newer bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM doorward_journal WHERE seq > $1 AND kind = ANY($2))", after, kinds).Scan(&newer); err != nil {
+			return fmt.Errorf("pg: condition: %w", err)
+		}
+		if newer {
+			return journal.ErrConflict
+		}
 	}
 	seq, hash := int64(0), record.Genesis
 	err = tx.QueryRow(ctx, "SELECT seq, hash FROM doorward_journal ORDER BY seq DESC LIMIT 1").Scan(&seq, &hash)

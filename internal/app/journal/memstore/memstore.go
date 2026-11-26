@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/vladmsnk/doorward/internal/app/journal"
 	"github.com/vladmsnk/doorward/internal/domain/record"
 )
 
@@ -24,6 +25,22 @@ type Store struct {
 func (s *Store) Append(_ context.Context, seal func(int64, string) ([]byte, error)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.appendLocked(seal)
+}
+
+// AppendUnless appends unless a record of kinds lies after seq after.
+func (s *Store) AppendUnless(_ context.Context, kinds []string, after int64, seal func(int64, string) ([]byte, error)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := after; i < int64(len(s.kinds)); i++ {
+		if slices.Contains(kinds, s.kinds[i]) {
+			return journal.ErrConflict
+		}
+	}
+	return s.appendLocked(seal)
+}
+
+func (s *Store) appendLocked(seal func(int64, string) ([]byte, error)) error {
 	if s.Fail != nil {
 		return s.Fail
 	}

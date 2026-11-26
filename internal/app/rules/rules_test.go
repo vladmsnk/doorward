@@ -122,7 +122,7 @@ func TestSubmitRecordsBeforeApplying(t *testing.T) {
 		t.Fatal("rule not active")
 	}
 	again, _ := g.r.Submit(ctx, signed(t, widen(), "anna", g.anna))
-	if again.Status != StatusRefused || !slices.Contains(again.Problems, "already_accepted") {
+	if again.Status != StatusRefused || !slices.Contains(again.Problems, CodeAlreadyAccepted) {
 		t.Fatalf("%+v", again)
 	}
 }
@@ -231,5 +231,74 @@ func TestProposeAndReplay(t *testing.T) {
 	bp, _ := patch.Encode(bad)
 	if res, _ := g.r.Propose(ctx, bp, "guardian"); res.Status != StatusRefused || !slices.Contains(res.Problems, patch.CodeAgentNotEvidenced) {
 		t.Fatalf("%+v", res)
+	}
+}
+
+func TestTrustComesFromConfigurationOnly(t *testing.T) {
+	g := setup(t)
+	ctx := context.Background()
+	mallory, malloryPub := key(9)
+	evil := g.config
+	evil.Trust = append([]record.TrustKey{{KID: "mallory", Role: patch.RoleHuman, Classes: []string{patch.Widen}, PublicKey: malloryPub}}, g.config.Trust...)
+	cat, _ := catalog.Load(ctx, g.j)
+	other, err := Load(ctx, g.j, cat, g.props, evil, func() time.Time { return t0 })
+	if err != nil {
+		t.Fatal(err)
+	}
+	everything := patch.Patch{Type: patch.Type, Class: patch.Widen, Issued: t0.Format(time.RFC3339),
+		Rules: []policy.Rule{{Agent: policy.Any, Server: "jenkins", Ops: []string{policy.Any}, Effect: policy.Allow}}}
+	if res, _ := other.Submit(ctx, signed(t, everything, "mallory", mallory)); res.Status != StatusAccepted {
+		t.Fatalf("setup: %+v", res)
+	}
+	if err := g.r.Refresh(ctx); !errors.Is(err, ErrJournal) || g.r.Err() == nil {
+		t.Fatalf("a patch signed by a key this instance does not trust must not apply: %v", err)
+	}
+	if len(g.r.Active()) != 0 {
+		t.Fatal("the foreign patch applied")
+	}
+	if _, err := Load(ctx, g.j, cat, g.props, g.config, func() time.Time { return t0 }); !errors.Is(err, ErrJournal) {
+		t.Fatalf("restart with the real configuration must refuse the journal: %v", err)
+	}
+}
+
+func TestGuardianWidenInTheJournalIsRefused(t *testing.T) {
+	g := setup(t)
+	ctx := context.Background()
+	payload, _ := patch.Encode(widen())
+	jws := patch.Sign(payload, "guardian", g.guard)
+	before := g.r.Current()
+	after := patch.Apply(before, widen(), patch.Digest(payload))
+	_ = g.j.Append(ctx, &record.Patch{Digest: patch.Digest(payload), JWS: jws, KID: "guardian", Class: patch.Widen, RulesBefore: before.Version, RulesAfter: after.Version})
+	cat, _ := catalog.Load(ctx, g.j)
+	if _, err := Load(ctx, g.j, cat, g.props, g.config, func() time.Time { return t0 }); !errors.Is(err, ErrJournal) {
+		t.Fatalf("R-7 must hold for patches read from the journal: %v", err)
+	}
+}
+
+func TestConcurrentSubmitsKeepOneVersionChain(t *testing.T) {
+	g := setup(t)
+	ctx := context.Background()
+	cat, _ := catalog.Load(ctx, g.j)
+	b, err := Load(ctx, g.j, cat, g.props, g.config, func() time.Time { return t0 })
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = b.Refresh(ctx)
+	if res, _ := g.r.Submit(ctx, signed(t, widen(), "anna", g.anna)); res.Status != StatusAccepted {
+		t.Fatal(res)
+	}
+	second := widen()
+	second.Rules[0].Ops = []string{"getBuild"}
+	b.mu.Lock()
+	_, err = b.submit(ctx, signed(t, second, "anna", g.anna))
+	b.mu.Unlock()
+	if !errors.Is(err, journal.ErrConflict) {
+		t.Fatalf("a submit behind another instance's patch must not append: %v", err)
+	}
+	if res, err := b.Submit(ctx, signed(t, second, "anna", g.anna)); err != nil || res.Status != StatusAccepted {
+		t.Fatalf("%v %+v", err, res)
+	}
+	if again, err := Load(ctx, g.j, cat, g.props, g.config, func() time.Time { return t0 }); err != nil || len(again.Active()) != 2 {
+		t.Fatalf("restart after concurrent submits: %v", err)
 	}
 }

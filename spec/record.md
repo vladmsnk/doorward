@@ -35,7 +35,7 @@ adds members and raises `schema`.)
 | `rules` | hex string | Rule set version the decision was made under |
 | `effect` | string | `allow` or `deny` |
 | `rule` | string | Deciding rule id; empty for default deny and protocol |
-| `reason` | string | `allowed`, `protocol`, `not_allowed`, `denied_by_rule`, `identity_not_verified`, `unreadable`, `args_not_exact`, `object_invalid`; `unauthenticated` when an issuer is configured and the token is missing or invalid (answered `401` before any rule) |
+| `reason` | string | `allowed`, `protocol`, `not_allowed`, `denied_by_rule`, `identity_not_verified`, `unreadable`, `args_not_exact`, `object_invalid`, `rules_stale`; `unauthenticated` when an issuer is configured and the token is missing or invalid (answered `401` before any rule) |
 | `enforced` | bool | Whether the server was in enforce mode |
 | `forwarded` | bool | Whether the request went upstream |
 | `watch` | array of strings | Observe rules that matched |

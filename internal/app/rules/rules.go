@@ -68,6 +68,7 @@ type Rules struct {
 	revoked   map[string]bool
 	lastSeq   int64
 	servers   map[string]bool
+	failed    atomic.Pointer[error]
 }
 
 var ErrJournal = errors.New("rules: a patch record does not verify")
@@ -81,10 +82,12 @@ func Load(ctx context.Context, j *journal.Journal, cat *catalog.Catalog, props P
 		r.servers[s] = true
 	}
 	r.state.Store(policy.Genesis())
-	if err := r.refresh(ctx); err != nil {
+	keys, err := patch.KeysOf(cfg.Trust)
+	if err != nil {
 		return nil, err
 	}
-	if _, err := patch.KeysOf(cfg.Trust); err != nil {
+	r.keys = keys
+	if err := r.refresh(ctx); err != nil {
 		return nil, err
 	}
 	if !r.haveTrust || !sameTrust(r.trust, cfg.Trust) {
@@ -106,11 +109,27 @@ func sameTrust(a, b []record.TrustKey) bool {
 
 func (r *Rules) Current() *policy.State { return r.state.Load() }
 
-// Refresh reads patch and trust records another instance appended.
+// Refresh reads patch and trust records another instance appended. Until
+// a refresh succeeds again, Err returns its error.
 func (r *Rules) Refresh(ctx context.Context) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.refresh(ctx)
+	err := r.refresh(ctx)
+	if err != nil {
+		r.failed.Store(&err)
+	} else {
+		r.failed.Store(nil)
+	}
+	return err
+}
+
+// Err is the error of the last failed refresh: the rule set in force may
+// be missing patches, so enforce mode refuses calls (F-13).
+func (r *Rules) Err() error {
+	if p := r.failed.Load(); p != nil {
+		return *p
+	}
+	return nil
 }
 
 func (r *Rules) refresh(ctx context.Context) error {
@@ -120,15 +139,14 @@ func (r *Rules) refresh(ctx context.Context) error {
 			return err
 		}
 		if h.Kind == record.KindTrust {
+			// A trust record documents the keys an instance was configured
+			// with; it grants nothing. Patches are verified with the keys of
+			// this instance's configuration only (T-6).
 			var t record.Trust
 			if err := record.DecodeAs(line, &t); err != nil {
 				return err
 			}
-			keys, err := patch.KeysOf(t.Keys)
-			if err != nil {
-				return fmt.Errorf("%w: trust record %d", ErrJournal, h.Seq)
-			}
-			r.keys, r.trust, r.haveTrust = keys, t.Keys, true
+			r.trust, r.haveTrust = t.Keys, true
 		} else {
 			var pr record.Patch
 			if err := record.DecodeAs(line, &pr); err != nil {
@@ -146,11 +164,14 @@ func (r *Rules) refresh(ctx context.Context) error {
 func (r *Rules) replayRecord(pr record.Patch) error {
 	payload, kid, err := patch.Open(pr.JWS, r.keys)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: signed by %q, not a configured key", err, pr.KID)
 	}
 	p, err := patch.Parse(payload)
 	if err != nil {
 		return err
+	}
+	if k := r.keys[kid]; k.Role == patch.RoleGuardian && (p.Class == patch.Widen || p.Class == patch.Revoke || p.Class == patch.Settings) {
+		return errors.New("a guardian key signed a patch that widens (R-7)")
 	}
 	s := r.Current()
 	if patch.Digest(payload) != pr.Digest || kid != pr.KID || p.Class != pr.Class || s.Version != pr.RulesBefore {
@@ -210,9 +231,21 @@ var openCodes = map[error]string{patch.ErrSignature: patch.CodeBadSignature, pat
 func (r *Rules) Submit(ctx context.Context, jws string) (Result, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if err := r.refresh(ctx); err != nil {
-		return Result{}, err
+	for attempt := 0; ; attempt++ {
+		if err := r.refresh(ctx); err != nil {
+			return Result{}, err
+		}
+		res, err := r.submit(ctx, jws)
+		if !errors.Is(err, journal.ErrConflict) || attempt == 4 {
+			return res, err
+		}
 	}
+}
+
+// submit appends the patch record only if no patch or trust record was
+// appended since the last refresh, so rules_before is the version in
+// force for every instance (R-6).
+func (r *Rules) submit(ctx context.Context, jws string) (Result, error) {
 	payload, kid, err := patch.Open(jws, r.keys)
 	if err != nil {
 		for e, code := range openCodes {
@@ -228,7 +261,7 @@ func (r *Rules) Submit(ctx context.Context, jws string) (Result, error) {
 		return refused(digest, parseCode(err)), nil
 	}
 	if _, ok := r.accepted[digest]; ok {
-		return refused(digest, "already_accepted"), nil
+		return refused(digest, CodeAlreadyAccepted), nil
 	}
 	key := r.keys[kid]
 	if codes := patch.Check(p, digest, &key, r.context(ctx)); len(codes) > 0 {
@@ -237,7 +270,7 @@ func (r *Rules) Submit(ctx context.Context, jws string) (Result, error) {
 	before := r.Current()
 	next := patch.Apply(before, p, digest)
 	rec := &record.Patch{Digest: digest, JWS: jws, KID: kid, Class: p.Class, RulesBefore: before.Version, RulesAfter: next.Version}
-	if err := r.j.Append(ctx, rec); err != nil {
+	if err := r.j.AppendUnless(ctx, []string{record.KindPatch, record.KindTrust}, r.lastSeq, rec); err != nil {
 		return Result{}, err
 	}
 	r.accept(p, digest, next)
@@ -249,6 +282,9 @@ func (r *Rules) Submit(ctx context.Context, jws string) (Result, error) {
 	}
 	return Result{Status: StatusAccepted, Digest: digest, Seq: rec.Seq}, nil
 }
+
+// CodeAlreadyAccepted refuses a patch that was accepted before.
+const CodeAlreadyAccepted = "already_accepted"
 
 func parseCode(err error) string {
 	if errors.Is(err, patch.ErrEmpty) {
@@ -271,6 +307,9 @@ func (r *Rules) Propose(ctx context.Context, payload []byte, proposer string) (R
 	}
 	r.mu.Lock()
 	codes := patch.Check(p, digest, nil, r.context(ctx))
+	if _, ok := r.accepted[digest]; ok {
+		codes = append(codes, CodeAlreadyAccepted)
+	}
 	r.mu.Unlock()
 	status := StatusPending
 	if len(codes) > 0 {

@@ -34,7 +34,12 @@ the payload.
 
 ## Keys
 
-Configured, written to the journal as a `trust` record.
+Configured. The configuration is the only source of trust: a patch
+record, also one read back from the journal, counts only if it verifies
+with a configured key, and a guardian key never widens there either. A
+`trust` record documents what an instance was configured with and grants
+nothing. A retired key stays in the configuration with no classes, so the
+patches it signed still verify while it signs nothing new.
 
 | Role | May sign | Fixed limits |
 |---|---|---|
@@ -78,7 +83,9 @@ from the `patch` records.
 ## Accepting
 
 1. Check; refuse with codes.
-2. Append a `patch` record with `rules_before` and `rules_after`.
+2. Append a `patch` record with `rules_before` and `rules_after`, under
+   the journal lock and only if no `patch` or `trust` record was appended
+   since the rule set was last read; otherwise read it again and retry.
 3. Only then does the gateway use the new rule set.
 
 ## Replay

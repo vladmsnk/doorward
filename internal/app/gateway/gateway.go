@@ -19,9 +19,10 @@ import (
 	"github.com/vladmsnk/doorward/internal/domain/record"
 )
 
-// Rules gives the rule set in force.
+// Rules gives the rule set in force, and the error of its last refresh.
 type Rules interface {
 	Current() *policy.State
+	Err() error
 }
 
 // Verifier checks a bearer token against the configured issuer, with
@@ -29,6 +30,10 @@ type Rules interface {
 type Verifier interface {
 	Verify(ctx context.Context, server, token string) (identity.Claims, error)
 }
+
+// ReasonRulesStale: enforce mode refused a call because the rule set could
+// not be refreshed, so a patch may be missing (F-13).
+const ReasonRulesStale = "rules_stale"
 
 const (
 	appendDeadline = 2 * time.Second
@@ -96,6 +101,10 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 	} else {
 		d = policy.Decide(call, state, g.now())
 	}
+	stale := d.Enforced && g.rules.Err() != nil
+	if stale {
+		d = policy.Decision{Effect: policy.Deny, Reason: ReasonRulesStale, Enforced: true}
+	}
 	forward := authErr == nil && (!d.Enforced || d.Effect == policy.Allow)
 	rec := &record.Decision{
 		Attempt: g.newID(), Server: r.Server, Method: m.Method, Op: m.Op, Object: call.Object, Tier: call.Tier,
@@ -114,6 +123,8 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 	switch {
 	case authErr != nil:
 		v.Status, v.Unauthenticated = 401, true
+	case stale:
+		v.Status, v.Body = 503, []byte("doorward: rule set could not be refreshed\n")
 	case forward:
 		v.Forward = true
 		v.InjectCredential = d.Enforced
