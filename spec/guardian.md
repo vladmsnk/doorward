@@ -23,12 +23,14 @@ human-signed `widen` patch for these tools.
 ## Detectors
 
 Pure functions of the decision records in a window and the rule set.
+Defaults: `burst_count` 30, `burst_window` 5 min, `burst_ratio` 10,
+`probe_count` 5, `ttl` 1 h. Protocol calls are not counted.
 
 | Detector | Finding when | Proposed patch |
 |---|---|---|
 | `burst` | One agent calls one operation on one server more than `burst_count` times within `burst_window`, and more than `burst_ratio` times its average for such a window over the previous day | `narrow`: deny that agent that operation |
-| `probing` | One agent gets `probe_count` or more `deny` decisions within the window | `narrow`: deny that agent every operation on that server |
-| `critical` | An agent's call to a `critical` or `unconfirmed` operation is denied | `narrow`: deny that agent that operation |
+| `probing` | One agent that holds an allow rule on a server gets `probe_count` or more `deny` decisions there within the window (before a baseline is signed every call is a deny, so agents without a grant are not counted) | `narrow`: deny that agent every operation on that server |
+| `critical` | An agent's call to an operation confirmed `critical` is denied (unconfirmed operations are denied by default and would flood this) | `narrow`: deny that agent that operation |
 
 Each proposal has `expires` = now + `ttl` (default 1 h), `evidence` =
 the records behind it (at most 50), and a self-test: the offending call
