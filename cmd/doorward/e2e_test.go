@@ -25,7 +25,8 @@ import (
 func fakeJenkins(t *testing.T) *httptest.Server {
 	tools := `[{"name":"getJobs","description":"List jobs","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}},
 	 {"name":"triggerBuild","description":"Trigger a build","inputSchema":{"type":"object","properties":{"jobFullName":{"type":"string"}}}},
-	 {"name":"deleteJob","description":"Delete a job","inputSchema":{"type":"object"},"annotations":{"destructiveHint":true}}]`
+	 {"name":"replayBuild","description":"Replay a Pipeline build with optionally modified script(s)","inputSchema":{"type":"object"}},
+	 {"name":"brandNewTool","description":"Not in any profile","inputSchema":{"type":"object"}}]`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var m struct {
 			ID     json.RawMessage `json:"id"`
@@ -190,20 +191,18 @@ func TestEndToEndObserveThenRules(t *testing.T) {
 		t.Fatalf("%+v", last)
 	}
 
-	var digests = map[string]string{}
-	var cat record.Catalog
-	for _, l := range strings.Split(strings.TrimSpace(e.cmd("", "export", "--config", e.config)), "\n") {
-		if record.DecodeAs([]byte(l), &cat) == nil {
-			for _, tool := range cat.Tools {
-				digests[tool.Name] = tool.Digest
-			}
-		}
+	settings := e.cmd("", "catalog", "draft", "--config", e.config, "--server", "jenkins", "--profile", "../../profiles/jenkins.json")
+	if !strings.Contains(settings, `"object_arg": "jobFullName"`) || strings.Contains(settings, "brandNewTool") {
+		t.Fatalf("catalog draft: %s", settings)
 	}
-	settings := fmt.Sprintf(`{"type":"doorward.patch.v1","class":"settings","issued":%q,"catalog":[
-	 {"server":"jenkins","op":"triggerBuild","digest":%q,"tier":"write","object_arg":"jobFullName"},
-	 {"server":"jenkins","op":"getJobs","digest":%q,"tier":"read"}]}`, time.Now().UTC().Format(time.RFC3339), digests["triggerBuild"], digests["getJobs"])
 	if res := e.signSubmit(settings); !strings.Contains(res, `"accepted"`) {
 		t.Fatalf("settings: %s", res)
+	}
+	e.call("deploy-bot", `{"jsonrpc":"2.0","id":31,"method":"tools/call","params":{"name":"triggerBuild","arguments":{"jobFullName":"run-tests"}}}`)
+	e.call("deploy-bot", `{"jsonrpc":"2.0","id":32,"method":"tools/call","params":{"name":"replayBuild","arguments":{"jobFullName":"run-tests","mainScript":"x"}}}`)
+	baseline := e.cmd("", "baseline", "draft", "--config", e.config, "--server", "jenkins")
+	if !strings.Contains(baseline, `"run-tests"`) || strings.Contains(baseline, "replayBuild") {
+		t.Fatalf("baseline draft must grant run-tests and leave replayBuild out: %s", baseline)
 	}
 	widen := fmt.Sprintf(`{"type":"doorward.patch.v1","class":"widen","issued":%q,"rules":[
 	 {"agent":"deploy-bot","server":"jenkins","ops":["triggerBuild"],"objects":["run-tests"],"effect":"allow"}]}`, time.Now().UTC().Format(time.RFC3339))

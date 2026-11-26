@@ -17,8 +17,10 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/vladmsnk/doorward/internal/domain/canonical"
+	domcat "github.com/vladmsnk/doorward/internal/domain/catalog"
 	"github.com/vladmsnk/doorward/internal/domain/patch"
 	"github.com/vladmsnk/doorward/internal/domain/record"
 )
@@ -34,6 +36,10 @@ const usage = `usage: doorward <command> [flags]
   patch sign    --key FILE [patch.json]    sign a patch; prints the JWS
   patch submit  --config F [patch.jws]     accept a signed patch
   patch propose --config F [patch.json]    store an unsigned patch for review
+  catalog draft  --config F --server S --profile profiles/jenkins.json
+                                           draft the confirmations of a server's tools
+  baseline draft --config F --server S [--since 168h]
+                                           draft a grant of what agents were seen using
   version
 `
 
@@ -55,8 +61,8 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer, l
 		return errUsage
 	}
 	cmd, rest := args[0], args[1:]
-	if cmd == "patch" && len(rest) > 0 {
-		cmd, rest = "patch "+rest[0], rest[1:]
+	if (cmd == "patch" || cmd == "catalog" || cmd == "baseline") && len(rest) > 0 {
+		cmd, rest = cmd+" "+rest[0], rest[1:]
 	}
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	configPath := fs.String("config", "doorward.json", "configuration file")
@@ -64,6 +70,9 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer, l
 	kid := fs.String("kid", "", "key id")
 	keyOut := fs.String("out", "", "key file to write")
 	keyFile := fs.String("key", "", "signing key file")
+	server := fs.String("server", "", "server name")
+	profilePath := fs.String("profile", "", "service profile")
+	since := fs.Duration("since", 7*24*time.Hour, "how far back to look")
 	if err := fs.Parse(rest); err != nil {
 		return err
 	}
@@ -125,9 +134,75 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer, l
 			}
 			return json.NewEncoder(out).Encode(res)
 		})
+	case "catalog draft":
+		return withApp(func(a *app) error { return catalogDraft(a, *server, *profilePath, out) })
+	case "baseline draft":
+		return withApp(func(a *app) error { return baselineDraft(ctx, a, *server, *since, out) })
 	}
 	fmt.Fprint(out, usage)
 	return errUsage
+}
+
+func catalogDraft(a *app, server, profilePath string, out io.Writer) error {
+	raw, err := os.ReadFile(profilePath) //nolint:gosec // the operator names the file
+	if err != nil {
+		return err
+	}
+	prof, err := domcat.ParseProfile(raw)
+	if err != nil {
+		return err
+	}
+	tools := a.cat.Tools(server)
+	if len(tools) == 0 {
+		return fmt.Errorf("no tool list seen for server %q yet: let a client list its tools through doorward first", server)
+	}
+	confirmed, unknown := domcat.Draft(server, prof, tools)
+	for _, u := range unknown {
+		fmt.Fprintf(os.Stderr, "not in the profile, stays unconfirmed: %s\n", u)
+	}
+	p := patch.Patch{Type: patch.Type, Class: patch.Settings, Issued: now().Format(time.RFC3339), Catalog: confirmed,
+		Note: "Confirmations drafted from profile " + prof.Profile + "; review before signing"}
+	return writePatch(out, p)
+}
+
+func baselineDraft(ctx context.Context, a *app, server string, since time.Duration, out io.Writer) error {
+	from := record.Time(now().Add(-since))
+	var recs []record.Decision
+	err := a.j.Scan(ctx, 0, []string{record.KindDecision}, func(line []byte) error {
+		var d record.Decision
+		if err := record.DecodeAs(line, &d); err != nil {
+			return err
+		}
+		if d.TS >= from {
+			recs = append(recs, d)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	state := a.rules.Current()
+	tier := func(op string) (string, bool) {
+		t, arg := domcat.TierOf(a.cat.Tool(server, op), state.Confirmation(server, op))
+		return t, arg != ""
+	}
+	p, leftOut := patch.Baseline(server, recs, tier, now())
+	for _, op := range leftOut {
+		fmt.Fprintf(os.Stderr, "left out (critical or unconfirmed): %s\n", op)
+	}
+	if len(p.Rules) == 0 {
+		return fmt.Errorf("no read or write calls to %q recorded in the last %s", server, since)
+	}
+	return writePatch(out, p)
+}
+
+func writePatch(out io.Writer, p patch.Patch) error {
+	b, err := json.MarshalIndent(p, "", "  ")
+	if err != nil {
+		return err
+	}
+	_, err = out.Write(append(b, '\n'))
+	return err
 }
 
 func readArg(path string, in io.Reader) ([]byte, error) {
