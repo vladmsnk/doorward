@@ -67,6 +67,9 @@ func (v *Value) Get(name string) *Value {
 	return nil
 }
 
+// NewObject returns an object value with the given members.
+func NewObject(m []Member) *Value { return &Value{kind: Object, members: m} }
+
 // Exact reports whether every number in v has a value its canonical
 // text keeps (P-1).
 func (v *Value) Exact() bool {

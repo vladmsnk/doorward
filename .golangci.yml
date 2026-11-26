@@ -43,11 +43,12 @@ linters:
   exclusions:
     rules:
       # Tests read and write files at paths they build themselves, convert
-      # small counters between integer types, and call their own test
+      # small counters between integer types, seed their own random
+      # generators for repeatable property tests, and call their own test
       # servers at addresses that are variables.
       - path: _test\.go
         linters: [gosec]
-        text: G304|G306|G115|G107|G704
+        text: G304|G306|G115|G107|G704|G404
 
 formatters:
   enable:

@@ -1,0 +1,265 @@
+// Package record defines journal records, their hash and their chain
+// (spec/record.md).
+package record
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/vladmsnk/doorward/internal/domain/canonical"
+)
+
+const Schema = 1
+
+const (
+	KindDecision = "decision"
+	KindOutcome  = "outcome"
+	KindPatch    = "patch"
+	KindTrust    = "trust"
+	KindCatalog  = "catalog"
+	KindGap      = "gap"
+)
+
+// Genesis is the prev of the first record.
+var Genesis = strings.Repeat("0", 64)
+
+type Head struct {
+	Schema int    `json:"schema"`
+	Seq    int64  `json:"seq"`
+	Prev   string `json:"prev"`
+	TS     string `json:"ts"`
+	Kind   string `json:"kind"`
+	Hash   string `json:"hash,omitempty"`
+}
+
+func (h *Head) head() *Head { return h }
+
+// Record is any record kind of this package.
+type Record interface {
+	head() *Head
+	kind() string
+}
+
+type Actor struct {
+	Agent     string `json:"agent"`
+	Principal string `json:"principal"`
+	Client    string `json:"client"`
+	Grade     string `json:"grade"`
+}
+
+type Args struct {
+	Shape    any    `json:"shape"`
+	SHA256   string `json:"sha256,omitempty"`
+	Withheld string `json:"withheld,omitempty"`
+}
+
+type Decision struct {
+	Head
+	Attempt    string   `json:"attempt"`
+	Server     string   `json:"server"`
+	Method     string   `json:"method"`
+	Op         string   `json:"op"`
+	Object     string   `json:"object,omitempty"`
+	Tier       string   `json:"tier"`
+	Readable   bool     `json:"readable"`
+	Unreadable string   `json:"unreadable,omitempty"`
+	Actor      Actor    `json:"actor"`
+	Args       *Args    `json:"args,omitempty"`
+	Rules      string   `json:"rules"`
+	Effect     string   `json:"effect"`
+	Rule       string   `json:"rule"`
+	Reason     string   `json:"reason"`
+	Enforced   bool     `json:"enforced"`
+	Forwarded  bool     `json:"forwarded"`
+	Watch      []string `json:"watch,omitempty"`
+}
+
+type Outcome struct {
+	Head
+	Attempt string `json:"attempt"`
+	Status  string `json:"status"`
+	HTTP    int    `json:"http"`
+	MS      int64  `json:"ms"`
+}
+
+type Patch struct {
+	Head
+	Digest      string `json:"digest"`
+	JWS         string `json:"jws"`
+	KID         string `json:"kid"`
+	Class       string `json:"class"`
+	RulesBefore string `json:"rules_before"`
+	RulesAfter  string `json:"rules_after"`
+}
+
+type TrustKey struct {
+	KID       string   `json:"kid"`
+	Role      string   `json:"role"`
+	Classes   []string `json:"classes"`
+	PublicKey string   `json:"public_key"`
+	MaxTTLS   int64    `json:"max_ttl_s"`
+}
+
+type Trust struct {
+	Head
+	Keys []TrustKey `json:"keys"`
+}
+
+type Tool struct {
+	Name        string `json:"name"`
+	Digest      string `json:"digest"`
+	ReadOnly    bool   `json:"read_only"`
+	Destructive bool   `json:"destructive"`
+}
+
+type Catalog struct {
+	Head
+	Server string `json:"server"`
+	Tools  []Tool `json:"tools"`
+}
+
+type Gap struct {
+	Head
+	Missed int64  `json:"missed"`
+	From   string `json:"from"`
+	To     string `json:"to"`
+}
+
+func (*Decision) kind() string { return KindDecision }
+func (*Outcome) kind() string  { return KindOutcome }
+func (*Patch) kind() string    { return KindPatch }
+func (*Trust) kind() string    { return KindTrust }
+func (*Catalog) kind() string  { return KindCatalog }
+func (*Gap) kind() string      { return KindGap }
+
+// Time formats t as records hold it.
+func Time(t time.Time) string {
+	return t.UTC().Format("2006-01-02T15:04:05.000Z")
+}
+
+// Seal fills r's head as the record after (prevSeq, prevHash) and returns
+// its canonical line.
+func Seal(r Record, prevSeq int64, prevHash string, ts time.Time) ([]byte, error) {
+	h := r.head()
+	*h = Head{Schema: Schema, Seq: prevSeq + 1, Prev: prevHash, TS: Time(ts), Kind: r.kind()}
+	body, err := canonical.Marshal(r)
+	if err != nil {
+		return nil, fmt.Errorf("record: %w", err)
+	}
+	h.Hash = HashOf(body)
+	line, err := canonical.Marshal(r)
+	if err != nil {
+		return nil, fmt.Errorf("record: %w", err)
+	}
+	if _, err := Decode(line); err != nil {
+		h.Hash = ""
+		return nil, err
+	}
+	return line, nil
+}
+
+func HashOf(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+var (
+	ErrNotCanonical = errors.New("record: line is not canonical")
+	ErrHash         = errors.New("record: hash does not match")
+	ErrMembers      = errors.New("record: unknown or missing member")
+	ErrKind         = errors.New("record: unknown kind")
+)
+
+var members = map[string][]string{
+	KindDecision: {"attempt", "server", "method", "op", "object?", "tier", "readable", "unreadable?", "actor", "args?", "rules", "effect", "rule", "reason", "enforced", "forwarded", "watch?"},
+	KindOutcome:  {"attempt", "status", "http", "ms"},
+	KindPatch:    {"digest", "jws", "kid", "class", "rules_before", "rules_after"},
+	KindTrust:    {"keys"},
+	KindCatalog:  {"server", "tools"},
+	KindGap:      {"missed", "from", "to"},
+}
+
+var headMembers = []string{"schema", "seq", "prev", "ts", "kind", "hash"}
+
+// Decode checks one line on its own: canonical, members of its kind, hash.
+// It returns the head; DecodeAs fills a typed record.
+func Decode(line []byte) (Head, error) {
+	v, err := canonical.Parse(line)
+	if err != nil || !v.IsObject() {
+		return Head{}, ErrNotCanonical
+	}
+	again, err := canonical.Encode(v)
+	if err != nil || string(again) != string(line) {
+		return Head{}, ErrNotCanonical
+	}
+	kind := v.Get("kind")
+	if kind == nil || !kind.IsString() {
+		return Head{}, ErrMembers
+	}
+	want, ok := members[kind.Str()]
+	if !ok {
+		return Head{}, ErrKind
+	}
+	if !hasMembers(v, append(append([]string{}, headMembers...), want...)) {
+		return Head{}, ErrMembers
+	}
+	var h Head
+	if err := json.Unmarshal(line, &h); err != nil {
+		return Head{}, ErrMembers
+	}
+	if h.Schema != Schema {
+		return Head{}, ErrMembers
+	}
+	without := v.Members()[:0:0]
+	for _, m := range v.Members() {
+		if m.Name != "hash" {
+			without = append(without, m)
+		}
+	}
+	body, err := canonical.Encode(canonical.NewObject(without))
+	if err != nil || HashOf(body) != h.Hash {
+		return Head{}, ErrHash
+	}
+	return h, nil
+}
+
+func hasMembers(v *canonical.Value, allowed []string) bool {
+	required := map[string]bool{}
+	optional := map[string]bool{}
+	for _, a := range allowed {
+		if name, ok := strings.CutSuffix(a, "?"); ok {
+			optional[name] = true
+		} else {
+			required[name] = true
+		}
+	}
+	found := 0
+	for _, m := range v.Members() {
+		switch {
+		case required[m.Name]:
+			found++
+		case optional[m.Name]:
+		default:
+			return false
+		}
+	}
+	return found == len(required)
+}
+
+// DecodeAs checks a line and decodes it into r, which must be of the
+// line's kind.
+func DecodeAs(line []byte, r Record) error {
+	h, err := Decode(line)
+	if err != nil {
+		return err
+	}
+	if h.Kind != r.kind() {
+		return ErrKind
+	}
+	return json.Unmarshal(line, r)
+}
