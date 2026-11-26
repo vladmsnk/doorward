@@ -38,6 +38,15 @@ type patchRecord struct {
 	RulesAfter  string `json:"rules_after"`
 }
 
+var known = map[string]bool{"decision": true, "outcome": true, "patch": true, "trust": true, "catalog": true, "gap": true}
+
+func schemaOne(raw []byte) bool {
+	var s struct {
+		Schema int `json:"schema"`
+	}
+	return json.Unmarshal(raw, &s) == nil && s.Schema == 1
+}
+
 type report struct {
 	Records, Patches, Decisions int64
 }
@@ -50,12 +59,18 @@ func sum(parts ...[]byte) []byte {
 	return h.Sum(nil)
 }
 
-func verify(r io.Reader) (report, error) {
+// verify checks a journal. With pinned keys, patch signatures are checked
+// against them and trust records grant nothing: a journal cannot bring
+// its own key.
+func verify(r io.Reader, pinned map[string]ed25519.PublicKey) (report, error) {
 	var rep report
 	genesis := sum([]byte("doorward rules v1"))
 	version := hex.EncodeToString(genesis)
 	versions := map[string]bool{version: true}
 	keys := map[string]ed25519.PublicKey{}
+	if pinned != nil {
+		keys = pinned
+	}
 	prev := strings.Repeat("0", 64)
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 1<<20), 16<<20)
@@ -71,8 +86,8 @@ func verify(r io.Reader) (report, error) {
 			return fail("not canonical")
 		}
 		var h head
-		if err := json.Unmarshal(raw, &h); err != nil {
-			return fail("not a record")
+		if err := json.Unmarshal(raw, &h); err != nil || !known[h.Kind] || !schemaOne(raw) {
+			return fail("not a record of a known kind and schema 1")
 		}
 		body, err := canonical(raw, "hash")
 		if err != nil || hex.EncodeToString(sum(body)) != h.Hash {
@@ -88,6 +103,9 @@ func verify(r io.Reader) (report, error) {
 		rep.Records++
 		switch h.Kind {
 		case "trust":
+			if pinned != nil {
+				break
+			}
 			var t struct{ Keys []trustKey }
 			if err := json.Unmarshal(raw, &t); err != nil {
 				return fail("trust record")
@@ -147,13 +165,13 @@ func checkPatch(p patchRecord, keys map[string]ed25519.PublicKey) error {
 	if err1 != nil || err2 != nil || err3 != nil {
 		return errors.New("jws is not base64url")
 	}
-	var jh struct{ Alg, Kid string }
-	if err := json.Unmarshal(rawHead, &jh); err != nil || jh.Alg != "EdDSA" || jh.Kid != p.KID {
+	var jh struct{ Alg, Kid, Typ string }
+	if err := json.Unmarshal(rawHead, &jh); err != nil || jh.Alg != "EdDSA" || jh.Kid != p.KID || jh.Typ != "doorward-patch+json" {
 		return errors.New("jws header")
 	}
 	pub, ok := keys[p.KID]
 	if !ok {
-		return fmt.Errorf("key %s is not in the trust record", p.KID)
+		return fmt.Errorf("key %s is not a trusted key", p.KID)
 	}
 	if !ed25519.Verify(pub, []byte(parts[0]+"."+parts[1]), sig) {
 		return errors.New("signature does not verify")
@@ -171,10 +189,47 @@ func checkPatch(p patchRecord, keys map[string]ed25519.PublicKey) error {
 	return nil
 }
 
+// pinnedKeys reads the "keys" of a doorward.json.
+func pinnedKeys(path string) (map[string]ed25519.PublicKey, error) {
+	raw, err := os.ReadFile(path) //nolint:gosec // the person running the verifier names the file
+	if err != nil {
+		return nil, err
+	}
+	var cfg struct{ Keys []trustKey }
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return nil, err
+	}
+	keys := map[string]ed25519.PublicKey{}
+	for _, k := range cfg.Keys {
+		pub, err := base64.RawURLEncoding.DecodeString(k.PublicKey)
+		if err != nil || len(pub) != ed25519.PublicKeySize {
+			return nil, fmt.Errorf("key %s", k.KID)
+		}
+		keys[k.KID] = pub
+	}
+	return keys, nil
+}
+
+const usage = "usage: doorward-verify [--keys doorward.json] [export.jsonl | -]"
+
 func main() {
+	args := os.Args[1:]
+	var pinned map[string]ed25519.PublicKey
+	if len(args) >= 2 && args[0] == "--keys" {
+		var err error
+		if pinned, err = pinnedKeys(args[1]); err != nil {
+			fmt.Fprintln(os.Stderr, "doorward-verify: keys:", err)
+			os.Exit(2)
+		}
+		args = args[2:]
+	}
 	in := io.Reader(os.Stdin)
-	if len(os.Args) > 1 && os.Args[1] != "-" {
-		f, err := os.Open(os.Args[1]) //nolint:gosec // the person running the verifier names the file
+	if len(args) > 1 {
+		fmt.Fprintln(os.Stderr, usage)
+		os.Exit(2)
+	}
+	if len(args) == 1 && args[0] != "-" {
+		f, err := os.Open(args[0]) //nolint:gosec // the person running the verifier names the file
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "doorward-verify:", err)
 			os.Exit(2)
@@ -182,7 +237,10 @@ func main() {
 		defer func() { _ = f.Close() }()
 		in = f
 	}
-	rep, err := verify(in)
+	if pinned == nil {
+		fmt.Fprintln(os.Stderr, "doorward-verify: no --keys: patch signatures are checked against the journal's own trust records")
+	}
+	rep, err := verify(in, pinned)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "doorward-verify:", err)
 		os.Exit(1)

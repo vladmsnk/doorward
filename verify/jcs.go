@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf16"
 )
 
@@ -57,10 +58,10 @@ func value(dec *json.Decoder) (any, error) {
 					return nil, err
 				}
 				name := k.(string)
-				if seen[name] {
+				if seen[fold(name)] {
 					return nil, errDuplicate
 				}
-				seen[name] = true
+				seen[fold(name)] = true
 				v, err := value(dec)
 				if err != nil {
 					return nil, err
@@ -168,6 +169,20 @@ func quote(buf *bytes.Buffer, s string) {
 		}
 	}
 	buf.WriteByte('"')
+}
+
+// fold maps names that encoding/json would treat as one to one key: the
+// smallest rune of each rune's case-folding orbit.
+func fold(name string) string {
+	out := make([]rune, 0, len(name))
+	for _, r := range name {
+		least := r
+		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+			least = min(least, f)
+		}
+		out = append(out, least)
+	}
+	return string(out)
 }
 
 // es6 prints a double as ECMAScript's Number.prototype.toString does.

@@ -131,9 +131,9 @@ check "6c. the patch expires on its own: deploy-bot builds again" grep -q 'queue
 
 say "Evidence"
 dw export "${cfg[@]}" >demo-data/journal.jsonl
-docker compose run --rm --no-deps -T --entrypoint /usr/local/bin/doorward-verify doorward /data/journal.jsonl
+docker compose run --rm --no-deps -T --entrypoint /usr/local/bin/doorward-verify doorward --keys /data/doorward.json /data/journal.jsonl
 check "the exported journal verifies with the independent verifier" \
-	docker compose run --rm --no-deps -T --entrypoint /usr/local/bin/doorward-verify doorward /data/journal.jsonl
+	docker compose run --rm --no-deps -T --entrypoint /usr/local/bin/doorward-verify doorward --keys /data/doorward.json /data/journal.jsonl
 check "no credential is in the journal" bash -c '! grep -q -e jenkins-secret -e "$1" demo-data/journal.jsonl' _ "$DEPLOY"
 
 echo

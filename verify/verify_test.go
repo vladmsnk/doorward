@@ -19,7 +19,7 @@ func golden(t *testing.T, name string) []string {
 }
 
 func run(lines []string) (report, error) {
-	return verify(strings.NewReader(strings.Join(lines, "\n") + "\n"))
+	return verify(strings.NewReader(strings.Join(lines, "\n")+"\n"), nil)
 }
 
 func TestGoldenJournalVerifies(t *testing.T) {
@@ -150,5 +150,39 @@ func TestES6(t *testing.T) {
 	_ = encode(&buf, &node{kind: 's', s: "a\u0001\"\\é"})
 	if buf.String() != `"a\u0001\"\\é"` {
 		t.Fatal(buf.String())
+	}
+}
+
+func TestPinnedKeys(t *testing.T) {
+	lines := golden(t, "journal-patches.jsonl")
+	var tr struct {
+		Keys []trustKey `json:"keys"`
+	}
+	_ = json.Unmarshal([]byte(lines[0]), &tr)
+	dir := t.TempDir()
+	write := func(keys []trustKey) string {
+		b, _ := json.Marshal(map[string]any{"keys": keys})
+		p := dir + "/doorward.json"
+		_ = os.WriteFile(p, b, 0o600)
+		return p
+	}
+	all, err := pinnedKeys(write(tr.Keys))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verify(strings.NewReader(strings.Join(lines, "\n")+"\n"), all); err != nil {
+		t.Fatalf("with the configured keys: %v", err)
+	}
+	onlyAnna, _ := pinnedKeys(write(tr.Keys[:1]))
+	if _, err := verify(strings.NewReader(strings.Join(lines, "\n")+"\n"), onlyAnna); err == nil || !strings.Contains(err.Error(), "not a trusted key") {
+		t.Fatalf("a patch signed by a key not configured must fail: %v", err)
+	}
+}
+
+func TestFoldedDuplicateIsNotCanonical(t *testing.T) {
+	lines := golden(t, "journal-patches.jsonl")
+	lines[1] = strings.Replace(lines[1], `"rules":`, "\"rule\u017f\":\"x\",\"rules\":", 1)
+	if _, err := run(lines); err == nil {
+		t.Fatal("a folded duplicate member was accepted")
 	}
 }

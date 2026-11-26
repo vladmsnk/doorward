@@ -9,7 +9,7 @@ reads an exported journal (one record per line) and checks:
 | Canonical | A line is not its own canonical form (RFC 8785) |
 | Hash | `hash` is not the SHA-256 of the line without `hash` |
 | Chain | `seq` is not the previous plus one, or `prev` is not the previous `hash` |
-| Signatures | A `patch` record's JWS does not verify with its `kid` in the latest `trust` record before it, or `digest` is not the SHA-256 of its payload |
+| Signatures | A `patch` record's JWS does not verify with its `kid`, or `digest` is not the SHA-256 of its payload. With `--keys doorward.json` the keys are the configured ones and trust records grant nothing; without it, the latest `trust` record before the patch, which only shows the journal is consistent with itself |
 | Rule set versions | A `patch` record's `rules_before` is not the version before it, or `rules_after` not the recomputed one |
 | Decisions | A `decision` names a rule set version that the patches before it never produced |
 
