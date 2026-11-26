@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"sync"
@@ -251,9 +252,28 @@ func (r *Rules) Submit(ctx context.Context, jws string) (Result, error) {
 			return Result{}, err
 		}
 		res, err := r.submit(ctx, jws)
-		if !errors.Is(err, journal.ErrConflict) || attempt == 4 {
+		if !errors.Is(err, journal.ErrConflict) || attempt == submitAttempts-1 {
 			return res, err
 		}
+		if err := backoff(ctx, attempt); err != nil {
+			return Result{}, err
+		}
+	}
+}
+
+const submitAttempts = 8
+
+// backoff waits a random time up to 10 ms doubled per attempt, so that
+// instances racing to append a patch do not retry in step.
+func backoff(ctx context.Context, attempt int) error {
+	wait := time.Duration(rand.Int64N(int64(10*time.Millisecond) << attempt)) //nolint:gosec // jitter, not a secret
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 

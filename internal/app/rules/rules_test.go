@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -418,5 +419,37 @@ func TestConcurrentSubmitsKeepOneVersionChain(t *testing.T) {
 	}
 	if again, err := Load(ctx, g.j, cat, g.props, g.config, func() time.Time { return t0 }); err != nil || len(again.Active()) != 2 {
 		t.Fatalf("restart after concurrent submits: %v", err)
+	}
+}
+
+func TestManyInstancesSubmittingAtOnceAllSucceed(t *testing.T) {
+	g := setup(t)
+	ctx := context.Background()
+	cat, _ := catalog.Load(ctx, g.j)
+	const n = 8
+	errs := make(chan error, n)
+	for i := range n {
+		r, err := Load(ctx, g.j, cat, g.props, g.config, func() time.Time { return t0 })
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := widen()
+		p.Rules[0].Agent = fmt.Sprintf("bot-%d", i)
+		jws := signed(t, p, "anna", g.anna)
+		go func() {
+			res, err := r.Submit(ctx, jws)
+			if err == nil && res.Status != StatusAccepted {
+				err = fmt.Errorf("%+v", res)
+			}
+			errs <- err
+		}()
+	}
+	for range n {
+		if err := <-errs; err != nil {
+			t.Errorf("a submit lost the race for good: %v", err)
+		}
+	}
+	if again, err := Load(ctx, g.j, cat, g.props, g.config, func() time.Time { return t0 }); err != nil || len(again.Active()) != n {
+		t.Fatalf("restart: %v", err)
 	}
 }
