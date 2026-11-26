@@ -65,3 +65,42 @@ func TestVerifyFetchesCachesAndSurvivesOutage(t *testing.T) {
 		t.Fatalf("cached key must serve while the provider is down: %v", err)
 	}
 }
+
+func TestCallersDuringAFetchWaitForIt(t *testing.T) {
+	_, k1, _ := ed25519.GenerateKey(rand.Reader)
+	release := make(chan struct{})
+	var fetches atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fetches.Add(1)
+		<-release
+		j1, _ := identity.PublicJWK("k1", "EdDSA", k1.Public())
+		_ = json.NewEncoder(w).Encode(map[string]any{"keys": []map[string]string{j1}})
+	}))
+	defer srv.Close()
+	clock := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
+	v := New("https://idp", srv.URL, func(s string) string { return "https://gw/mcp/" + s }, srv.Client(), func() time.Time { return clock })
+	tok, _ := identity.Sign(map[string]any{"iss": "https://idp", "aud": "https://gw/mcp/jenkins", "client_id": "deploy-bot", "exp": clock.Add(time.Hour).Unix()}, "EdDSA", "k1", k1)
+
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := v.Verify(cancelled, "jenkins", tok); err == nil {
+		t.Fatal("verified without keys")
+	}
+	errs := make(chan error, 8)
+	for range 8 {
+		go func() {
+			_, err := v.Verify(context.Background(), "jenkins", tok)
+			errs <- err
+		}()
+	}
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	for range 8 {
+		if err := <-errs; err != nil {
+			t.Fatalf("a caller arriving during the fetch got no keys: %v", err)
+		}
+	}
+	if n := fetches.Load(); n != 1 {
+		t.Fatalf("a cancelled first caller must not cost the fetch: %d fetches", n)
+	}
+}

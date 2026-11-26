@@ -30,7 +30,7 @@ type Verifier struct {
 	now      func() time.Time
 
 	mu       sync.Mutex
-	fetching bool
+	inflight chan struct{}
 	keys     identity.KeySet
 	fetched  time.Time
 	tried    time.Time
@@ -53,32 +53,45 @@ func (v *Verifier) Verify(ctx context.Context, server, token string) (identity.C
 	return c, err
 }
 
-// current returns the cached keys, fetching new ones first when they are
-// stale. One caller fetches at a time, without holding the lock, so a
-// slow provider delays only that caller.
+// current returns the cached keys and starts a fetch when they are stale.
+// A fetch runs on its own, detached from any caller's context. Callers
+// with usable keys do not wait for it; callers without them, or with a
+// token naming an unknown key, wait for the fetch or their context.
 func (v *Verifier) current(ctx context.Context, unknownKid bool) identity.KeySet {
 	v.mu.Lock()
 	now := v.now()
 	stale := v.keys == nil || now.Sub(v.fetched) > cacheFor || unknownKid
 	first := v.keys == nil && v.tried.IsZero()
-	due := first || (stale && now.Sub(v.tried) > refetchAfter)
-	if v.fetching || !due {
-		keys := v.keys
-		v.mu.Unlock()
+	if v.inflight == nil && (first || (stale && now.Sub(v.tried) > refetchAfter)) {
+		v.tried = now
+		v.inflight = make(chan struct{})
+		go v.refresh(context.WithoutCancel(ctx), v.inflight, now)
+	}
+	wait, keys := v.inflight, v.keys
+	v.mu.Unlock()
+	if wait == nil || (keys != nil && !unknownKid) {
 		return keys
 	}
-	v.fetching, v.tried = true, now
-	v.mu.Unlock()
+	select {
+	case <-wait:
+	case <-ctx.Done():
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.keys
+}
+
+func (v *Verifier) refresh(ctx context.Context, done chan struct{}, started time.Time) {
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	ks, err := v.fetch(ctx)
 	cancel()
 	v.mu.Lock()
-	defer v.mu.Unlock()
-	v.fetching = false
 	if err == nil {
-		v.keys, v.fetched = ks, now
+		v.keys, v.fetched = ks, started
 	}
-	return v.keys
+	v.inflight = nil
+	v.mu.Unlock()
+	close(done)
 }
 
 func (v *Verifier) fetch(ctx context.Context) (identity.KeySet, error) {
