@@ -120,7 +120,7 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 	} else {
 		d = policy.Decide(call, state, g.now())
 	}
-	stale := d.Enforced && g.rules.Err() != nil
+	stale := authErr == nil && d.Enforced && g.rules.Err() != nil
 	if stale {
 		d = policy.Decision{Effect: policy.Deny, Reason: ReasonRulesStale, Enforced: true}
 	}

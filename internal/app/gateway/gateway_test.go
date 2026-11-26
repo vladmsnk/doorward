@@ -211,6 +211,13 @@ func TestStaleRulesFailClosed(t *testing.T) {
 	if v.Forward || v.Status != 503 || lastDecision(t, f.store).Reason != ReasonRulesStale {
 		t.Fatalf("enforce mode must refuse while the rule set is stale (F-13): %+v", v)
 	}
+	a := setup(t, fakeVerifier{})
+	a.rules.err = errors.New("refresh failed")
+	a.state.Modes["jenkins"] = policy.Enforce
+	v = a.g.Decide(context.Background(), Request{Server: "jenkins", HTTPMethod: "POST", Body: []byte(build("run-tests")), Authorization: "Bearer forged"})
+	if d := lastDecision(t, a.store); v.Status != 401 || d.Reason != "unauthenticated" {
+		t.Fatalf("a forged token stays unauthenticated while the rule set is stale, so detectors skip it: %+v %+v", v, d)
+	}
 }
 
 func TestGapWrittenOnceUnderConcurrency(t *testing.T) {
