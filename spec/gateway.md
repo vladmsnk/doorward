@@ -1,0 +1,60 @@
+# Gateway
+
+The HTTP front doorward puts before each configured server. Packages
+`internal/app/gateway` (the steps) and `internal/adapter/httpgw`
+(HTTP).
+
+## Paths
+
+| Path | Does |
+|---|---|
+| `/mcp/<server>` | MCP Streamable HTTP for that server. Any other server name is `404` and not forwarded (P-2) |
+| `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp/<server>` | RFC 9728 metadata, when an issuer is configured |
+| `/healthz` | `200` while the journal accepts appends, else `503` |
+
+## Steps for one request
+
+1. Read the body, at most 4 MiB plus one byte. Keep the exact bytes (I-8).
+2. Read the message (message.md) and the actor (identity.md).
+3. Look up the tier and object (catalog.md).
+4. Decide (rules.md).
+5. Append the `decision` record, with a 2 s deadline (R-5).
+6. Forward or refuse, by mode:
+
+| Situation | Observe | Enforce |
+|---|---|---|
+| Decision `allow` | Forward | Forward |
+| Decision `deny` | Forward | Refuse |
+| Append failed | Forward; count a gap (I-5) | Refuse with `503` |
+
+7. Stream the answer back unchanged; for a `tools/list` answer, read a
+   copy for the catalog.
+8. Append the `outcome` record.
+
+## Refusal
+
+| Request | Answer |
+|---|---|
+| `tools/call` | `200`, JSON-RPC result `{"content":[{"type":"text","text":"doorward: denied (<reason>), record <seq>"}],"isError":true}` with the request's `id` |
+| Other request | `200`, JSON-RPC error code `-32001`, message `doorward: denied (<reason>)` |
+| Notification, response, `GET`, `DELETE` | `403` |
+| Unreadable | `400`, JSON-RPC error `-32700`, `id` null |
+| Journal down | `503` |
+| No valid token, issuer configured | `401` (identity.md) |
+
+## Headers
+
+| Header | Upstream gets |
+|---|---|
+| `Authorization` | Observe, or no credential configured: the agent's, unchanged (I-10). Enforce with a credential configured: removed, replaced by the configured credential |
+| `Mcp-Session-Id`, `MCP-Protocol-Version`, `Accept`, `Content-Type`, `Last-Event-ID` | Unchanged |
+| Hop-by-hop headers | Removed (RFC 9110 section 7.6.1) |
+
+The credential comes from an environment variable or file named in the
+configuration. It never appears in a record or a log (I-10).
+
+## Tests
+
+The mode table end to end with a fake upstream; byte-for-byte forwarding;
+a failing journal in each mode; refusals for each request kind; the
+credential absent from every record and log line.

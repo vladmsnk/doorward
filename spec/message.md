@@ -1,57 +1,53 @@
 # Reading a message
 
-What doorward reads from an MCP request body in order to record it.
-Package `internal/domain/message`. The body itself is forwarded as
-received; only a copy is read.
+What the gateway reads from an MCP request. The bytes it forwards are the
+bytes it received (I-8); this reads a copy. Package
+`internal/domain/message`.
 
-## Which bodies get a record
+Target: MCP Streamable HTTP, protocol versions 2025-06-18 and 2025-11-25.
 
-| Body | Record |
+## Request kinds
+
+| HTTP | Body | Read as |
+|---|---|---|
+| `POST` | One JSON-RPC 2.0 request or notification | `method`; for `tools/call` also `params.name` and `params.arguments` |
+| `POST` | One JSON-RPC response (client answering a server request) | operation `rpc:response`, tier `protocol` |
+| `GET` | None | operation `rpc:stream`, tier `protocol` |
+| `DELETE` | None | operation `rpc:session_end`, tier `protocol` |
+
+## Operation and tier
+
+| Method | Operation | Tier |
+|---|---|---|
+| `tools/call` | `params.name` | from the catalog |
+| `initialize`, `ping`, `tools/list`, `notifications/*`, `completion/complete`, `logging/setLevel` | `rpc:<method>` | `protocol` |
+| any other | `rpc:<method>` | from the catalog, so `unconfirmed` unless confirmed |
+
+`resources/*` and `prompts/*` read data and are not protocol: they need a
+rule like any tool.
+
+## Unreadable
+
+| Body | Reason |
 |---|---|
-| A JSON-RPC request: `method` and `id` | yes |
-| A body doorward cannot read | yes, as `unparsed` with a reason |
-| A notification: `method`, no `id` | no |
-| A client's response: `result` or `error`, no `method` | no |
+| Not JSON, or JSON the canonical encoder refuses for syntax | `invalid_json` |
+| Invalid UTF-8 | `invalid_utf8` |
+| Duplicate member names anywhere | `duplicate_key` |
+| A JSON array (batch, removed from MCP in 2025-06-18) | `batch` |
+| Not an object with `"jsonrpc":"2.0"` and a string `method` (or a response) | `not_request` |
+| `tools/call` without a string `params.name` | `not_request` |
+| Longer than 4 MiB | `too_large` |
 
-Requests without a body (opening a stream, ending a session) get no record.
+An unreadable message is forwarded untouched in observe mode and refused
+in enforce mode (I-9).
 
-## Unreadable bodies
+## Arguments
 
-| Body | `request.reason` |
-|---|---|
-| Not JSON | `invalid_json` |
-| Not valid UTF-8, or a lone surrogate escape | `invalid_utf8` |
-| Two members with the same name, anywhere in the body | `duplicate_key` |
-| An array | `batch` |
-| Not an object; `jsonrpc` is not `"2.0"`; `method` is not a string; neither `method` nor `result` nor `error` | `not_jsonrpc` |
-| A member that is `jsonrpc`, `method`, `id`, `params`, `result` or `error` in another case, such as `Method` or `ID`; in a `tools/call`, a member of `params` that is `name` or `arguments` in another case | `not_jsonrpc` |
-| Nested more than 128 deep; a method or tool name over 256 bytes; over the size limit | `too_large` |
+`params.arguments` gets a shape and, when every number in it is exact, the
+SHA-256 of its canonical form. Otherwise `withheld: number_not_exact`, and
+enforce mode refuses the call (P-1).
 
-A body over the size limit is not read at all, so its record has no
-`request.body_sha256`.
+## Tests
 
-## What is read from a request
-
-| Member | Goes to |
-|---|---|
-| `method` | `request.method` |
-| `params.name` of a `tools/call`, if it is a non-empty string | `target.tool` |
-| `params.arguments` of that call, in its exact text | the redacted view and both hashes |
-
-Member names are matched exactly. A name in another case is never read as
-the member, and it makes the body unreadable: Go's `encoding/json` and
-ASP.NET Core by default ignore case, so such an upstream would read a
-different message than the record says. "Another case" is Unicode simple
-case folding, so `paramſ` counts.
-
-A `tools/call` whose arguments have a number that is not exact keeps its
-tool and its redacted view; `request.parse` is `args_not_canonical` and
-both hashes are absent.
-
-## Decided by this spec
-
-| Question | Answer |
-|---|---|
-| Record only `tools/call`, or every request? | Every request. Reading a resource is access too |
-| A name longer than 256 bytes | The body is unreadable. A record never holds a cut-off name |
-| A body over the size limit | Recorded without a body hash; the hash would need the whole body before forwarding |
+Table tests for every row; a fuzz target: no panic, and every input is
+either read or has exactly one reason.

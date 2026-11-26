@@ -1,6 +1,0 @@
-{{define "title"}}Verify{{end}}
-{{define "content"}}
-<h1>Check of the whole journal</h1>
-{{with .Verified}}<p class="good">Every record from the first was checked {{when .CheckedAt}}: {{.Records}} records, chain intact{{if .Head}}, head <code>{{.Head}}</code>{{end}}.</p>
-<p>This check ran inside doorward. To check without trusting doorward, download the <a href="/export.jsonl">export</a> and verify it elsewhere.</p>{{end}}
-{{end}}

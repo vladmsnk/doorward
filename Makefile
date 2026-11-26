@@ -43,11 +43,6 @@ test:
 fuzz:
 	FUZZTIME=$(FUZZTIME) scripts/fuzz.sh
 
-# The whole of Mode A with Docker: PostgreSQL, a demo tool server,
-# doorward in front of it, a few calls.
-.PHONY: demo
-demo:
-	scripts/demo.sh
 
 .PHONY: dco-check
 dco-check:
