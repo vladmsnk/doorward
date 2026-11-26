@@ -23,6 +23,10 @@ import (
 // know a call came through the gateway. Incoming copies are removed.
 const InternalHeader = "X-Doorward-Internal"
 
+// AgentHeader tells doorward's own tool server which agent called it, as
+// the gateway attributed the call. Incoming copies are removed.
+const AgentHeader = "X-Doorward-Agent"
+
 type Server struct {
 	Upstream *url.URL
 	// Credential is the whole header value the upstream gets in enforce
@@ -103,6 +107,7 @@ func (h *Handler) mcp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Header.Del(InternalHeader)
+	r.Header.Del(AgentHeader)
 	body, tooLarge, err := readBody(r)
 	if err != nil {
 		http.Error(w, "doorward: cannot read request", http.StatusBadRequest)
@@ -204,6 +209,7 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, name string, s
 	}
 	if srv.Internal != "" {
 		up.Header.Set(InternalHeader, srv.Internal)
+		up.Header.Set(AgentHeader, v.Agent)
 	}
 	start := h.cfg.Now()
 	resp, err := h.cfg.Client.Do(up) //nolint:gosec // the URL is the configured upstream; a request cannot choose it (P-2)

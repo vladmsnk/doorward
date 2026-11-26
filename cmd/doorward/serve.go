@@ -16,6 +16,7 @@ import (
 	"github.com/vladmsnk/doorward/internal/adapter/httpgw"
 	"github.com/vladmsnk/doorward/internal/adapter/jwks"
 	"github.com/vladmsnk/doorward/internal/adapter/pg"
+	"github.com/vladmsnk/doorward/internal/adapter/toolserver"
 	"github.com/vladmsnk/doorward/internal/adapter/webui"
 	"github.com/vladmsnk/doorward/internal/app/audit"
 	"github.com/vladmsnk/doorward/internal/app/catalog"
@@ -93,13 +94,22 @@ func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[st
 		}
 		servers[s.Name] = srv
 	}
+	toolsLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	secret := newID() + newID()
+	toolsURL, _ := url.Parse("http://" + toolsLn.Addr().String() + "/mcp")
+	servers[ToolServer] = httpgw.Server{Upstream: toolsURL, Internal: secret}
+	tools := toolserver.New(a.j, a.rules, a.db.Proposals(), cfg.proposalTTL(), now, secret, version)
 	pages, err := uiHandler(a, cfg.UIListen)
 	if err != nil {
 		return err
 	}
 	front := httpgw.New(gw, httpgw.Config{Servers: servers, PublicURL: cfg.PublicURL, Issuer: issuer, Client: client, Now: now, Health: a.db.Ping,
 		Version: func() string { return a.rules.Current().Version }})
-	return run(ctx, log, a, []listener{{"gateway", cfg.Listen, front}, {"ui", cfg.UIListen, pages}}, ready)
+	return run(ctx, log, a, []listener{{name: "gateway", addr: cfg.Listen, handler: front}, {name: "ui", addr: cfg.UIListen, handler: pages},
+		{name: "tools", ln: toolsLn, handler: tools}}, ready)
 }
 
 // uiHandler serves the pages. Without DOORWARD_UI_PASSWORD they are
@@ -118,6 +128,7 @@ func uiHandler(a *app, addr string) (http.Handler, error) {
 
 type listener struct {
 	name, addr string
+	ln         net.Listener
 	handler    http.Handler
 }
 
@@ -129,7 +140,10 @@ func run(ctx context.Context, log *slog.Logger, a *app, listeners []listener, re
 	var servers []*http.Server
 	addrs := map[string]string{}
 	for _, l := range listeners {
-		ln, err := net.Listen("tcp", l.addr)
+		ln, err := l.ln, error(nil)
+		if ln == nil {
+			ln, err = net.Listen("tcp", l.addr)
+		}
 		if err != nil {
 			for _, s := range servers {
 				_ = s.Close()

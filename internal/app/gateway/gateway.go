@@ -77,6 +77,8 @@ type Verdict struct {
 	Attempt          string
 	Message          message.Message
 	Seq              int64
+	// Agent is the actor's agent, passed to doorward's own tool server.
+	Agent string
 }
 
 // Decide reads, attributes, decides and records one request.
@@ -99,7 +101,7 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 		Readable: m.Readable, Unreadable: m.Unreadable, Actor: actor, Args: m.ArgsRecord, Rules: state.Version,
 		Effect: d.Effect, Rule: d.Rule, Reason: d.Reason, Enforced: d.Enforced, Forwarded: forward, Watch: d.Watch,
 	}
-	v := Verdict{Attempt: rec.Attempt, Message: m}
+	v := Verdict{Attempt: rec.Attempt, Message: m, Agent: actor.Agent}
 	if err := g.append(ctx, rec); err != nil {
 		if d.Enforced {
 			return Verdict{Status: 503, Body: []byte("doorward: journal unavailable\n"), Attempt: rec.Attempt, Message: m}
