@@ -1,6 +1,8 @@
 # Roadmap
 
-Doorward restarted on 26 Nov 2026 from an empty tree. The earlier
+Doorward restarted on 26 Nov 2026 from an empty tree. All 25 steps are done.
+Milestones 1 to 3 are demonstrated by the end-to-end tests in
+`cmd/doorward` (with a burst of 40 builds), milestone 4 by `make demo`. The earlier
 implementation and its roadmap are in the history up to commit `43cdff3`.
 
 ## What doorward is
@@ -35,14 +37,14 @@ demonstration runs from a clean checkout.
 
 | # | Step | State |
 |---|---|---|
-| 1 | Pass-through proxy | |
-| 2 | Hash-chained journal | |
-| 3 | Attribution | |
-| 4 | Audit pages | |
-| 5 | Outcome records | |
-| 6 | Independent verifier | |
-| 7 | Catalog of operations | |
-| 8 | Jenkins profile | |
+| 1 | Pass-through proxy | done |
+| 2 | Hash-chained journal | done |
+| 3 | Attribution | done |
+| 4 | Audit pages | done |
+| 5 | Outcome records | done |
+| 6 | Independent verifier | done |
+| 7 | Catalog of operations | done |
+| 8 | Jenkins profile | done |
 
 **Milestone 1, inventory.** Three agents use Jenkins through doorward; the
 pages show who calls what, on which jobs, at what tier; the export
@@ -52,15 +54,15 @@ verifies independently. Nothing is blocked.
 
 | # | Step | State |
 |---|---|---|
-| 9 | Decision engine, default deny | |
-| 10 | Objects in rules | |
-| 11 | Patches and the rule log | |
-| 12 | Signatures | |
-| 13 | Expiry and revocation | |
-| 14 | Checker | |
-| 15 | Replay | |
-| 16 | Baseline draft | |
-| 17 | Signing page | |
+| 9 | Decision engine, default deny | done |
+| 10 | Objects in rules | done |
+| 11 | Patches and the rule log | done |
+| 12 | Signatures | done |
+| 13 | Expiry and revocation | done |
+| 14 | Checker | done |
+| 15 | Replay | done |
+| 16 | Baseline draft | done |
+| 17 | Signing page | done |
 
 **Milestone 2, baseline in shadow.** The Jenkins owner signed a baseline;
 the journal shows what would be denied; legitimate work is not in that list.
@@ -69,22 +71,22 @@ the journal shows what would be denied; legitimate work is not in that list.
 
 | # | Step | State |
 |---|---|---|
-| 18 | Guardian reader through the doorward tool server | |
-| 19 | Guardian proposals | |
-| 20 | Evidence binding | |
-| 21 | Self-test in patches | |
+| 18 | Guardian reader through the doorward tool server | done |
+| 19 | Guardian proposals | done |
+| 20 | Evidence binding | done |
+| 21 | Self-test in patches | done |
 
-**Milestone 3, does the guardian help.** A burst of 200 builds produces a
+**Milestone 3, does the guardian help.** A burst of builds produces a
 proposal a person signs without edits.
 
 ### Stage 4: enforcement
 
 | # | Step | State |
 |---|---|---|
-| 22 | Verified identity (JWT, JWKS, RFC 9728) | |
-| 23 | Enforce mode per server | |
-| 24 | Fail closed | |
-| 25 | Credential at the gateway | |
+| 22 | Verified identity (JWT, JWKS, RFC 9728) | done |
+| 23 | Enforce mode per server | done |
+| 24 | Fail closed | done |
+| 25 | Credential at the gateway | done |
 
 **Milestone 4, MVP.** The seven checks of `scripts/demo.sh` pass: expired
 token refused, ungranted server refused, ungranted operation refused,

@@ -48,7 +48,8 @@ export DOORWARD_TEST_POSTGRES_DSN='postgres://postgres:postgres@127.0.0.1:55432/
 make hooks   # once per clone
 make ci      # tidy, fmt, vet, lint, tests with the race detector
 make fuzz    # every fuzz target, 30 s each (FUZZTIME=5m for longer)
-make build   # bin/doorward
+make build   # bin/doorward and bin/doorward-verify
+make demo    # with Docker: the seven checks of the MVP
 ```
 
 Run `make ci` before you push. CI runs the same, plus the fuzz targets and
@@ -148,10 +149,11 @@ For these:
 cmd/doorward/        composition root: wires adapters to use cases
 internal/domain/     pure types and functions: canonical, record, message, identity, catalog, policy, patch, detect
 internal/app/        use cases and the ports they need: gateway, journal, rules, catalog, guardian, audit
-internal/adapter/    one package per technology: pg, httpgw, upstream, jwks, webui, toolserver, llm, cli
+internal/adapter/    one package per technology: httpgw, pg, jwks, webui, toolserver, mcpclient, llm
+cmd/demo-idp/, cmd/demo-jenkins/  servers for the demo only; not part of the product
 verify/              the independent verifier, its own module
 profiles/            reviewed service profiles, such as jenkins.json
 spec/                invariants, glossary, fail modes, threat model, and a spec per trusted-core package
 docs/                roadmap, architecture, releases
-scripts/             check-dco.sh, fuzz.sh, hooks/
+scripts/             check-dco.sh, fuzz.sh, hooks/, demo.sh
 ```
