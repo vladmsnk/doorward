@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -14,15 +16,20 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/vladmsnk/doorward/internal/domain/identity"
 	"github.com/vladmsnk/doorward/internal/domain/record"
 )
 
-// fakeJenkins answers like an MCP server with three Jenkins tools.
+// lastAuth is the Authorization header the fake Jenkins last saw.
+var lastAuth atomic.Value
+
+// fakeJenkins answers like an MCP server with a few Jenkins tools.
 func fakeJenkins(t *testing.T) *httptest.Server {
 	tools := `[{"name":"getJobs","description":"List jobs","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}},
 	 {"name":"triggerBuild","description":"Trigger a build","inputSchema":{"type":"object","properties":{"jobFullName":{"type":"string"}}}},
@@ -34,6 +41,7 @@ func fakeJenkins(t *testing.T) *httptest.Server {
 			Method string          `json:"method"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&m)
+		lastAuth.Store(r.Header.Get("Authorization"))
 		w.Header().Set("Content-Type", "application/json")
 		switch m.Method {
 		case "initialize":
@@ -51,6 +59,7 @@ func fakeJenkins(t *testing.T) *httptest.Server {
 
 type e2e struct {
 	t      *testing.T
+	idp    *testIDP
 	dir    string
 	config string
 	front  string
@@ -59,7 +68,10 @@ type e2e struct {
 	done   chan error
 }
 
-func start(t *testing.T) *e2e {
+func start(t *testing.T) *e2e { return startWith(t, nil) }
+
+// startWith runs the gateway, verifying tokens of idp when it is set.
+func startWith(t *testing.T, idp *testIDP) *e2e {
 	t.Helper()
 	dsn := os.Getenv("DOORWARD_TEST_POSTGRES_DSN")
 	if dsn == "" {
@@ -89,9 +101,13 @@ func start(t *testing.T) *e2e {
 		t.Fatal(err)
 	}
 	jenkins := fakeJenkins(t)
-	cfg := fmt.Sprintf(`{"listen":"127.0.0.1:0","ui_listen":"127.0.0.1:0","public_url":"http://doorward.test","database_url_env":"E2E_DATABASE_URL",
+	identity := ""
+	if idp != nil {
+		identity = fmt.Sprintf(`"identity":{"issuer":%q,"jwks_url":%q},`, idp.srv.URL, idp.srv.URL+"/jwks")
+	}
+	cfg := fmt.Sprintf(`{"listen":"127.0.0.1:0","ui_listen":"127.0.0.1:0","public_url":"http://doorward.test","database_url_env":"E2E_DATABASE_URL",%s
 	 "servers":[{"name":"jenkins","upstream":%q,"credential_env":"E2E_JENKINS_TOKEN","credential_prefix":"Bearer "}],
-	 "keys":[%s]}`, jenkins.URL+"/mcp", strings.TrimSpace(keyLine.String()))
+	 "keys":[%s]}`, identity, jenkins.URL+"/mcp", strings.TrimSpace(keyLine.String()))
 	path := filepath.Join(dir, "doorward.json")
 	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
@@ -101,7 +117,7 @@ func start(t *testing.T) *e2e {
 		t.Fatal(err)
 	}
 	runCtx, cancel := context.WithCancel(ctx)
-	e := &e2e{t: t, dir: dir, config: path, cancel: cancel, done: make(chan error, 1)}
+	e := &e2e{t: t, idp: idp, dir: dir, config: path, cancel: cancel, done: make(chan error, 1)}
 	ready := make(chan string, 1)
 	go func() {
 		e.done <- serve(runCtx, conf, slog.New(slog.NewTextHandler(io.Discard, nil)), func(a map[string]string) { ready <- a["gateway"] + " " + a["ui"] })
@@ -127,8 +143,7 @@ func (e *e2e) call(agent, body string) (int, string) {
 	req, _ := http.NewRequest("POST", e.front+"/mcp/jenkins", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
-	claims, _ := json.Marshal(map[string]string{"sub": "anna@example.com", "client_id": agent})
-	req.Header.Set("Authorization", "Bearer eyJhbGciOiJub25lIn0."+b64(claims)+".AA")
+	req.Header.Set("Authorization", "Bearer "+e.token(agent, "jenkins", time.Hour))
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		e.t.Fatal(err)
@@ -136,6 +151,16 @@ func (e *e2e) call(agent, body string) (int, string) {
 	defer func() { _ = resp.Body.Close() }()
 	b, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, string(b)
+}
+
+// token is a token of the test identity provider when there is one, and
+// otherwise an unsigned token whose claims doorward only reads.
+func (e *e2e) token(agent, server string, life time.Duration) string {
+	if e.idp != nil {
+		return e.idp.token(agent, "http://doorward.test/mcp/"+server, life)
+	}
+	claims, _ := json.Marshal(map[string]string{"sub": "anna@example.com", "client_id": agent})
+	return "eyJhbGciOiJub25lIn0." + b64(claims) + ".AA"
 }
 
 func (e *e2e) cmd(stdin string, args ...string) string {
@@ -283,8 +308,7 @@ func TestGuardianProposesThroughTheGateway(t *testing.T) {
 	for i := 0; i < 40; i++ {
 		e.call("deploy-bot", fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"triggerBuild","arguments":{"jobFullName":"run-tests"}}}`, 100+i))
 	}
-	claims, _ := json.Marshal(map[string]string{"sub": "guardian", "client_id": "guardian"})
-	t.Setenv("E2E_GUARDIAN_TOKEN", "eyJhbGciOiJub25lIn0."+b64(claims)+".AA")
+	t.Setenv("E2E_GUARDIAN_TOKEN", e.token("guardian", ToolServer, time.Hour))
 	out := e.cmd("", "guardian", "--gateway", e.front, "--token-env", "E2E_GUARDIAN_TOKEN", "--once")
 	if !strings.Contains(out, "burst deploy-bot jenkins triggerBuild: pending") {
 		t.Fatalf("guardian: %q", out)
@@ -325,4 +349,110 @@ func TestGuardianProposesThroughTheGateway(t *testing.T) {
 	if build.Effect != "deny" || build.Reason != "denied_by_rule" || jobs.Effect != "allow" {
 		t.Fatalf("after the guardian's patch: %+v\n%+v", build, jobs)
 	}
+}
+
+// testIDP is an identity provider with one RS256 key and a JWKS.
+type testIDP struct {
+	srv *httptest.Server
+	key *rsa.PrivateKey
+}
+
+func newIDP(t *testing.T) *testIDP {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	idp := &testIDP{key: key}
+	idp.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		jwk, _ := identity.PublicJWK("k1", "RS256", key.Public())
+		_ = json.NewEncoder(w).Encode(map[string]any{"keys": []any{jwk}})
+	}))
+	t.Cleanup(idp.srv.Close)
+	return idp
+}
+
+func (i *testIDP) token(agent, audience string, life time.Duration) string {
+	tok, err := identity.Sign(map[string]any{"iss": i.srv.URL, "aud": audience, "sub": "anna@example.com", "client_id": agent,
+		"iat": time.Now().Unix(), "exp": time.Now().Add(life).Unix()}, "RS256", "k1", i.key)
+	if err != nil {
+		panic(err)
+	}
+	return tok
+}
+
+func (e *e2e) raw(auth, body string) (int, string) {
+	e.t.Helper()
+	req, _ := http.NewRequest("POST", e.front+"/mcp/jenkins", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	if auth != "" {
+		req.Header.Set("Authorization", auth)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode, resp.Header.Get("WWW-Authenticate")
+}
+
+func TestEnforceWithVerifiedIdentity(t *testing.T) {
+	e := startWith(t, newIDP(t))
+	build := func(job string) string {
+		return `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"triggerBuild","arguments":{"jobFullName":"` + job + `"}}}`
+	}
+	if code, www := e.raw("", build("run-tests")); code != 401 || !strings.Contains(www, `resource_metadata="http://doorward.test/.well-known/oauth-protected-resource/mcp/jenkins"`) {
+		t.Fatalf("no token: %d %q", code, www)
+	}
+	e.setupJenkins()
+	enforce := fmt.Sprintf(`{"type":"doorward.patch.v1","class":"settings","issued":%q,"modes":[{"server":"jenkins","mode":"enforce"}]}`, time.Now().UTC().Format(time.RFC3339))
+	if res := e.signSubmit(enforce); !strings.Contains(res, `"accepted"`) {
+		t.Fatal(res)
+	}
+	if code, body := e.call("deploy-bot", build("run-tests")); code != 200 || !strings.Contains(body, "done") || lastAuth.Load() != "Bearer upstream-secret" {
+		t.Fatalf("granted call: %d %s, upstream saw %v", code, body, lastAuth.Load())
+	}
+	refused := map[string]string{
+		"ungranted object":      e.mustRefuse("deploy-bot", build("deploy-prod")),
+		"ungranted agent":       e.mustRefuse("support-bot", build("run-tests")),
+		"critical operation":    e.mustRefuse("deploy-bot", `{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"replayBuild","arguments":{"jobFullName":"run-tests","mainScript":"x"}}}`),
+		"unconfirmed tool":      e.mustRefuse("deploy-bot", `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"brandNewTool","arguments":{}}}`),
+		"duplicate key smuggle": e.mustRefuse("deploy-bot", `{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"getJobs","name":"replayBuild"}}`),
+	}
+	for name, body := range refused {
+		if body == "" {
+			t.Errorf("%s: forwarded", name)
+		}
+	}
+	expired := e.idp.token("deploy-bot", "http://doorward.test/mcp/jenkins", -2*time.Minute)
+	if code, www := e.raw("Bearer "+expired, build("run-tests")); code != 401 || !strings.Contains(www, `error="invalid_token"`) {
+		t.Fatalf("expired token: %d %q", code, www)
+	}
+	other := e.idp.token("deploy-bot", "http://doorward.test/mcp/crm", time.Hour)
+	if code, _ := e.raw("Bearer "+other, build("run-tests")); code != 401 {
+		t.Fatalf("a token for another server: %d", code)
+	}
+	verified := 0
+	for _, d := range e.decisions() {
+		if d.Actor.Grade == "verified" && d.Enforced {
+			verified++
+		}
+	}
+	if verified < 6 {
+		t.Fatalf("enforced decisions with verified identity: %d", verified)
+	}
+}
+
+// mustRefuse sends a call that enforce mode must refuse without
+// forwarding, and returns the refusal, or "" when it was forwarded.
+func (e *e2e) mustRefuse(agent, body string) string {
+	e.t.Helper()
+	lastAuth.Store("")
+	code, out := e.call(agent, body)
+	if lastAuth.Load() != "" {
+		return ""
+	}
+	if code != 200 && code != 400 {
+		e.t.Fatalf("refusal status %d: %s", code, out)
+	}
+	return out
 }
