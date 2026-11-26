@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"log/slog"
 	"net/http"
@@ -255,3 +256,73 @@ func TestEndToEndObserveThenRules(t *testing.T) {
 }
 
 func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
+
+// setupJenkins confirms the catalog from the profile and grants
+// deploy-bot its usual work, as a person would before turning the
+// guardian on.
+func (e *e2e) setupJenkins() {
+	e.t.Helper()
+	e.call("deploy-bot", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+	settings := e.cmd("", "catalog", "draft", "--config", e.config, "--server", "jenkins", "--profile", "../../profiles/jenkins.json")
+	if res := e.signSubmit(settings); !strings.Contains(res, `"accepted"`) {
+		e.t.Fatalf("settings: %s", res)
+	}
+	grant := fmt.Sprintf(`{"type":"doorward.patch.v1","class":"widen","issued":%q,"rules":[
+	 {"agent":"deploy-bot","server":"jenkins","ops":["triggerBuild"],"objects":["run-tests"],"effect":"allow"},
+	 {"agent":"deploy-bot","server":"jenkins","ops":["getJobs"],"effect":"allow"},
+	 {"agent":"guardian","server":"doorward","ops":["journal_recent","rules_active","propose_patch"],"effect":"allow"}]}`, time.Now().UTC().Format(time.RFC3339))
+	if res := e.signSubmit(grant); !strings.Contains(res, `"accepted"`) {
+		e.t.Fatalf("grant: %s", res)
+	}
+}
+
+func TestGuardianProposesThroughTheGateway(t *testing.T) {
+	e := start(t)
+	e.setupJenkins()
+	e.call("deploy-bot", `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"getJobs","arguments":{}}}`)
+	for i := 0; i < 40; i++ {
+		e.call("deploy-bot", fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"triggerBuild","arguments":{"jobFullName":"run-tests"}}}`, 100+i))
+	}
+	claims, _ := json.Marshal(map[string]string{"sub": "guardian", "client_id": "guardian"})
+	t.Setenv("E2E_GUARDIAN_TOKEN", "eyJhbGciOiJub25lIn0."+b64(claims)+".AA")
+	out := e.cmd("", "guardian", "--gateway", e.front, "--token-env", "E2E_GUARDIAN_TOKEN", "--once")
+	if !strings.Contains(out, "burst deploy-bot jenkins triggerBuild: pending") {
+		t.Fatalf("guardian: %q", out)
+	}
+	if again := e.cmd("", "guardian", "--gateway", e.front, "--token-env", "E2E_GUARDIAN_TOKEN", "--once"); strings.Contains(again, "burst") {
+		t.Fatalf("a second run must not propose the same patch again: %q", again)
+	}
+
+	guardianCalls := 0
+	for _, d := range e.decisions() {
+		if d.Server == ToolServer && d.Actor.Agent == "guardian" {
+			guardianCalls++
+		}
+	}
+	if guardianCalls < 2 {
+		t.Fatalf("the guardian's calls must be in the journal (R-11): %d", guardianCalls)
+	}
+
+	resp, err := http.Get(e.ui + "/proposals")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	start := strings.Index(string(page), "<pre>")
+	end := strings.Index(string(page), "</pre>")
+	if start < 0 || !strings.Contains(string(page), "No recorded call would change") && !strings.Contains(string(page), "With the patch") {
+		t.Fatalf("proposals page: %s", page)
+	}
+	payload := html.UnescapeString(string(page[start+5 : end]))
+	if res := e.signSubmit(payload); !strings.Contains(res, `"accepted"`) {
+		t.Fatalf("signing the guardian's proposal: %s", res)
+	}
+	e.call("deploy-bot", `{"jsonrpc":"2.0","id":500,"method":"tools/call","params":{"name":"triggerBuild","arguments":{"jobFullName":"run-tests"}}}`)
+	e.call("deploy-bot", `{"jsonrpc":"2.0","id":501,"method":"tools/call","params":{"name":"getJobs","arguments":{}}}`)
+	d := e.decisions()
+	build, jobs := d[len(d)-2], d[len(d)-1]
+	if build.Effect != "deny" || build.Reason != "denied_by_rule" || jobs.Effect != "allow" {
+		t.Fatalf("after the guardian's patch: %+v\n%+v", build, jobs)
+	}
+}

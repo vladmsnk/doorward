@@ -40,6 +40,8 @@ const usage = `usage: doorward <command> [flags]
                                            draft the confirmations of a server's tools
   baseline draft --config F --server S [--since 168h]
                                            draft a grant of what agents were seen using
+  guardian   --gateway URL [--token-env V | --token-file F] [--key guardian.jwk] [--every 30s] [--once]
+                                           propose patches from what the gateway records
   version
 `
 
@@ -73,6 +75,12 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer, l
 	server := fs.String("server", "", "server name")
 	profilePath := fs.String("profile", "", "service profile")
 	since := fs.Duration("since", 7*24*time.Hour, "how far back to look")
+	var gf guardianFlags
+	fs.StringVar(&gf.gateway, "gateway", "", "gateway base URL")
+	fs.StringVar(&gf.tokenEnv, "token-env", "", "variable holding the guardian's bearer token")
+	fs.StringVar(&gf.tokenFile, "token-file", "", "file holding the guardian's bearer token, read before each call")
+	fs.DurationVar(&gf.every, "every", 30*time.Second, "time between runs")
+	fs.BoolVar(&gf.once, "once", false, "run once and exit")
 	if err := fs.Parse(rest); err != nil {
 		return err
 	}
@@ -134,6 +142,9 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer, l
 			}
 			return json.NewEncoder(out).Encode(res)
 		})
+	case "guardian":
+		gf.key = *keyFile
+		return runGuardian(ctx, gf, out, log)
 	case "catalog draft":
 		return withApp(func(a *app) error { return catalogDraft(a, *server, *profilePath, out) })
 	case "baseline draft":
