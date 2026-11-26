@@ -23,6 +23,8 @@ human-signed `widen` patch for these tools.
 ## Detectors
 
 Pure functions of the decision records in a window and the rule set.
+Records of calls refused for their token, and records with grade
+`unknown`, are not counted: their agent is whatever a token claimed.
 Defaults: `burst_count` 30, `burst_window` 5 min, `burst_ratio` 10,
 `probe_count` 5, `ttl` 1 h. Protocol calls are not counted.
 

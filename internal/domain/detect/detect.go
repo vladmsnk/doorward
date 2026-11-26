@@ -49,6 +49,12 @@ type Finding struct {
 // Key identifies what a finding would deny, to avoid proposing it twice.
 func (f Finding) Key() string { return f.Agent + "\x00" + f.Server + "\x00" + f.Op }
 
+// Attributable reports whether a record's agent may be acted on: a call
+// refused for its token names whatever agent the token claimed (T-7).
+func Attributable(d record.Decision) bool {
+	return d.Reason != "unauthenticated" && d.Actor.Grade != "unknown"
+}
+
 type entry struct {
 	d  record.Decision
 	at time.Time
@@ -60,7 +66,7 @@ func Find(recs []record.Decision, s *policy.State, now time.Time, c Config, cove
 	var es []entry
 	for _, d := range recs {
 		at, err := time.Parse("2006-01-02T15:04:05.000Z", d.TS)
-		if err != nil || d.Tier == catalog.Protocol || !d.Readable || d.Actor.Agent == "" {
+		if err != nil || d.Tier == catalog.Protocol || !d.Readable || d.Actor.Agent == "" || !Attributable(d) {
 			continue
 		}
 		es = append(es, entry{d, at})

@@ -98,6 +98,7 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 	var d policy.Decision
 	if authErr != nil {
 		d = policy.Decision{Effect: policy.Deny, Reason: "unauthenticated", Enforced: state.Mode(r.Server) == policy.Enforce}
+		m.ArgsRecord = nil
 	} else {
 		d = policy.Decide(call, state, g.now())
 	}

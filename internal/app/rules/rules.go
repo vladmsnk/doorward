@@ -50,6 +50,8 @@ type Config struct {
 	Trust       []record.TrustKey
 	Servers     []string
 	ProposalTTL time.Duration
+	// RequireVerified: an issuer is configured; evidence must be verified.
+	RequireVerified bool
 }
 
 type Rules struct {
@@ -210,7 +212,7 @@ func (r *Rules) context(ctx context.Context) patch.Context {
 			}
 			return d, true
 		},
-		Tier: r.Tier, ProposalTTL: r.cfg.ProposalTTL, Now: r.now(),
+		Tier: r.Tier, ProposalTTL: r.cfg.ProposalTTL, Now: r.now(), RequireVerified: r.cfg.RequireVerified,
 	}
 }
 

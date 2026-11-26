@@ -109,6 +109,18 @@ func TestCheckCodes(t *testing.T) {
 			t.Errorf("%s: got %v, want %s", c.name, codes, c.want)
 		}
 	}
+	forged := ctx()
+	forged.Evidence = func(int64) (record.Decision, bool) {
+		return record.Decision{Actor: record.Actor{Agent: "deploy-bot", Grade: "asserted"}, Reason: "unauthenticated"}, true
+	}
+	if codes := Check(narrow(), strings.Repeat("9", 64), nil, forged); !slices.Contains(codes, CodeEvidenceUnproven) {
+		t.Errorf("unauthenticated evidence: %v", codes)
+	}
+	strict := ctx()
+	strict.RequireVerified = true
+	if codes := Check(narrow(), strings.Repeat("9", 64), nil, strict); !slices.Contains(codes, CodeEvidenceUnproven) {
+		t.Errorf("asserted evidence with an issuer configured: %v", codes)
+	}
 	twice := ctx()
 	twice.Revoked[strings.Repeat("1", 64)] = true
 	if codes := Check(Patch{Type: Type, Class: Revoke, Issued: ts(0), Revoke: strings.Repeat("1", 64)}, strings.Repeat("9", 64), human, twice); !slices.Contains(codes, CodeRevokeTwice) {

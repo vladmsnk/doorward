@@ -23,6 +23,7 @@ const (
 	CodeExpired           = "expired"
 	CodeEvidenceRequired  = "evidence_required"
 	CodeEvidenceUnknown   = "evidence_unknown"
+	CodeEvidenceUnproven  = "evidence_unverified"
 	CodeAgentNotEvidenced = "agent_not_in_evidence"
 	CodeWildcardAgent     = "wildcard_agent"
 	CodeSelfTestRequired  = "self_test_required"
@@ -46,6 +47,9 @@ type Context struct {
 	// ProposalTTL bounds the expiry of an unsigned proposal.
 	ProposalTTL time.Duration
 	Now         time.Time
+	// RequireVerified: an issuer is configured, so evidence must name
+	// agents whose token was verified.
+	RequireVerified bool
 }
 
 // Check returns every code that applies to p. signer is nil for a
@@ -126,6 +130,10 @@ func checkEvidence(p Patch, c Context, add func(string)) {
 		d, ok := c.Evidence(seq)
 		if !ok {
 			add(CodeEvidenceUnknown)
+			continue
+		}
+		if d.Reason == "unauthenticated" || d.Actor.Grade == "unknown" || (c.RequireVerified && d.Actor.Grade != identity.GradeVerified) {
+			add(CodeEvidenceUnproven)
 			continue
 		}
 		agents[d.Actor.Agent] = true

@@ -172,6 +172,19 @@ func (e *e2e) cmd(stdin string, args ...string) string {
 	return out.String()
 }
 
+// waitCatalog waits for the catalog record of a tools/list answer, which
+// the gateway writes after it has streamed the answer back.
+func (e *e2e) waitCatalog() {
+	e.t.Helper()
+	for i := 0; i < 50; i++ {
+		if strings.Contains(e.cmd("", "export", "--config", e.config), `"kind":"catalog"`) {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	e.t.Fatal("no catalog record")
+}
+
 func (e *e2e) decisions() []record.Decision {
 	var out []record.Decision
 	for _, l := range strings.Split(strings.TrimSpace(e.cmd("", "export", "--config", e.config)), "\n") {
@@ -209,6 +222,7 @@ func TestEndToEndObserveThenRules(t *testing.T) {
 	e := start(t)
 	e.call("deploy-bot", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"claude-code"}}}`)
 	e.call("deploy-bot", `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+	e.waitCatalog()
 	status, body := e.call("deploy-bot", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"triggerBuild","arguments":{"jobFullName":"run-tests"}}}`)
 	if status != 200 || !strings.Contains(body, "done") {
 		t.Fatalf("observe mode must forward: %d %s", status, body)
@@ -288,6 +302,7 @@ func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 func (e *e2e) setupJenkins() {
 	e.t.Helper()
 	e.call("deploy-bot", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+	e.waitCatalog()
 	settings := e.cmd("", "catalog", "draft", "--config", e.config, "--server", "jenkins", "--profile", "../../profiles/jenkins.json")
 	if res := e.signSubmit(settings); !strings.Contains(res, `"accepted"`) {
 		e.t.Fatalf("settings: %s", res)

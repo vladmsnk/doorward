@@ -57,7 +57,7 @@ func open(ctx context.Context, cfg *Config) (*app, error) {
 		db.Close()
 		return nil, err
 	}
-	r, err := rules.Load(ctx, j, cat, db.Proposals(), rules.Config{Trust: cfg.trust(), Servers: cfg.serverNames(), ProposalTTL: cfg.proposalTTL()}, now)
+	r, err := rules.Load(ctx, j, cat, db.Proposals(), rules.Config{Trust: cfg.trust(), Servers: cfg.serverNames(), ProposalTTL: cfg.proposalTTL(), RequireVerified: cfg.Identity != nil}, now)
 	if err != nil {
 		db.Close()
 		return nil, err

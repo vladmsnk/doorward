@@ -64,6 +64,7 @@ The checker is pure. A patch is refused with every code that applies:
 | `expiry_required`, `ttl_too_long` | Guardian without `expires`, or longer than the key's `max_ttl_s` (R-8) |
 | `expired` | `expires` is not after now |
 | `evidence_required`, `evidence_unknown` | Guardian without evidence, or a `seq` that is not a decision record |
+| `evidence_unverified` | Evidence refused for its token (`unauthenticated`) or with grade `unknown`; with an issuer configured, any evidence whose grade is not `verified` (T-7) |
 | `agent_not_in_evidence`, `wildcard_agent` | A guardian rule names an agent absent from its evidence, or `"*"` (R-9) |
 | `self_test_required`, `self_test_failed` | Guardian without a self-test, or a self-test call decided otherwise once the patch applies |
 | `revoke_unknown`, `revoke_twice` | Revoke target is not an accepted `widen`, `narrow` or `observe` patch, or is already revoked. Settings change by a later `settings` patch |
