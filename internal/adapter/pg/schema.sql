@@ -23,3 +23,12 @@ DROP TRIGGER IF EXISTS doorward_journal_no_truncate ON doorward_journal;
 CREATE TRIGGER doorward_journal_no_truncate
     BEFORE TRUNCATE ON doorward_journal
     FOR EACH STATEMENT EXECUTE FUNCTION doorward_journal_refuse();
+
+CREATE TABLE IF NOT EXISTS doorward_proposals (
+    digest   text        PRIMARY KEY,
+    created  timestamptz NOT NULL,
+    payload  text        NOT NULL,
+    proposer text        NOT NULL,
+    status   text        NOT NULL,
+    problems text        NOT NULL
+);

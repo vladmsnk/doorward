@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/vladmsnk/doorward/internal/app/journal"
+	"github.com/vladmsnk/doorward/internal/app/rules"
 	"github.com/vladmsnk/doorward/internal/domain/record"
 )
 
@@ -131,5 +132,30 @@ func TestRefusesALineThatIsNotARecord(t *testing.T) {
 	err := db.Append(context.Background(), func(int64, string) ([]byte, error) { return []byte(`{"x":1}`), nil })
 	if err == nil {
 		t.Fatal("stored a line that is not a record")
+	}
+}
+
+func TestProposals(t *testing.T) {
+	db, _ := open(t)
+	ctx := context.Background()
+	p := db.Proposals()
+	x := rules.Proposal{Digest: "d1", Created: time.Now().UTC().Truncate(time.Second), Payload: []byte(`{}`), Proposer: "guardian", Status: rules.StatusPending, Problems: []string{"a", "b"}}
+	if err := p.Save(ctx, x); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SetStatus(ctx, "d1", rules.StatusAccepted); err != nil {
+		t.Fatal(err)
+	}
+	x.Status = rules.StatusPending
+	_ = p.Save(ctx, x)
+	got, err := p.Get(ctx, "d1")
+	if err != nil || got.Status != rules.StatusAccepted || len(got.Problems) != 2 {
+		t.Fatalf("an accepted proposal went back to pending: %v %+v", err, got)
+	}
+	if _, err := p.Get(ctx, "nope"); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	if list, _ := p.List(ctx); len(list) != 1 {
+		t.Fatal(list)
 	}
 }

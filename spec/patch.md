@@ -61,7 +61,8 @@ The checker is pure. A patch is refused with every code that applies:
 | `evidence_required`, `evidence_unknown` | Guardian without evidence, or a `seq` that is not a decision record |
 | `agent_not_in_evidence`, `wildcard_agent` | A guardian rule names an agent absent from its evidence, or `"*"` (R-9) |
 | `self_test_required`, `self_test_failed` | Guardian without a self-test, or a self-test call decided otherwise once the patch applies |
-| `revoke_unknown`, `revoke_twice` | Revoke target not accepted, or already revoked |
+| `revoke_unknown`, `revoke_twice` | Revoke target is not an accepted `widen`, `narrow` or `observe` patch, or is already revoked. Settings change by a later `settings` patch |
+| `already_accepted` | The same patch was accepted before |
 | `unknown_server` | A rule or setting names a server not configured |
 
 ## Rule set version
@@ -85,6 +86,8 @@ from the `patch` records.
 `Replay(candidate, records)` decides each recorded decision again under
 the candidate rule set at the record's time and lists those whose effect
 changes, with agent, server, operation and object. It changes nothing.
+A call's object is known only when it was recorded, that is after its
+object argument was confirmed.
 
 ## Tests
 
