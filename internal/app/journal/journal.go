@@ -1,0 +1,68 @@
+// Package journal appends records to the store and checks the chain.
+package journal
+
+import (
+	"context"
+	"io"
+	"time"
+
+	"github.com/vladmsnk/doorward/internal/domain/record"
+)
+
+// Store keeps lines in order. Append calls seal with the last record's
+// seq and hash while it holds the only right to append.
+type Store interface {
+	Append(ctx context.Context, seal func(lastSeq int64, lastHash string) ([]byte, error)) error
+	Scan(ctx context.Context, after int64, kinds []string, fn func(line []byte) error) error
+	Get(ctx context.Context, seq int64) ([]byte, error)
+}
+
+type Journal struct {
+	store Store
+	now   func() time.Time
+}
+
+func New(store Store, now func() time.Time) *Journal {
+	return &Journal{store: store, now: now}
+}
+
+// Append seals r after the last record and stores it. r's head holds the
+// result.
+func (j *Journal) Append(ctx context.Context, r record.Record) error {
+	ts := j.now()
+	return j.store.Append(ctx, func(lastSeq int64, lastHash string) ([]byte, error) {
+		return record.Seal(r, lastSeq, lastHash, ts)
+	})
+}
+
+// Scan passes each line after a seq, optionally only of some kinds.
+func (j *Journal) Scan(ctx context.Context, after int64, kinds []string, fn func(line []byte) error) error {
+	return j.store.Scan(ctx, after, kinds, fn)
+}
+
+func (j *Journal) Get(ctx context.Context, seq int64) ([]byte, error) {
+	return j.store.Get(ctx, seq)
+}
+
+// Verify checks the whole chain from the first record and returns the
+// number of records.
+func (j *Journal) Verify(ctx context.Context) (int64, error) {
+	c := record.NewChain()
+	err := j.store.Scan(ctx, 0, nil, func(line []byte) error {
+		_, err := c.Next(line)
+		return err
+	})
+	n, _ := c.Last()
+	return n, err
+}
+
+// Export writes every line, one per line.
+func (j *Journal) Export(ctx context.Context, w io.Writer) error {
+	return j.store.Scan(ctx, 0, nil, func(line []byte) error {
+		if _, err := w.Write(line); err != nil {
+			return err
+		}
+		_, err := w.Write([]byte{'\n'})
+		return err
+	})
+}

@@ -1,0 +1,145 @@
+// Package pg stores the journal and proposals in PostgreSQL.
+package pg
+
+import (
+	"context"
+	_ "embed"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/vladmsnk/doorward/internal/domain/record"
+)
+
+//go:embed schema.sql
+var schema string
+
+// journalLock is the advisory lock id that makes appends single-writer
+// across every doorward instance on one database.
+const journalLock = 0x646f6f72
+
+var ErrNotFound = errors.New("pg: not found")
+
+type DB struct {
+	pool *pgxpool.Pool
+}
+
+// Open connects and creates the tables if they are missing.
+func Open(ctx context.Context, dsn string) (*DB, error) {
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, fmt.Errorf("pg: %w", err)
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("pg: %w", err)
+	}
+	db := &DB{pool: pool}
+	if err := db.migrate(ctx); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+func (db *DB) migrate(ctx context.Context) error {
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("pg: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", journalLock+1); err != nil {
+		return fmt.Errorf("pg: schema lock: %w", err)
+	}
+	if _, err := tx.Exec(ctx, schema); err != nil {
+		return fmt.Errorf("pg: schema: %w", err)
+	}
+	return tx.Commit(ctx)
+}
+
+func (db *DB) Close() { db.pool.Close() }
+
+func (db *DB) Ping(ctx context.Context) error { return db.pool.Ping(ctx) }
+
+func (db *DB) Append(ctx context.Context, seal func(lastSeq int64, lastHash string) ([]byte, error)) error {
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("pg: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", journalLock); err != nil {
+		return fmt.Errorf("pg: lock: %w", err)
+	}
+	seq, hash := int64(0), record.Genesis
+	err = tx.QueryRow(ctx, "SELECT seq, hash FROM doorward_journal ORDER BY seq DESC LIMIT 1").Scan(&seq, &hash)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("pg: last: %w", err)
+	}
+	line, err := seal(seq, hash)
+	if err != nil {
+		return err
+	}
+	h, err := record.Decode(line)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "INSERT INTO doorward_journal (seq, kind, hash, line) VALUES ($1, $2, $3, $4)",
+		h.Seq, h.Kind, h.Hash, string(line)); err != nil {
+		return fmt.Errorf("pg: insert: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("pg: commit: %w", err)
+	}
+	return nil
+}
+
+const scanBatch = 1000
+
+func (db *DB) Scan(ctx context.Context, after int64, kinds []string, fn func(line []byte) error) error {
+	for {
+		rows, err := db.pool.Query(ctx,
+			`SELECT seq, line FROM doorward_journal
+			 WHERE seq > $1 AND (coalesce(cardinality($2::text[]), 0) = 0 OR kind = ANY($2))
+			 ORDER BY seq LIMIT $3`, after, kinds, scanBatch)
+		if err != nil {
+			return fmt.Errorf("pg: scan: %w", err)
+		}
+		n := 0
+		var lines [][]byte
+		for rows.Next() {
+			var line string
+			if err := rows.Scan(&after, &line); err != nil {
+				rows.Close()
+				return fmt.Errorf("pg: scan: %w", err)
+			}
+			lines = append(lines, []byte(line))
+			n++
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("pg: scan: %w", err)
+		}
+		for _, l := range lines {
+			if err := fn(l); err != nil {
+				return err
+			}
+		}
+		if n < scanBatch {
+			return nil
+		}
+	}
+}
+
+func (db *DB) Get(ctx context.Context, seq int64) ([]byte, error) {
+	var line string
+	err := db.pool.QueryRow(ctx, "SELECT line FROM doorward_journal WHERE seq = $1", seq).Scan(&line)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("pg: get: %w", err)
+	}
+	return []byte(line), nil
+}
