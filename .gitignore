@@ -8,3 +8,6 @@ coverage.html
 *.pem
 *.jwk
 .env
+/doorward
+/verify/verify
+/demo-data/

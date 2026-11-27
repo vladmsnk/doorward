@@ -1,0 +1,29 @@
+{
+  "profile": "jenkins",
+  "source": "jenkinsci/mcp-server-plugin, src/main/java/io/jenkins/plugins/mcp/server/extensions at commit 3c1de71 (26 Nov 2026): the @Tool methods, their parameters and the Jenkins permissions they check",
+  "operations": [
+    {"op": "getJobs", "tier": "read", "permission": "Job/Read"},
+    {"op": "getJob", "tier": "read", "object_arg": "jobFullName", "permission": "Job/Read"},
+    {"op": "getBuild", "tier": "read", "object_arg": "jobFullName", "permission": "Job/Read"},
+    {"op": "getQueueItem", "tier": "read", "permission": "Job/Read"},
+    {"op": "getBuildLog", "tier": "read", "object_arg": "jobFullName", "permission": "Job/Read", "note": "Logs can hold secrets that credential masking missed"},
+    {"op": "searchBuildLog", "tier": "read", "object_arg": "jobFullName", "permission": "Job/Read", "note": "Same as getBuildLog"},
+    {"op": "getJobScm", "tier": "read", "object_arg": "jobFullName", "permission": "Job/Read"},
+    {"op": "getBuildScm", "tier": "read", "object_arg": "jobFullName", "permission": "Job/Read"},
+    {"op": "getBuildChangeSets", "tier": "read", "object_arg": "jobFullName", "permission": "Job/Read"},
+    {"op": "findJobsWithScmUrl", "tier": "read", "permission": "Job/Read"},
+    {"op": "getTestResults", "tier": "read", "object_arg": "jobFullName", "permission": "Job/Read"},
+    {"op": "getFlakyFailures", "tier": "read", "object_arg": "jobFullName", "permission": "Job/Read"},
+    {"op": "getReplayScripts", "tier": "read", "object_arg": "jobFullName", "permission": "Job/Read", "note": "Returns pipeline source"},
+    {"op": "whoAmI", "tier": "read"},
+    {"op": "getStatus", "tier": "read", "permission": "Overall/Read"},
+    {"op": "triggerBuild", "tier": "write", "object_arg": "jobFullName", "permission": "Job/Build"},
+    {"op": "rebuildBuild", "tier": "write", "object_arg": "jobFullName", "permission": "Job/Build"},
+    {"op": "cancelBuild", "tier": "write", "object_arg": "jobFullName", "permission": "Job/Cancel", "note": "Without jobFullName it cancels a queue item by id; such a call has no object"},
+    {"op": "updateBuild", "tier": "write", "object_arg": "jobFullName", "permission": "Run/Update"},
+    {"op": "replayBuild", "tier": "critical", "object_arg": "jobFullName", "permission": "Run/Replay", "note": "Runs the job with a pipeline script the caller supplies"},
+    {"op": "createPipeline", "tier": "critical", "object_arg": "jobName", "permission": "Job/Create", "note": "Creates a job that runs a pipeline script the caller supplies"},
+    {"op": "getSystemLog", "tier": "critical", "permission": "Overall/SystemRead", "note": "System logs of the controller; critical so that no wildcard opens it"},
+    {"op": "getLogRecorders", "tier": "critical", "permission": "Overall/SystemRead", "note": "Same as getSystemLog"}
+  ]
+}

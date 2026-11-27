@@ -1,233 +1,190 @@
-// Package webui shows the audit to a person: pages over the journal,
-// read-only. The rules are in spec/audit-ui.md.
+// Package webui serves the audit and signing pages (spec/audit-ui.md).
+// html/template escapes every string an agent, server or model controls
+// (P-3).
 package webui
 
 import (
-	"context"
-	"crypto/sha256"
+	"crypto/rand"
 	"crypto/subtle"
 	"embed"
-	"errors"
+	"encoding/hex"
 	"html/template"
-	"io"
-	"log/slog"
+	"io/fs"
 	"net/http"
+	"net/url"
 	"strconv"
-	"time"
+	"strings"
 
 	"github.com/vladmsnk/doorward/internal/app/audit"
-	"github.com/vladmsnk/doorward/internal/domain/record"
-)
-
-type Audit interface {
-	Overview(ctx context.Context) (audit.Overview, error)
-	Verify(ctx context.Context) (audit.State, error)
-	Calls(ctx context.Context, before uint64, limit int) ([]record.Decision, error)
-	Record(ctx context.Context, seq uint64) ([]byte, error)
-	Export(ctx context.Context, w io.Writer) error
-}
-
-type Config struct {
-	Audit Audit
-	// Password, when set, is asked of every request, with the user name
-	// "doorward". Without one the pages are open to whoever can connect.
-	Password string
-	Log      *slog.Logger
-}
-
-const (
-	userName = "doorward"
-	pageSize = 50
 )
 
 //go:embed assets
 var assets embed.FS
 
-type handler struct {
-	config Config
-	pages  map[string]*template.Template
+type Handler struct {
+	a        *audit.Audit
+	password string
+	token    string
+	pages    map[string]*template.Template
+	mux      *http.ServeMux
 }
 
-func New(c Config) http.Handler {
-	h := &handler{config: c, pages: map[string]*template.Template{}}
-	funcs := template.FuncMap{
-		"when":  func(t any) string { return utc(t).Format("2006-01-02 15:04:05 UTC") },
-		"clock": func(t any) string { return utc(t).Format("2006-01-02 15:04:05") },
-		"known": func(value string) string {
-			if value == "" {
-				return "unknown"
-			}
-			return value
-		},
-		"text": func(raw record.RawJSON) string { return string(raw) },
-	}
-	for _, page := range []string{"overview", "calls", "record", "verify", "problem"} {
-		// html/template escapes every value for the place it is written
-		// to: text an agent chose cannot become markup or script (P-3).
-		h.pages[page] = template.Must(template.New(page).Funcs(funcs).ParseFS(assets, "assets/layout.html", "assets/"+page+".html"))
-	}
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", h.overview)
-	mux.HandleFunc("GET /calls", h.calls)
-	mux.HandleFunc("GET /records/{seq}", h.record)
-	mux.HandleFunc("GET /verify", h.verify)
-	mux.HandleFunc("GET /export.jsonl", h.export)
-	mux.HandleFunc("GET /style.css", func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFileFS(w, r, assets, "assets/style.css")
-	})
-	return h.guard(mux)
-}
+var pageNames = []string{"overview", "calls", "record", "catalog", "rules", "proposals", "verify", "problem"}
 
-// guard sets the headers of every answer and asks for the password.
-func (h *handler) guard(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		header := w.Header()
-		header.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
-		header.Set("X-Content-Type-Options", "nosniff")
-		header.Set("Referrer-Policy", "no-referrer")
-		header.Set("Cache-Control", "no-store")
-		if h.config.Password != "" && !h.authorized(r) {
-			header.Set("WWW-Authenticate", `Basic realm="doorward audit", charset="UTF-8"`)
-			http.Error(w, "the audit needs a user name and password", http.StatusUnauthorized)
-			return
+func New(a *audit.Audit, password string) (*Handler, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return nil, err
+	}
+	h := &Handler{a: a, password: password, token: hex.EncodeToString(b), pages: map[string]*template.Template{}, mux: http.NewServeMux()}
+	funcs := template.FuncMap{"short": func(s string) string {
+		if len(s) > 12 {
+			return s[:12]
 		}
-		next.ServeHTTP(w, r)
-	})
-}
-
-func (h *handler) authorized(r *http.Request) bool {
-	user, password, ok := r.BasicAuth()
-	// Hashing first makes the comparison take the same time whatever the
-	// length of what was sent.
-	given, want := sha256.Sum256([]byte(password)), sha256.Sum256([]byte(h.config.Password))
-	return ok && user == userName && subtle.ConstantTimeCompare(given[:], want[:]) == 1
-}
-
-type page struct {
-	State    *audit.State
-	Report   *audit.Overview
-	Calls    []record.Decision
-	Before   uint64
-	Older    uint64
-	Seq      uint64
-	JSON     string
-	Verified *audit.State
-	Title    string
-	Detail   string
-}
-
-func (p page) HasPrevious() bool { return p.Seq > 0 }
-func (p page) Previous() uint64  { return p.Seq - 1 }
-func (p page) HasNext() bool     { return p.State != nil && p.Seq+1 < uint64(p.State.Records) } //nolint:gosec // a count is not negative
-func (p page) Next() uint64      { return p.Seq + 1 }
-
-// state brings the checked view up to date. It answers the request itself,
-// and reports false, when the journal cannot be shown.
-func (h *handler) state(w http.ResponseWriter, r *http.Request) (audit.Overview, bool) {
-	overview, err := h.config.Audit.Overview(r.Context())
+		return s
+	}, "join": strings.Join}
+	for _, name := range pageNames {
+		t, err := template.New("layout.html").Funcs(funcs).ParseFS(assets, "assets/layout.html", "assets/"+name+".html")
+		if err != nil {
+			return nil, err
+		}
+		h.pages[name] = t
+	}
+	h.mux.HandleFunc("GET /{$}", h.overview)
+	h.mux.HandleFunc("GET /calls", h.calls)
+	h.mux.HandleFunc("GET /record/{seq}", h.record)
+	h.mux.HandleFunc("GET /catalog", h.catalog)
+	h.mux.HandleFunc("GET /rules", h.rules)
+	h.mux.HandleFunc("GET /proposals", h.proposals)
+	h.mux.HandleFunc("POST /proposals/submit", h.submit)
+	h.mux.HandleFunc("GET /verify", h.verify)
+	h.mux.HandleFunc("GET /export", h.export)
+	static, err := fs.Sub(assets, "assets")
 	if err != nil {
-		h.problem(w, r, err)
-		return audit.Overview{}, false
+		return nil, err
 	}
-	return overview, true
+	h.mux.Handle("GET /style.css", http.FileServerFS(static))
+	return h, nil
 }
 
-func (h *handler) overview(w http.ResponseWriter, r *http.Request) {
-	if overview, ok := h.state(w, r); ok {
-		h.render(w, http.StatusOK, "overview", page{State: &overview.State, Report: &overview})
-	}
-}
-
-func (h *handler) calls(w http.ResponseWriter, r *http.Request) {
-	var before uint64
-	if text := r.URL.Query().Get("before"); text != "" {
-		var err error
-		if before, err = strconv.ParseUint(text, 10, 63); err != nil {
-			h.render(w, http.StatusBadRequest, "problem", page{Title: "Not a record number", Detail: "\"before\" takes the number of a record."})
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self'; form-action 'self'; frame-ancestors 'none'")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "same-origin")
+	if h.password != "" {
+		_, pass, ok := r.BasicAuth()
+		if !ok || subtle.ConstantTimeCompare([]byte(pass), []byte(h.password)) != 1 {
+			w.Header().Set("WWW-Authenticate", `Basic realm="doorward"`)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
 	}
-	overview, ok := h.state(w, r)
-	if !ok {
-		return
-	}
-	calls, err := h.config.Audit.Calls(r.Context(), before, pageSize)
-	if err != nil {
-		h.problem(w, r, err)
-		return
-	}
-	p := page{State: &overview.State, Calls: calls, Before: before}
-	if len(calls) == pageSize {
-		p.Older = calls[len(calls)-1].Seq
-	}
-	h.render(w, http.StatusOK, "calls", p)
+	h.mux.ServeHTTP(w, r)
 }
 
-func (h *handler) record(w http.ResponseWriter, r *http.Request) {
-	seq, err := strconv.ParseUint(r.PathValue("seq"), 10, 63)
-	if err != nil {
-		h.problem(w, r, audit.ErrNotFound)
-		return
+func (h *Handler) render(w http.ResponseWriter, page string, data map[string]any) {
+	if data == nil {
+		data = map[string]any{}
 	}
-	overview, ok := h.state(w, r)
-	if !ok {
-		return
+	data["Page"], data["Token"] = page, h.token
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := h.pages[page].Execute(w, data); err != nil {
+		http.Error(w, "page error", http.StatusInternalServerError)
 	}
-	text, err := h.config.Audit.Record(r.Context(), seq)
-	if err != nil {
-		h.problem(w, r, err)
-		return
-	}
-	h.render(w, http.StatusOK, "record", page{State: &overview.State, Seq: seq, JSON: string(text)})
 }
 
-func (h *handler) verify(w http.ResponseWriter, r *http.Request) {
-	verified, err := h.config.Audit.Verify(r.Context())
-	if err != nil {
-		h.problem(w, r, err)
-		return
-	}
-	h.render(w, http.StatusOK, "verify", page{Verified: &verified})
+func (h *Handler) problem(w http.ResponseWriter, status int, msg string) {
+	w.WriteHeader(status)
+	h.render(w, "problem", map[string]any{"Message": msg})
 }
 
-func (h *handler) export(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
+	usage, err := h.a.Overview(r.Context())
+	if err != nil {
+		h.problem(w, 500, "The journal could not be read.")
+		return
+	}
+	h.render(w, "overview", map[string]any{"Usage": usage})
+}
+
+func (h *Handler) calls(w http.ResponseWriter, r *http.Request) {
+	calls, err := h.a.Calls(r.Context(), 500)
+	if err != nil {
+		h.problem(w, 500, "The journal could not be read.")
+		return
+	}
+	h.render(w, "calls", map[string]any{"Calls": calls})
+}
+
+func (h *Handler) record(w http.ResponseWriter, r *http.Request) {
+	seq, err := strconv.ParseInt(r.PathValue("seq"), 10, 64)
+	if err != nil || seq < 1 {
+		h.problem(w, 404, "No such record.")
+		return
+	}
+	pretty, head, err := h.a.Record(r.Context(), seq)
+	if err != nil {
+		h.problem(w, 404, "No such record.")
+		return
+	}
+	h.render(w, "record", map[string]any{"Head": head, "Pretty": pretty})
+}
+
+func (h *Handler) catalog(w http.ResponseWriter, _ *http.Request) {
+	h.render(w, "catalog", map[string]any{"Ops": h.a.Catalog()})
+}
+
+func (h *Handler) rules(w http.ResponseWriter, _ *http.Request) {
+	version, rules, modes := h.a.Rules()
+	h.render(w, "rules", map[string]any{"Version": version, "Rules": rules, "Modes": modes})
+}
+
+func (h *Handler) proposals(w http.ResponseWriter, r *http.Request) {
+	list, err := h.a.Proposals(r.Context())
+	if err != nil {
+		h.problem(w, 500, "Proposals could not be read.")
+		return
+	}
+	h.render(w, "proposals", map[string]any{"Proposals": list})
+}
+
+// sameOrigin refuses a form posted from another site.
+func sameOrigin(r *http.Request) bool {
+	src := r.Header.Get("Origin")
+	if src == "" {
+		src = r.Header.Get("Referer")
+	}
+	u, err := url.Parse(src)
+	return err == nil && u.Host == r.Host
+}
+
+func (h *Handler) submit(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	if err := r.ParseForm(); err != nil || !sameOrigin(r) ||
+		subtle.ConstantTimeCompare([]byte(r.PostFormValue("token")), []byte(h.token)) != 1 {
+		h.problem(w, 403, "The form was not sent from this page. Reload it and try again.")
+		return
+	}
+	res, err := h.a.Submit(r.Context(), r.PostFormValue("jws"))
+	if err != nil {
+		h.problem(w, 500, "The patch could not be recorded: the journal is unavailable.")
+		return
+	}
+	list, _ := h.a.Proposals(r.Context())
+	h.render(w, "proposals", map[string]any{"Proposals": list, "Result": res})
+}
+
+func (h *Handler) verify(w http.ResponseWriter, r *http.Request) {
+	n, err := h.a.Verify(r.Context())
+	msg := ""
+	if err != nil {
+		msg = err.Error()
+	}
+	h.render(w, "verify", map[string]any{"Count": n, "Failure": msg})
+}
+
+func (h *Handler) export(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.Header().Set("Content-Disposition", `attachment; filename="doorward-journal.jsonl"`)
-	if err := h.config.Audit.Export(r.Context(), w); err != nil {
-		h.config.Log.Error("the export stopped", "error", err)
-		// The status has gone out already. Cutting the connection is the
-		// one way left to say the file is not whole.
-		panic(http.ErrAbortHandler)
-	}
-}
-
-// problem answers for a request that cannot be served. A journal that
-// does not verify is said in full; any other failure only in the log.
-func (h *handler) problem(w http.ResponseWriter, _ *http.Request, err error) {
-	switch {
-	case errors.Is(err, audit.ErrNotFound):
-		h.render(w, http.StatusNotFound, "problem", page{Title: "No such record", Detail: "The journal holds no record with that number."})
-	case errors.Is(err, record.ErrHashMismatch), errors.Is(err, record.ErrBrokenLink), errors.Is(err, record.ErrMalformed), errors.Is(err, audit.ErrRowMismatch):
-		h.config.Log.Error("the journal does not verify", "error", err)
-		h.render(w, http.StatusOK, "problem", page{Title: "The journal does not verify", Detail: "Nothing is shown from a journal that fails its check. First failure: " + err.Error() + "."})
-	default:
-		h.config.Log.Error("the audit cannot be read", "error", err)
-		h.render(w, http.StatusInternalServerError, "problem", page{Title: "The audit cannot be read right now", Detail: "Doorward could not read its journal. The cause is in doorward's log."})
-	}
-}
-
-func (h *handler) render(w http.ResponseWriter, status int, name string, data page) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(status)
-	if err := h.pages[name].ExecuteTemplate(w, "layout", data); err != nil {
-		h.config.Log.Error("a page could not be written", "page", name, "error", err)
-	}
-}
-
-// utc takes the two kinds of time the pages hold.
-func utc(t any) time.Time {
-	if ts, ok := t.(record.Timestamp); ok {
-		return time.Time(ts).UTC()
-	}
-	return t.(time.Time).UTC()
+	_ = h.a.Export(r.Context(), w)
 }

@@ -3,96 +3,190 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
-	"os/signal"
-	"strings"
-	"syscall"
 	"time"
 
-	"github.com/vladmsnk/doorward/internal/adapter/cli"
-	"github.com/vladmsnk/doorward/internal/adapter/journalpg"
-	"github.com/vladmsnk/doorward/internal/adapter/mcpproxy"
+	"github.com/vladmsnk/doorward/internal/adapter/httpgw"
+	"github.com/vladmsnk/doorward/internal/adapter/jwks"
+	"github.com/vladmsnk/doorward/internal/adapter/pg"
+	"github.com/vladmsnk/doorward/internal/adapter/toolserver"
 	"github.com/vladmsnk/doorward/internal/adapter/webui"
 	"github.com/vladmsnk/doorward/internal/app/audit"
-	"github.com/vladmsnk/doorward/internal/app/observe"
+	"github.com/vladmsnk/doorward/internal/app/catalog"
+	"github.com/vladmsnk/doorward/internal/app/gateway"
+	"github.com/vladmsnk/doorward/internal/app/journal"
+	"github.com/vladmsnk/doorward/internal/app/rules"
 )
 
-const (
-	shutdownGrace     = 10 * time.Second
-	readHeaderTimeout = 10 * time.Second
-)
+func newID() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
 
-func serve(config cli.ServeConfig) error {
-	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+func now() time.Time { return time.Now().UTC() }
 
-	journal, err := journalpg.Open(ctx, config.DatabaseURL)
+// app is everything serve and the commands share.
+type app struct {
+	cfg   *Config
+	db    *pg.DB
+	j     *journal.Journal
+	cat   *catalog.Catalog
+	rules *rules.Rules
+}
+
+func open(ctx context.Context, cfg *Config) (*app, error) {
+	dsn := os.Getenv(cfg.DatabaseURLEnv)
+	if dsn == "" {
+		return nil, fmt.Errorf("%s is not set", cfg.DatabaseURLEnv)
+	}
+	db, err := pg.Open(ctx, dsn)
+	if err != nil {
+		return nil, err
+	}
+	j := journal.New(db, now)
+	cat, err := catalog.Load(ctx, j)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	r, err := rules.Load(ctx, j, cat, db.Proposals(), rules.Config{Trust: cfg.trust(), Servers: cfg.serverNames(), ProposalTTL: cfg.proposalTTL(), RequireVerified: cfg.Identity != nil}, now)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &app{cfg: cfg, db: db, j: j, cat: cat, rules: r}, nil
+}
+
+// serve runs the gateway and the pages. ready, if set, gets the address
+// of each listener once it listens.
+func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[string]string)) error {
+	a, err := open(ctx, cfg)
 	if err != nil {
 		return err
 	}
-	defer journal.Close()
-
-	servers := []*http.Server{{
-		Addr:    config.Listen,
-		Handler: newHandler(config, journal, logger),
-		// No write timeout: an answer may be a stream that stays open.
-		ReadHeaderTimeout: readHeaderTimeout,
-	}}
-	if config.UIListen != "" {
-		servers = append(servers, &http.Server{
-			Addr: config.UIListen,
-			Handler: webui.New(webui.Config{
-				Audit:    audit.New(journal, time.Now),
-				Password: config.UIPassword,
-				Log:      logger,
-			}),
-			ReadHeaderTimeout: readHeaderTimeout,
-		})
+	defer a.db.Close()
+	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, ResponseHeaderTimeout: 60 * time.Second, MaxIdleConnsPerHost: 64}}
+	var verifier gateway.Verifier
+	issuer := ""
+	if cfg.Identity != nil {
+		issuer = cfg.Identity.Issuer
+		verifier = jwks.New(issuer, cfg.Identity.JWKSURL, func(s string) string { return httpgw.Resource(cfg.PublicURL, s) }, client, now)
 	}
-	logger.Info("doorward is observing", "listen", config.Listen, "upstream", config.Upstream.Host, "server", config.Server, "audit", config.UIListen)
-	return run(ctx, servers)
+	gw := gateway.New(a.j, a.cat, a.rules, verifier, now, newID)
+	gw.AlwaysEnforce(ToolServer)
+	servers := map[string]httpgw.Server{}
+	for _, s := range cfg.Servers {
+		u, _ := url.Parse(s.Upstream)
+		srv := httpgw.Server{Upstream: u}
+		if s.CredentialEnv != "" {
+			secret := os.Getenv(s.CredentialEnv)
+			if secret == "" {
+				return fmt.Errorf("server %s: %s is not set", s.Name, s.CredentialEnv)
+			}
+			srv.Credential = s.CredentialPrefix + secret
+		}
+		servers[s.Name] = srv
+	}
+	toolsLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	secret := newID() + newID()
+	toolsURL, _ := url.Parse("http://" + toolsLn.Addr().String() + "/mcp")
+	servers[ToolServer] = httpgw.Server{Upstream: toolsURL, Internal: secret}
+	tools := toolserver.New(a.j, a.rules, a.db.Proposals(), cfg.proposalTTL(), now, secret, version)
+	pages, err := uiHandler(a, cfg.UIListen)
+	if err != nil {
+		return err
+	}
+	front := httpgw.New(gw, httpgw.Config{Servers: servers, PublicURL: cfg.PublicURL, Issuer: issuer, Client: client, Now: now, Health: func(ctx context.Context) error {
+		if err := a.rules.Err(); err != nil {
+			return err
+		}
+		return a.db.Ping(ctx)
+	},
+		Version: func() string { return a.rules.Current().Version }})
+	return run(ctx, log, a, []listener{{name: "gateway", addr: cfg.Listen, handler: front}, {name: "ui", addr: cfg.UIListen, handler: pages},
+		{name: "tools", ln: toolsLn, handler: tools}}, ready)
 }
 
-// run serves until ctx ends or one server fails, then stops them all.
-func run(ctx context.Context, servers []*http.Server) error {
-	failed := make(chan error, len(servers))
-	for _, server := range servers {
-		go func() { failed <- server.ListenAndServe() }()
+// uiHandler serves the pages. Without DOORWARD_UI_PASSWORD they are
+// served only on a loopback address (spec/audit-ui.md).
+func uiHandler(a *app, addr string) (http.Handler, error) {
+	password := os.Getenv("DOORWARD_UI_PASSWORD")
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, fmt.Errorf("ui_listen: %w", err)
 	}
-	var err error
-	select {
-	case <-ctx.Done():
-	case err = <-failed:
+	if ip := net.ParseIP(host); password == "" && (ip == nil || !ip.IsLoopback()) && host != "localhost" {
+		return nil, fmt.Errorf("ui_listen %s is not a loopback address: set DOORWARD_UI_PASSWORD", addr)
 	}
-	grace, cancel := context.WithTimeout(context.Background(), shutdownGrace)
-	defer cancel()
-	for _, server := range servers {
-		_ = server.Shutdown(grace)
-	}
-	if errors.Is(err, http.ErrServerClosed) {
-		return nil
-	}
-	return err
+	return webui.New(audit.New(a.j, a.cat, a.rules, a.db.Proposals(), now), password)
 }
 
-func newHandler(config cli.ServeConfig, journal observe.Journal, logger *slog.Logger) http.Handler {
-	return mcpproxy.New(mcpproxy.Config{
-		Upstream:     config.Upstream,
-		MaxBodyBytes: config.MaxBodyBytes,
-		Log:          logger,
-		Recorder: &observe.Service{
-			Server:    config.Server,
-			Journal:   journal,
-			Now:       time.Now,
-			AttemptID: newAttemptID,
-		},
-	})
+type listener struct {
+	name, addr string
+	ln         net.Listener
+	handler    http.Handler
 }
 
-func newAttemptID() string {
-	return "att_" + strings.ToLower(rand.Text())
+// run serves each handler on its address until ctx ends, and refreshes
+// the rule set so patches accepted by another instance take effect.
+// ready gets each listener's actual address by name.
+func run(ctx context.Context, log *slog.Logger, a *app, listeners []listener, ready func(map[string]string)) error {
+	errs := make(chan error, len(listeners))
+	var servers []*http.Server
+	addrs := map[string]string{}
+	for _, l := range listeners {
+		ln, err := l.ln, error(nil)
+		if ln == nil {
+			ln, err = net.Listen("tcp", l.addr)
+		}
+		if err != nil {
+			for _, s := range servers {
+				_ = s.Close()
+			}
+			return err
+		}
+		s := &http.Server{Handler: l.handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+		servers = append(servers, s)
+		log.Info("listening", "name", l.name, "addr", ln.Addr().String())
+		addrs[l.name] = ln.Addr().String()
+		go func() { errs <- s.Serve(ln) }()
+	}
+	if ready != nil {
+		ready(addrs)
+	}
+	tick := time.NewTicker(2 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case err := <-errs:
+			if !errors.Is(err, http.ErrServerClosed) {
+				return err
+			}
+		case <-tick.C:
+			if err := a.rules.Refresh(ctx); err != nil {
+				log.Error("rule set refresh failed", "err", err)
+			}
+			if err := a.cat.Refresh(ctx); err != nil {
+				log.Error("catalog refresh failed", "err", err)
+			}
+		case <-ctx.Done():
+			shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			for _, s := range servers {
+				_ = s.Shutdown(shutdown)
+			}
+			return nil
+		}
+	}
 }

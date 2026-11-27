@@ -6,9 +6,13 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 DCO_BASE ?= origin/main
 FUZZTIME ?= 30s
 
+# The independent verifier is its own module (spec/verifier.md).
+MODULES ?= . verify
+
 .PHONY: build
 build:
 	$(GO) build -trimpath -ldflags "-X main.version=$(VERSION)" -o $(BIN) ./cmd/doorward
+	cd verify && $(GO) build -trimpath -o ../bin/doorward-verify .
 
 .PHONY: fmt
 fmt:
@@ -23,31 +27,33 @@ fmt-check:
 
 .PHONY: tidy-check
 tidy-check:
-	$(GO) mod tidy -diff
+	for m in $(MODULES); do (cd $$m && $(GO) mod tidy -diff) || exit 1; done
 
 .PHONY: vet
 vet:
-	$(GO) vet $(PKGS)
+	for m in $(MODULES); do (cd $$m && $(GO) vet ./...) || exit 1; done
 
 .PHONY: lint
 lint:
 	golangci-lint run
+	cd verify && golangci-lint run --config ../.golangci.yml
 
 # The journal's tests need PostgreSQL 16: point DOORWARD_TEST_POSTGRES_DSN
 # at a database they may create schemas in. Without it they are skipped.
 .PHONY: test
 test:
-	$(GO) test -race -count=1 $(PKGS)
+	for m in $(MODULES); do (cd $$m && $(GO) test -race -count=1 ./...) || exit 1; done
 
 .PHONY: fuzz
 fuzz:
 	FUZZTIME=$(FUZZTIME) scripts/fuzz.sh
 
-# The whole of Mode A with Docker: PostgreSQL, a demo tool server,
-# doorward in front of it, a few calls.
+
+# The MVP demonstration with Docker: PostgreSQL, a demo identity
+# provider, a demo Jenkins MCP server, doorward and the seven checks.
 .PHONY: demo
 demo:
-	scripts/demo.sh
+	scripts/demo.sh --clean
 
 .PHONY: dco-check
 dco-check:

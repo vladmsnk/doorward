@@ -1,157 +1,214 @@
-// Package audit is what a person reads of the journal: an overview, the
-// calls, one record, an export, and a check of the whole chain.
+// Package audit builds what a person reads of the journal, the catalog,
+// the rules and the proposals (spec/audit-ui.md).
 package audit
 
 import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
-	"sync"
+	"slices"
+	"strings"
 	"time"
 
-	"github.com/vladmsnk/doorward/internal/app/inventory"
+	"github.com/vladmsnk/doorward/internal/app/catalog"
 	"github.com/vladmsnk/doorward/internal/app/journal"
+	"github.com/vladmsnk/doorward/internal/app/rules"
+	domcat "github.com/vladmsnk/doorward/internal/domain/catalog"
+	"github.com/vladmsnk/doorward/internal/domain/patch"
+	"github.com/vladmsnk/doorward/internal/domain/policy"
 	"github.com/vladmsnk/doorward/internal/domain/record"
 )
 
-// Store is the journal as it is read.
-type Store interface {
-	// Lines hands every record with a seq above after to visit, in order.
-	Lines(ctx context.Context, after int64, visit func(seq uint64, hash string, line []byte) error) error
-	// Calls returns decision records, newest first, with a seq below
-	// before; before 0 starts at the newest.
-	Calls(ctx context.Context, before uint64, limit int) ([][]byte, error)
-	// Record returns one record's line, or ErrNotFound.
-	Record(ctx context.Context, seq uint64) ([]byte, error)
-}
-
-var (
-	ErrNotFound    = errors.New("no such record")
-	ErrRowMismatch = errors.New("the stored seq or hash is not the record's")
-)
-
-// Service keeps a view of the journal that it has checked record by
-// record. Each look brings the view up to date with the records written
-// since, and checks those against the chain it already holds.
-type Service struct {
-	store Store
+type Audit struct {
+	j     *journal.Journal
+	cat   *catalog.Catalog
+	rules *rules.Rules
+	props rules.Proposals
 	now   func() time.Time
-
-	mu        sync.Mutex
-	chain     journal.Chain
-	counted   inventory.Builder
-	checkedAt time.Time
 }
 
-func New(store Store, now func() time.Time) *Service {
-	return &Service{store: store, now: now}
+func New(j *journal.Journal, cat *catalog.Catalog, r *rules.Rules, props rules.Proposals, now func() time.Time) *Audit {
+	return &Audit{j: j, cat: cat, rules: r, props: props, now: now}
 }
 
-// State is how much of the journal has been checked, and when.
-type State struct {
-	Records   int
-	Head      record.Digest
-	CheckedAt time.Time
+type Call struct {
+	record.Decision
+	Outcome string
 }
 
-type Overview struct {
-	State
-	inventory.Report
-}
-
-// Overview fails, and shows nothing, if a record written since the last
-// look does not continue the chain.
-func (s *Service) Overview(ctx context.Context) (Overview, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	after := int64(-1)
-	if head := s.chain.Head(); head != nil {
-		after = int64(head.Seq) //nolint:gosec // a seq stays below 2^53
-	}
-	err := s.store.Lines(ctx, after, func(seq uint64, hash string, line []byte) error {
-		if err := add(&s.chain, seq, hash, line); err != nil {
+// Calls returns decisions, newest first, with their outcome, at most limit.
+func (a *Audit) Calls(ctx context.Context, limit int) ([]Call, error) {
+	var calls []Call
+	index := map[string]int{}
+	err := a.j.Scan(ctx, 0, []string{record.KindDecision, record.KindOutcome}, func(line []byte) error {
+		h, err := record.Decode(line)
+		if err != nil {
 			return err
 		}
-		return s.counted.Add(line)
-	})
-	if err != nil {
-		return Overview{}, err
-	}
-	s.checkedAt = s.now()
-	return Overview{State: stateOf(&s.chain, s.checkedAt), Report: s.counted.Report()}, nil
-}
-
-// Verify checks the whole journal from its first record, trusting nothing
-// checked before.
-func (s *Service) Verify(ctx context.Context) (State, error) {
-	var chain journal.Chain
-	err := s.store.Lines(ctx, -1, func(seq uint64, hash string, line []byte) error {
-		return add(&chain, seq, hash, line)
-	})
-	if err != nil {
-		return State{}, err
-	}
-	return stateOf(&chain, s.now()), nil
-}
-
-func add(chain *journal.Chain, seq uint64, hash string, line []byte) error {
-	if err := chain.Add(line); err != nil {
-		return fmt.Errorf("record %d: %w", seq, err)
-	}
-	if head := chain.Head(); head.Seq != seq || string(head.Hash) != hash {
-		return fmt.Errorf("record %d: %w", seq, ErrRowMismatch)
-	}
-	return nil
-}
-
-func stateOf(chain *journal.Chain, at time.Time) State {
-	state := State{Records: chain.Count(), CheckedAt: at}
-	if head := chain.Head(); head != nil {
-		state.Head = head.Hash
-	}
-	return state
-}
-
-// Calls returns decision records, newest first.
-func (s *Service) Calls(ctx context.Context, before uint64, limit int) ([]record.Decision, error) {
-	lines, err := s.store.Calls(ctx, before, limit)
-	if err != nil {
-		return nil, err
-	}
-	calls := make([]record.Decision, len(lines))
-	for i, line := range lines {
-		if err := json.Unmarshal(line, &calls[i]); err != nil {
-			return nil, err
+		if h.Kind == record.KindOutcome {
+			var o record.Outcome
+			if err := record.DecodeAs(line, &o); err == nil {
+				if i, ok := index[o.Attempt]; ok {
+					calls[i].Outcome = o.Status
+				}
+			}
+			return nil
 		}
-	}
-	return calls, nil
-}
-
-// Record returns one record's line, indented for reading. The stored line
-// is what was hashed; the indented text is for the eye only.
-func (s *Service) Record(ctx context.Context, seq uint64) ([]byte, error) {
-	line, err := s.store.Record(ctx, seq)
-	if err != nil {
-		return nil, err
-	}
-	var pretty bytes.Buffer
-	if err := json.Indent(&pretty, line, "", "  "); err != nil {
-		return nil, err
-	}
-	return pretty.Bytes(), nil
-}
-
-// Export writes the journal as JSON Lines, the form `doorward verify` and
-// the independent verifier read.
-func (s *Service) Export(ctx context.Context, w io.Writer) error {
-	return s.store.Lines(ctx, -1, func(_ uint64, _ string, line []byte) error {
-		if _, err := w.Write(line); err != nil {
+		var d record.Decision
+		if err := record.DecodeAs(line, &d); err != nil {
 			return err
 		}
-		_, err := w.Write([]byte{'\n'})
-		return err
+		index[d.Attempt] = len(calls)
+		calls = append(calls, Call{Decision: d})
+		return nil
 	})
+	slices.Reverse(calls)
+	if len(calls) > limit {
+		calls = calls[:limit]
+	}
+	return calls, err
+}
+
+type Usage struct {
+	Agent, Server, Op string
+	Calls, Denied     int
+	Refused           int
+	Objects           []string
+	First, Last       string
+}
+
+// Overview counts calls per agent, server and operation.
+func (a *Audit) Overview(ctx context.Context) ([]Usage, error) {
+	byKey := map[string]*Usage{}
+	err := a.j.Scan(ctx, 0, []string{record.KindDecision}, func(line []byte) error {
+		var d record.Decision
+		if err := record.DecodeAs(line, &d); err != nil {
+			return err
+		}
+		if d.Tier == domcat.Protocol {
+			return nil
+		}
+		k := d.Actor.Agent + "\x00" + d.Server + "\x00" + d.Op
+		u := byKey[k]
+		if u == nil {
+			u = &Usage{Agent: d.Actor.Agent, Server: d.Server, Op: d.Op, First: d.TS}
+			byKey[k] = u
+		}
+		u.Calls++
+		u.Last = d.TS
+		if d.Effect == policy.Deny {
+			u.Denied++
+		}
+		if !d.Forwarded {
+			u.Refused++
+		}
+		if d.Object != "" && !slices.Contains(u.Objects, d.Object) && len(u.Objects) < 20 {
+			u.Objects = append(u.Objects, d.Object)
+		}
+		return nil
+	})
+	out := make([]Usage, 0, len(byKey))
+	for _, u := range byKey {
+		out = append(out, *u)
+	}
+	slices.SortFunc(out, func(x, y Usage) int {
+		return strings.Compare(x.Agent+x.Server+x.Op, y.Agent+y.Server+y.Op)
+	})
+	return out, err
+}
+
+// Record returns one record, indented for reading, and its head.
+func (a *Audit) Record(ctx context.Context, seq int64) (string, record.Head, error) {
+	line, err := a.j.Get(ctx, seq)
+	if err != nil {
+		return "", record.Head{}, err
+	}
+	h, err := record.Decode(line)
+	if err != nil {
+		return "", h, err
+	}
+	var out bytes.Buffer
+	_ = json.Indent(&out, line, "", "  ")
+	return out.String(), h, nil
+}
+
+func (a *Audit) Verify(ctx context.Context) (int64, error) { return a.j.Verify(ctx) }
+
+type Operation struct {
+	Server, Op, Digest string
+	Suggested          string
+	Tier, ObjectArg    string
+	Confirmed          bool
+	Stale              bool
+}
+
+// Catalog lists each server's operations with their tier in force.
+func (a *Audit) Catalog() []Operation {
+	s := a.rules.Current()
+	var out []Operation
+	servers := a.cat.Servers()
+	slices.Sort(servers)
+	for _, server := range servers {
+		for _, t := range a.cat.Tools(server) {
+			conf := s.Confirmation(server, t.Name)
+			tier, arg := domcat.TierOf(&t, conf)
+			out = append(out, Operation{Server: server, Op: t.Name, Digest: t.Digest[:12], Suggested: domcat.Suggest(t),
+				Tier: tier, ObjectArg: arg, Confirmed: tier != domcat.Unconfirmed, Stale: conf != nil && conf.Digest != t.Digest})
+		}
+	}
+	return out
+}
+
+type Rule struct {
+	policy.Active
+	Expired bool
+}
+
+// Rules lists every rule of the rule set, newest first, with expired ones
+// marked.
+func (a *Audit) Rules() (string, []Rule, map[string]string) {
+	s := a.rules.Current()
+	now := a.now()
+	var out []Rule
+	for i := len(s.Rules) - 1; i >= 0; i-- {
+		r := s.Rules[i]
+		out = append(out, Rule{Active: r, Expired: !r.Expires.IsZero() && !now.Before(r.Expires)})
+	}
+	return s.Version, out, s.Modes
+}
+
+type Pending struct {
+	rules.Proposal
+	Pretty  string
+	Changes []patch.Change
+}
+
+// Proposals lists proposals, newest first, with what each would change
+// over the last week for those still pending.
+func (a *Audit) Proposals(ctx context.Context) ([]Pending, error) {
+	list, err := a.props.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []Pending
+	for _, p := range list {
+		var pretty bytes.Buffer
+		_ = json.Indent(&pretty, p.Payload, "", "  ")
+		item := Pending{Proposal: p, Pretty: pretty.String()}
+		if p.Status == rules.StatusPending {
+			item.Changes, _ = a.rules.Replay(ctx, p.Payload, a.now().Add(-7*24*time.Hour))
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+func (a *Audit) Submit(ctx context.Context, jws string) (rules.Result, error) {
+	return a.rules.Submit(ctx, strings.TrimSpace(jws))
+}
+
+// Export writes the journal.
+func (a *Audit) Export(ctx context.Context, w io.Writer) error {
+	return a.j.Export(ctx, w)
 }

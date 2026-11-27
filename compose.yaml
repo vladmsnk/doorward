@@ -1,5 +1,6 @@
-# The quick start: a demo tool server with doorward in front of it.
-# Not a production setup: plain HTTP, and passwords written in this file.
+# The demo: doorward in front of a demo Jenkins MCP server, with a demo
+# identity provider and PostgreSQL. Not a production setup: plain HTTP,
+# and passwords written in this file. Run scripts/demo.sh.
 services:
   postgres:
     image: postgres:16-alpine
@@ -15,29 +16,40 @@ services:
       timeout: 3s
       retries: 30
 
-  invoices:
+  demo-idp:
     build: .
-    entrypoint: ["/usr/local/bin/demo-invoices"]
+    entrypoint: ["/usr/local/bin/demo-idp"]
+    command: ["--listen", ":9000", "--issuer", "http://demo-idp:9000"]
+    ports:
+      - "127.0.0.1:9000:9000"
+
+  jenkins:
+    build: .
+    entrypoint: ["/usr/local/bin/demo-jenkins"]
     command: ["--listen", ":9090"]
+    environment:
+      DEMO_JENKINS_TOKEN: jenkins-secret
+    ports:
+      - "127.0.0.1:9090:9090"
 
   doorward:
     build: .
-    command:
-      - serve
-      - --upstream=http://invoices:9090
-      - --server=invoices
-      - --listen=:8080
-      - --ui-listen=:8081
+    command: ["serve", "--config", "/data/doorward.json"]
     environment:
       DOORWARD_DATABASE_URL: postgres://doorward:doorward@postgres:5432/doorward?sslmode=disable
+      DOORWARD_JENKINS_TOKEN: jenkins-secret
       DOORWARD_UI_PASSWORD: demo
+    volumes:
+      - ./demo-data:/data
     ports:
       - "127.0.0.1:8080:8080"
       - "127.0.0.1:8081:8081"
     depends_on:
       postgres:
         condition: service_healthy
-      invoices:
+      demo-idp:
+        condition: service_started
+      jenkins:
         condition: service_started
 
 volumes:

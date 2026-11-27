@@ -1,51 +1,25 @@
 # Glossary
 
-## Who acts
-
 | Term | Meaning |
 |---|---|
-| Agent | The software making the call. |
-| Principal | The party acting under the presented credential: the token's actor when it carries delegation, otherwise its subject. A person or a service account. |
-| On-behalf-of | The party the principal acts for: the token's subject, when the token carries delegation. |
-| Device | The machine the call came from, when known. |
-| Actor | Agent, principal, on-behalf-of and device, with their identity grade. |
-| Identity grade | How the actor was proven, weakest first: `asserted` (unverified claims), `idp-verified` (token checked against the firm's identity provider), `idp-verified+mfa` (that token shows multi-factor), `device-bound` (proof of an enrolled sidecar key), `device-bound-hw` (that key is in hardware). |
-
-## What is called
-
-| Term | Meaning |
-|---|---|
-| Upstream, server | One MCP server behind doorward, named in its configuration. |
-| Tool | One operation an upstream offers. |
-| Operation tier | `read`, `write` or `critical`. `unreviewed` until a person confirms it. |
-| Call | One request from an agent to a tool. |
-| Attempt | One arrival of a call at doorward. A retry is a new attempt. |
-| Logical operation | Upstream + tool + arguments. Retries of a call share it. |
-
-## What is decided
-
-| Term | Meaning |
-|---|---|
-| Rule | Which actors, which tools, which effect, enforced or not. |
-| Rule set version | Identifies one exact set of rules. |
-| Shadow rule | Evaluated and recorded. Stops nothing. |
-| Enforced rule | Can refuse a call. |
-| Would-decision | What the rules say about a call. |
-| Enforced decision | What doorward did: `allow`, `deny` or `approval_required`. |
-| Observe mode | Nothing is enforced; every call is forwarded. Mode A. |
-| Enforce mode | At least one rule is enforced. Modes B and C. |
-
-## What is recorded
-
-| Term | Meaning |
-|---|---|
-| Record | One line of the journal. |
-| Decision record | An attempt and what was decided. Written before forwarding. |
-| Outcome record | What happened to a forwarded attempt. Written after. |
-| Forwarded | Handed to the upstream connection. Says nothing about what the upstream did. |
-| Journal | All records, ordered and hash-chained. |
-| Gap | A record saying calls were forwarded while the journal was down. |
-| Checkpoint | A signed statement of the journal's head, kept outside the database. |
-| Verifier | A separate program that checks a journal export offline. |
-| Canonical form | The single byte sequence a JSON value is hashed as (RFC 8785). |
-| Redacted view | The shape of the arguments without their values. |
+| Agent | A program that calls tools on someone's behalf. Identified by the client its token was issued to. |
+| Principal | The person (or service) the agent acts for: the token's `sub` when it differs from the agent. |
+| Grade | How the actor was proven: `unknown`, `asserted` (read from an unverified token), `verified` (signature, issuer, audience and time checked). |
+| Server | One upstream tool server doorward fronts, by a configured name. |
+| Operation | What a call does on a server: a tool name for `tools/call`, `rpc:<method>` for other methods. |
+| Object | The one argument value that names what an operation acts on, such as a Jenkins job. Named per operation in the catalog. |
+| Tier | Risk of an operation: `read`, `write`, `critical`; `protocol` for session plumbing; `unconfirmed` until a human confirms. |
+| Catalog | What servers say they offer (observed) plus what humans confirmed about it (tier, object argument). |
+| Profile | A reusable, reviewed description of one kind of service's operations, such as Jenkins. |
+| Rule | Agent, server, operations, optional objects, effect. |
+| Rule set | Every rule of every accepted, unrevoked patch, with the modes and catalog confirmations. |
+| Rule set version | A hash over the accepted patches in order. Stamped on every decision. |
+| Patch | A signed change to the rule set, of one class: `widen`, `narrow`, `observe`, `revoke`, `settings`. |
+| Proposal | A patch that is checked but not yet signed by a key allowed to accept it. |
+| Mode | Per server. `observe`: every call is forwarded and the decision recorded. `enforce`: a denied call is refused. |
+| Guardian | A program that reads the journal and proposes narrowing patches. It decides nothing. |
+| Evidence | The journal records a guardian patch cites. |
+| Replay | Applying a candidate rule set to recorded calls to see what it would change. |
+| Self-test | Calls inside a patch that must be denied or allowed once it applies. |
+| Journal | The append-only, hash-chained list of records. |
+| Gap | A record saying calls were forwarded without a record while the journal was down (observe only). |

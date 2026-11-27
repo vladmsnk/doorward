@@ -1,0 +1,98 @@
+// Package memstore is an in-memory journal store for tests and for
+// running doorward without a database.
+package memstore
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"sync"
+
+	"github.com/vladmsnk/doorward/internal/app/journal"
+	"github.com/vladmsnk/doorward/internal/domain/record"
+)
+
+var ErrNotFound = errors.New("memstore: not found")
+
+type Store struct {
+	mu    sync.Mutex
+	lines [][]byte
+	kinds []string
+	// Fail, when set, makes every append return it.
+	Fail error
+}
+
+func (s *Store) Append(_ context.Context, seal func(int64, string) ([]byte, error)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.appendLocked(seal)
+}
+
+// AppendUnless appends unless a record of kinds lies after seq after.
+func (s *Store) AppendUnless(_ context.Context, kinds []string, after int64, seal func(int64, string) ([]byte, error)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := after; i < int64(len(s.kinds)); i++ {
+		if slices.Contains(kinds, s.kinds[i]) {
+			return journal.ErrConflict
+		}
+	}
+	return s.appendLocked(seal)
+}
+
+func (s *Store) appendLocked(seal func(int64, string) ([]byte, error)) error {
+	if s.Fail != nil {
+		return s.Fail
+	}
+	seq, hash := int64(len(s.lines)), record.Genesis
+	if seq > 0 {
+		h, _ := record.Decode(s.lines[seq-1])
+		hash = h.Hash
+	}
+	line, err := seal(seq, hash)
+	if err != nil {
+		return err
+	}
+	h, err := record.Decode(line)
+	if err != nil {
+		return err
+	}
+	s.lines = append(s.lines, line)
+	s.kinds = append(s.kinds, h.Kind)
+	return nil
+}
+
+func (s *Store) Scan(_ context.Context, after int64, kinds []string, fn func([]byte) error) error {
+	s.mu.Lock()
+	var lines [][]byte
+	for i := after; i < int64(len(s.lines)); i++ {
+		if len(kinds) == 0 || slices.Contains(kinds, s.kinds[i]) {
+			lines = append(lines, s.lines[i])
+		}
+	}
+	s.mu.Unlock()
+	for _, l := range lines {
+		if err := fn(l); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) Get(_ context.Context, seq int64) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if seq < 1 || seq > int64(len(s.lines)) {
+		return nil, ErrNotFound
+	}
+	return s.lines[seq-1], nil
+}
+
+func (s *Store) Ping(context.Context) error { return s.Fail }
+
+// Lines returns a copy of every line.
+func (s *Store) Lines() [][]byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.lines)
+}

@@ -1,140 +1,180 @@
 package message
 
 import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/vladmsnk/doorward/internal/domain/canonical"
-	"github.com/vladmsnk/doorward/internal/domain/record"
 )
 
-func TestReadUnreadable(t *testing.T) {
-	long := strings.Repeat("m", MaxNameBytes+1)
-	tests := []struct {
-		name, body string
-		want       record.ParseReason
-	}{
-		{"empty", ``, record.ReasonInvalidJSON},
-		{"not JSON", `{"jsonrpc":"2.0",`, record.ReasonInvalidJSON},
-		{"text after the message", `{"jsonrpc":"2.0","id":1,"method":"ping"} x`, record.ReasonInvalidJSON},
-		{"invalid UTF-8", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"p\xff\"}", record.ReasonInvalidUTF8},
-		{"lone surrogate", `{"jsonrpc":"2.0","id":1,"method":"\ud800"}`, record.ReasonInvalidUTF8},
-		{"two methods", `{"jsonrpc":"2.0","id":1,"method":"tools/list","method":"tools/call"}`, record.ReasonDuplicateKey},
-		{"two methods, one escaped", `{"jsonrpc":"2.0","id":1,"method":"tools/list","\u006dethod":"tools/call"}`, record.ReasonDuplicateKey},
-		{"two tool names", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get","name":"pay"}}`, record.ReasonDuplicateKey},
-		{"duplicate inside the arguments", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"pay","arguments":{"iban":"A","iban":"B"}}}`, record.ReasonDuplicateKey},
-		{"a batch", `[{"jsonrpc":"2.0","id":1,"method":"ping"}]`, record.ReasonBatch},
-		{"a batch after spaces", " \n[]", record.ReasonBatch},
-		{"a string", `"tools/call"`, record.ReasonNotJSONRPC},
-		{"null", `null`, record.ReasonNotJSONRPC},
-		{"no version", `{"id":1,"method":"ping"}`, record.ReasonNotJSONRPC},
-		{"version 1.0", `{"jsonrpc":"1.0","id":1,"method":"ping"}`, record.ReasonNotJSONRPC},
-		{"version as a number", `{"jsonrpc":2.0,"id":1,"method":"ping"}`, record.ReasonNotJSONRPC},
-		{"method as a number", `{"jsonrpc":"2.0","id":1,"method":7}`, record.ReasonNotJSONRPC},
-		{"method null", `{"jsonrpc":"2.0","id":1,"method":null}`, record.ReasonNotJSONRPC},
-		{"method in another case", `{"jsonrpc":"2.0","id":1,"Method":"tools/call"}`, record.ReasonNotJSONRPC},
-		{"a second method in another case", `{"jsonrpc":"2.0","id":1,"method":"ping","Method":"tools/call"}`, record.ReasonNotJSONRPC},
-		{"id in another case", `{"jsonrpc":"2.0","ID":1,"method":"tools/call","params":{"name":"pay"}}`, record.ReasonNotJSONRPC},
-		{"params in another case", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get"},"Params":{"name":"pay"}}`, record.ReasonNotJSONRPC},
-		{"params spelled with a long s", `{"jsonrpc":"2.0","id":1,"method":"tools/call","param\u017f":{"name":"pay"}}`, record.ReasonNotJSONRPC},
-		{"a result beside a method in another case", `{"jsonrpc":"2.0","result":{},"Method":"tools/call"}`, record.ReasonNotJSONRPC},
-		{"tool name in another case", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"Name":"pay"}}`, record.ReasonNotJSONRPC},
-		{"a second tool name in another case", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get","Name":"pay"}}`, record.ReasonNotJSONRPC},
-		{"arguments in another case", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"pay","arguments":{},"Arguments":{"amount":1}}}`, record.ReasonNotJSONRPC},
-		{"neither method nor result", `{"jsonrpc":"2.0","id":1}`, record.ReasonNotJSONRPC},
-		{"too deep", `{"jsonrpc":"2.0","id":1,"method":"m","params":` + strings.Repeat("[", canonical.MaxDepth) + strings.Repeat("]", canonical.MaxDepth) + `}`, record.ReasonTooLarge},
-		{"method name too long", `{"jsonrpc":"2.0","id":1,"method":"` + long + `"}`, record.ReasonTooLarge},
-		{"tool name too long", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"` + long + `"}}`, record.ReasonTooLarge},
+func read(body string) Message { return Read("POST", []byte(body), false, Headers{}) }
+
+func TestUnreadable(t *testing.T) {
+	cases := map[string]string{
+		`{"jsonrpc":"2.0","method":"tools/call"`:                                          "invalid_json",
+		"{\"jsonrpc\":\"2.0\",\"method\":\"x\xff\"}":                                      "invalid_utf8",
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"a","name":"b"}}`: "duplicate_key",
+		`[{"jsonrpc":"2.0","id":1,"method":"ping"}]`:                                      "batch",
+		`"ping"`:                   "not_request",
+		`{"id":1,"method":"ping"}`: "not_request",
+		`{"jsonrpc":"1.0","id":1,"method":"ping"}`:                                                                               "not_request",
+		`{"jsonrpc":"2.0","id":null,"method":"ping"}`:                                                                            "not_request",
+		`{"jsonrpc":"2.0","id":1,"method":7}`:                                                                                    "not_request",
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{}}`:                                                             "not_request",
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":""}}`:                                                    "not_request",
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":[]}`:                                                             "not_request",
+		`{"jsonrpc":"2.0","id":1}`:                                                                                               "not_request",
+		`{"jsonrpc":"2.0","id":1,"Method":"tools/call","method":"ping"}`:                                                         "duplicate_key",
+		`{"jsonrpc":"2.0","id":2,"method":"ping","METHOD":"tools/call","params":{"name":"x"}}`:                                   "duplicate_key",
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"getJobs","Name":"replayBuild"}}`:                        "duplicate_key",
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"x","arguments":{"jobFullName":"a","JOBFULLNAME":"b"}}}`: "duplicate_key",
+		"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"x\"},\"param\u017f\":{\"name\":\"y\"}}":  "duplicate_key",
+		`{"jsonrpc":"2.0","id":2,"result":{},"Method":"tools/call"}`:                                                             "not_request",
+		`{"jsonrpc":"2.0","id":2,"Method":"tools/call","params":{"name":"x"}}`:                                                   "not_request",
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"Name":"x"}}`:                                                   "not_request",
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"x","Arguments":{}}}`:                                    "not_request",
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := Read([]byte(tt.body))
-			if got.Kind != Unreadable || got.Reason != tt.want {
-				t.Errorf("kind %d, reason %q; want unreadable, %q", got.Kind, got.Reason, tt.want)
-			}
-			if got.Method != "" || got.Tool != "" || got.Arguments != nil {
-				t.Errorf("an unreadable message says what it asks for: %+v", got)
-			}
-		})
+	for body, want := range cases {
+		m := read(body)
+		if m.Unreadable != want || m.Readable == (want != "") {
+			t.Errorf("%s: got %q readable=%v, want %q", body, m.Unreadable, m.Readable, want)
+		}
+	}
+	if m := Read("POST", []byte("{"), true, Headers{}); m.Unreadable != "too_large" {
+		t.Errorf("too large: %q", m.Unreadable)
 	}
 }
 
-func TestRead(t *testing.T) {
-	tests := []struct {
-		name, body string
-		want       Message
-	}{
-		{"tools/call", `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"pay","arguments":{"amount":1200}}}`,
-			Message{Kind: Request, Method: "tools/call", Tool: "pay", Arguments: []byte(`{"amount":1200}`)}},
-		{"arguments keep their exact text", `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"pay","arguments":{ "amount" : 1.20e3 }}}`,
-			Message{Kind: Request, Method: "tools/call", Tool: "pay", Arguments: []byte(`{ "amount" : 1.20e3 }`)}},
-		{"inexact number in the arguments", `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"pay","arguments":{"iban":12345678901234567891}}}`,
-			Message{Kind: Request, Method: "tools/call", Tool: "pay", Arguments: []byte(`{"iban":12345678901234567891}`)}},
-		{"inexact number as the id", `{"jsonrpc":"2.0","id":12345678901234567891,"method":"tools/list"}`,
-			Message{Kind: Request, Method: "tools/list"}},
-		{"tools/call without arguments", `{"jsonrpc":"2.0","id":"a","method":"tools/call","params":{"name":"list"}}`,
-			Message{Kind: Request, Method: "tools/call", Tool: "list"}},
-		{"tools/call without a name", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"arguments":{}}}`,
-			Message{Kind: Request, Method: "tools/call"}},
-		{"tools/call with a name that is not text", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":7}}`,
-			Message{Kind: Request, Method: "tools/call"}},
-		{"tools/call with params that are not an object", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":["pay"]}`,
-			Message{Kind: Request, Method: "tools/call"}},
-		{"another method ignores params.name", `{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"name":"pay","uri":"file:///x"}}`,
-			Message{Kind: Request, Method: "resources/read"}},
-		{"escaped method name", `{"jsonrpc":"2.0","id":1,"method":"tools\/c\u0061ll","params":{"name":"pay"}}`,
-			Message{Kind: Request, Method: "tools/call", Tool: "pay"}},
-		{"initialize names the client", `{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"Claude Code","version":"2.1"}}}`,
-			Message{Kind: Request, Method: "initialize", ClientName: "Claude Code"}},
-		{"initialize without client info", `{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}`, Message{Kind: Request, Method: "initialize"}},
-		{"initialize with a client name that is not text", `{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"clientInfo":{"name":["x"]}}}`, Message{Kind: Request, Method: "initialize"}},
-		{"client info outside initialize is not read", `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"clientInfo":{"name":"Claude Code"}}}`, Message{Kind: Request, Method: "tools/list"}},
-		{"id null", `{"jsonrpc":"2.0","id":null,"method":"ping"}`, Message{Kind: Request, Method: "ping"}},
-		{"notification", `{"jsonrpc":"2.0","method":"notifications/initialized"}`, Message{Kind: Notification, Method: "notifications/initialized"}},
-		{"tools/call sent as a notification", `{"jsonrpc":"2.0","method":"tools/call","params":{"name":"pay"}}`, Message{Kind: Notification, Method: "tools/call"}},
-		{"response with a result", `{"jsonrpc":"2.0","id":3,"result":{}}`, Message{Kind: Response}},
-		{"response with an error", `{"jsonrpc":"2.0","id":3,"error":{"code":-1,"message":"no"}}`, Message{Kind: Response}},
+func TestToolCall(t *testing.T) {
+	m := read(`{"jsonrpc":"2.0","id":"a-1","method":"tools/call","params":{"name":"triggerBuild","arguments":{"jobFullName":"run-tests","n":2,"p":{"x":[true]}}}}`)
+	if !m.Readable || m.Op != "triggerBuild" || m.Protocol || m.Kind != Request || string(m.ID) != `"a-1"` {
+		t.Fatalf("%+v", m)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := Read([]byte(tt.body))
-			if got.Kind != tt.want.Kind || got.Reason != "" || got.Method != tt.want.Method || got.Tool != tt.want.Tool || string(got.Arguments) != string(tt.want.Arguments) || got.ClientName != tt.want.ClientName {
-				t.Errorf("got  %+v\nwant %+v", got, tt.want)
-			}
-		})
+	want := map[string]any{"jobFullName": "string", "n": "number", "p": map[string]any{"x": []any{"boolean"}}}
+	if !reflect.DeepEqual(m.ArgsRecord.Shape, want) || len(m.ArgsRecord.SHA256) != 64 || m.Args.Get("jobFullName").Str() != "run-tests" {
+		t.Fatalf("%+v", m.ArgsRecord)
+	}
+	same := read(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"arguments":{"p":{"x":[true]},"n":2.0,"jobFullName":"run-tests"},"name":"triggerBuild"}}`)
+	if same.ArgsRecord.SHA256 != m.ArgsRecord.SHA256 {
+		t.Fatal("hash depends on member order or number form")
+	}
+}
+
+func TestArgsNotExactAreWithheld(t *testing.T) {
+	m := read(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"pay","arguments":{"amount":12500.000000000000001}}}`)
+	if m.ArgsRecord.SHA256 != "" || m.ArgsRecord.Withheld != "number_not_exact" {
+		t.Fatalf("%+v", m.ArgsRecord)
+	}
+}
+
+func TestProtocolAndOthers(t *testing.T) {
+	cases := map[string]struct {
+		op       string
+		protocol bool
+		kind     Kind
+	}{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"claude-code"}}}`: {"rpc:initialize", true, Request},
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`:                                        {"rpc:notifications/initialized", true, Notification},
+		`{"jsonrpc":"2.0","id":3,"method":"tools/list"}`:                                                {"rpc:tools/list", true, Request},
+		`{"jsonrpc":"2.0","id":3,"method":"tasks/result","params":{"taskId":"x"}}`:                      {"rpc:tasks/result", false, Request},
+		`{"jsonrpc":"2.0","id":3,"method":"server/discover"}`:                                           {"rpc:server/discover", true, Request},
+		`{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"file:///etc"}}`:             {"rpc:resources/read", false, Request},
+		`{"jsonrpc":"2.0","id":4,"method":"prompts/get","params":{"name":"p"}}`:                         {"rpc:prompts/get", false, Request},
+		`{"jsonrpc":"2.0","id":5,"result":{}}`:                                                          {OpResponse, true, Response},
+	}
+	for body, want := range cases {
+		m := read(body)
+		if m.Op != want.op || m.Protocol != want.protocol || m.Kind != want.kind || !m.Readable {
+			t.Errorf("%s: %+v", body, m)
+		}
+	}
+	if m := read(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"claude-code"}}}`); m.ClientName != "claude-code" {
+		t.Errorf("client name %q", m.ClientName)
+	}
+	for _, hm := range []string{"GET", "DELETE"} {
+		if m := Read(hm, nil, false, Headers{}); !m.Protocol || !m.Readable {
+			t.Errorf("%s: %+v", hm, m)
+		}
+	}
+}
+
+func TestOnlyPostCarriesAMessage(t *testing.T) {
+	body := []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"deleteJob"}}`)
+	for _, hm := range []string{"GET", "DELETE"} {
+		if m := Read(hm, body, false, Headers{}); m.Readable || m.Unreadable != "not_request" {
+			t.Errorf("%s with a body must not pass as a stream request: %+v", hm, m)
+		}
+	}
+	for _, hm := range []string{"PUT", "PATCH", "OPTIONS", "HEAD"} {
+		if m := Read(hm, body, false, Headers{}); m.Readable {
+			t.Errorf("%s read as a message", hm)
+		}
+	}
+}
+
+func TestHeaderMismatch(t *testing.T) {
+	body := []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"getJobs"}}`)
+	b64 := "=?base64?" + base64.StdEncoding.EncodeToString([]byte("getJobs")) + "?="
+	cases := []struct {
+		h    Headers
+		want string
+	}{
+		{Headers{Method: "tools/call", HasMethod: true, Name: "getJobs", HasName: true}, ""},
+		{Headers{Name: b64, HasName: true}, ""},
+		{Headers{Method: "tools/list", HasMethod: true}, "header_mismatch"},
+		{Headers{Name: "deleteJob", HasName: true}, "header_mismatch"},
+		{Headers{Name: "=?base64?!!?=", HasName: true}, "header_mismatch"},
+		{Headers{Name: "", HasName: true}, "header_mismatch"},
+	}
+	for _, c := range cases {
+		if m := Read("POST", body, false, c.h); m.Unreadable != c.want {
+			t.Errorf("%+v: got %q", c.h, m.Unreadable)
+		}
+	}
+}
+
+func TestShapeDepthIsBounded(t *testing.T) {
+	deep := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x","arguments":` + strings.Repeat(`{"a":`, 20) + `1` + strings.Repeat(`}`, 20) + `}}`
+	m := read(deep)
+	s := m.ArgsRecord.Shape
+	for i := 0; i < 8; i++ {
+		s = s.(map[string]any)["a"]
+	}
+	if s != "object" {
+		t.Fatalf("depth 8 is %v", s)
 	}
 }
 
 func FuzzRead(f *testing.F) {
-	for _, seed := range []string{
-		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"pay","arguments":{"amount":1200}}}`,
-		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
-		`[{"jsonrpc":"2.0"}]`, `{"jsonrpc":"2.0","id":1,"result":1}`, `{`,
-	} {
-		f.Add([]byte(seed))
+	for _, s := range []string{`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"a","arguments":{"x":1}}}`, `[]`, `{"jsonrpc":"2.0","id":1,"result":1}`} {
+		f.Add([]byte(s), "", "")
 	}
-	f.Fuzz(func(t *testing.T, body []byte) {
-		msg := Read(body)
-		switch msg.Kind {
-		case Unreadable:
-			if msg.Reason == "" || msg.Method != "" || msg.Tool != "" || msg.Arguments != nil {
-				t.Fatalf("unreadable: %+v", msg)
-			}
-		case Request, Notification, Response:
-			if msg.Reason != "" || len(msg.Method) > MaxNameBytes || len(msg.Tool) > MaxNameBytes {
-				t.Fatalf("readable: %+v", msg)
-			}
-			if canonical.Check(body) != nil {
-				t.Fatalf("read a body the encoder refuses: %q", body)
-			}
-			if msg.Tool != "" && (msg.Kind != Request || msg.Method != methodToolsCall) {
-				t.Fatalf("a tool outside a tools/call request: %+v", msg)
-			}
-			if msg.Arguments != nil && canonical.Check(msg.Arguments) != nil {
-				t.Fatalf("arguments that are not JSON: %q", msg.Arguments)
-			}
-		default:
-			t.Fatalf("unknown kind %d", msg.Kind)
+	f.Fuzz(func(t *testing.T, body []byte, hm, hn string) {
+		m := Read("POST", body, false, Headers{Method: hm, HasMethod: hm != "", Name: hn, HasName: hn != ""})
+		if m.Readable == (m.Unreadable != "") {
+			t.Fatalf("readable=%v reason=%q", m.Readable, m.Unreadable)
+		}
+		if m.Readable && m.Op == "" {
+			t.Fatal("readable without an operation")
 		}
 	})
+}
+
+func TestShapeIsBounded(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x","arguments":{`)
+	for i := 0; i < 10000; i++ {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		fmt.Fprintf(&b, `"k%d":{"a":[1],"b":"x"}`, i)
+	}
+	b.WriteString(`}}}`)
+	m := read(b.String())
+	out, _ := json.Marshal(m.ArgsRecord.Shape)
+	if len(out) > 64<<10 || len(m.ArgsRecord.SHA256) != 64 {
+		t.Fatalf("shape of %d bytes", len(out))
+	}
 }

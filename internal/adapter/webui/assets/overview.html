@@ -1,17 +1,13 @@
-{{define "title"}}Overview{{end}}
 {{define "content"}}
-<h1>Which agents called which tools</h1>
-{{with .Report}}
-<dl>
-<dt>Calls</dt><dd>{{.Calls}}{{if .Unreadable}}, of which {{.Unreadable}} with a body doorward could not read{{end}}</dd>
-{{if .Calls}}<dt>Period</dt><dd>{{when .First}} to {{when .Last}}</dd>{{end}}
-<dt>Identity</dt><dd>"asserted" means: as the caller claimed. Doorward did not verify it.</dd>
-</dl>
-{{if .Rows}}<table>
-<thead><tr><th>Agent</th><th>Principal</th><th>On behalf of</th><th>Identity</th><th>Server</th><th>Method</th><th>Tool</th><th>Calls</th><th>First seen (UTC)</th><th>Last seen (UTC)</th></tr></thead>
+<h1>Who calls what</h1>
+<p class="note">Protocol calls are left out. "Denied" counts calls the rules deny, enforced or not; "refused" counts calls that were not forwarded.</p>
+{{if .Usage}}
+<table>
+<thead><tr><th>Agent</th><th>Server</th><th>Operation</th><th>Objects</th><th class="n">Calls</th><th class="n">Denied</th><th class="n">Refused</th><th>First seen</th><th>Last seen</th></tr></thead>
 <tbody>
-{{range .Rows}}<tr><td{{if not .Agent}} class="unknown"{{end}}>{{known .Agent}}</td><td{{if not .Principal}} class="unknown"{{end}}>{{known .Principal}}</td><td>{{.OnBehalfOf}}</td><td>{{.Grade}}</td><td>{{.Server}}</td><td{{if not .Method}} class="unknown"{{end}}>{{if .Method}}{{.Method}}{{else}}unreadable body{{end}}</td><td>{{.Tool}}</td><td class="n">{{.Calls}}</td><td>{{clock .FirstSeen}}</td><td>{{clock .LastSeen}}</td></tr>
-{{end}}</tbody>
-</table>{{else}}<p>No calls are recorded yet.</p>{{end}}
+{{range .Usage}}<tr><td>{{if .Agent}}{{.Agent}}{{else}}<em>unknown</em>{{end}}</td><td>{{.Server}}</td><td><code>{{.Op}}</code></td><td>{{join .Objects ", "}}</td><td class="n">{{.Calls}}</td><td class="n">{{.Denied}}</td><td class="n">{{.Refused}}</td><td>{{.First}}</td><td>{{.Last}}</td></tr>
 {{end}}
+</tbody>
+</table>
+{{else}}<p>No calls recorded yet. Point an agent at <code>/mcp/&lt;server&gt;</code> on the gateway.</p>{{end}}
 {{end}}

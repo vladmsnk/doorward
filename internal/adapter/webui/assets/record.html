@@ -1,7 +1,5 @@
-{{define "title"}}Record {{.Seq}}{{end}}
 {{define "content"}}
-<h1>Record {{.Seq}}</h1>
-<p>{{if .HasPrevious}}<a href="/records/{{.Previous}}">Previous</a>{{end}} {{if .HasNext}}<a href="/records/{{.Next}}">Next</a>{{end}}</p>
-<p>Shown indented for reading. The hash is taken over the record's canonical form, which the export holds.</p>
-<pre>{{.JSON}}</pre>
+<h1>Record {{.Head.Seq}}</h1>
+<dl><dt>Kind</dt><dd>{{.Head.Kind}}</dd><dt>Time</dt><dd>{{.Head.TS}}</dd><dt>Hash</dt><dd><code>{{.Head.Hash}}</code></dd><dt>Previous</dt><dd><code>{{.Head.Prev}}</code></dd></dl>
+<pre>{{.Pretty}}</pre>
 {{end}}

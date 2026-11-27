@@ -3,125 +3,143 @@
 [![CI](https://github.com/vladmsnk/doorward/actions/workflows/ci.yml/badge.svg)](https://github.com/vladmsnk/doorward/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-**Doorward is a self-hosted layer between AI agents and a financial firm's
-own tools** (MCP servers first). For every agent call it records, with
-evidence the firm can verify itself: who acted and on whose behalf, what
-they tried to do, what the rule said, and what happened.
+**Doorward is a self-hosted gateway between AI agents and a company's tool
+servers** (MCP over HTTP). People grant access with signed rules. The
+gateway decides every call before it reaches the server and records it in
+a hash-chained journal. A guardian reads the journal and proposes
+temporary narrowing patches, which a deterministic checker validates and a
+person signs.
 
-Apache-2.0 · Go · **Status: restarted.** Doorward is being rebuilt on a
-new plan ([roadmap](docs/ROADMAP.md)). Today `doorward serve` forwards
-every call to one MCP server, records it first in a PostgreSQL journal
-that refuses changes, and shows the audit in a web UI. Nothing is blocked
-yet. The earlier implementation is
-in the history up to commit `b10976c`.
+Apache-2.0 · Go · PostgreSQL · **Status: MVP**, the four milestones of
+[docs/ROADMAP.md](docs/ROADMAP.md) pass.
 
-## The promise
+## How it works
 
-Every agent call that passes through doorward is:
+```
+agent ──► gateway ──────────────► tool server (Jenkins, …)
+           │ 1 read the request      ▲
+           │ 2 verify the token      │ forwarded only if allowed,
+           │ 3 decide (no model)     │ with the gateway's credential
+           │ 4 record, then answer ──┘
+           ▼
+        journal (hash chain) ◄── guardian reads it through the gateway
+           ▲                         │ proposes a narrow patch
+           │                         ▼
+        patch record ◄── checker ◄── a person signs (Ed25519)
+```
 
-1. **attributed**: agent, principal, on whose behalf, device, each with a
-   grade saying how it was proven;
-2. **evaluated** by a deterministic, versioned rule set whose version is
-   stamped on the record;
-3. **appended to a hash-chained journal** before the call's outcome is
-   returned to the agent.
-
-In enforce mode a call that cannot be recorded is not executed. The
-journal is the evidence; everything else is a view of it.
-
-## Three modes on one core
-
-| Mode | What it does | What changes for agents |
+| Part | Does | Decides calls? |
 |---|---|---|
-| **A: Observe** | Forwards every call unchanged and records it. An inventory and a "would have been denied" report come from the journal. | Nothing: one URL swap |
-| **B: Gateway enforcement** | Validates the token of the firm's own identity provider, injects the upstream credential, and enforces the rules that were recorded in shadow, one class at a time. | A refused call comes back as a tool error |
-| **C: Endpoint sidecar** | Adds device-bound proof of possession and covers local stdio servers. | Agents talk to a local sidecar |
+| Gateway | Reads the MCP request, verifies the token with your identity provider, decides, records, forwards or refuses | Yes, deterministically |
+| Rules | Agent × server × operation × object, allow or deny; what no rule allows is denied | They are the decision |
+| Patches | The only way rules change: signed JWS, checked, recorded before they take effect | No |
+| Catalog | Each server's operations with a risk tier a person confirmed; a changed tool description loses its confirmation | No |
+| Guardian | Detects bursts, probing and critical attempts in the journal; proposes temporary denies | No: it may not widen, its patches expire, they name only agents in their evidence |
+| Journal | Every call and every rule change, hash-chained, append-only | No |
+| `doorward-verify` | Checks an export with no code shared with doorward | No |
 
-The record schema, the rule engine and the journal are the same in all
-three. Mode A is built first.
+The design follows OpenAI and Cisco's Shirudo, which lets agents write
+kernel mitigations: the author of a rule is not trusted; a key, a
+mechanical check and a measured record are. [docs/validation.md](docs/validation.md)
+maps each part to the standards it follows and to Shirudo.
 
-## What doorward does not do
+## Try it
 
-- It does not detect prompt injection or guard a model. It bounds what a
-  manipulated agent can do.
-- It is not an identity provider or an OAuth authorization server: it
-  uses the one the firm already runs.
-- It is not a full MCP gateway, a general policy language, or a hosted
-  service.
-- It sees only calls that pass through it.
-- It produces evidence. The firm remains responsible for compliance.
-
-## Quick start
-
-A demo tool server (`demo-invoices`, three tools over invented invoices)
-with doorward in front of it and PostgreSQL behind it. Nothing here
-touches a real system. Needs Docker and `curl`.
+Needs Docker and curl.
 
 ```sh
 git clone https://github.com/vladmsnk/doorward && cd doorward
 make demo
 ```
 
-It starts PostgreSQL, the demo server and doorward, and sends ten
-messages as two different agents. Then open the audit:
+It starts PostgreSQL, a demo identity provider, a demo Jenkins MCP server
+and doorward, has a person sign a catalog and grants, and runs the seven
+checks of the MVP: expired token, agent without a grant, ungranted
+operation, ungranted job, going around the gateway, a burst stopped by a
+guardian patch that expires a minute later, and other work going on. It
+ends with the journal verified by `doorward-verify`.
 
-**http://127.0.0.1:8081** · user `doorward` · password `demo`
+The pages are then at **http://127.0.0.1:8081** (user `doorward`,
+password `demo`): overview, calls, catalog, rules, proposals, verify,
+export.
 
-| Page | Shows |
+## Use it
+
+1. **Build.** `make build` writes `bin/doorward` and `bin/doorward-verify`,
+   or use the image from the `Dockerfile`.
+2. **Make your signing key**, on your machine:
+   `doorward keygen --kid you --out you.jwk`. It prints the line to put
+   under `keys`. The private key never goes to the server.
+3. **Configure** `doorward.json`:
+
+   ```json
+   {
+     "listen": ":8080",
+     "ui_listen": "127.0.0.1:8081",
+     "public_url": "https://doorward.example.com",
+     "identity": {"issuer": "https://login.example.com", "jwks_url": "https://login.example.com/keys"},
+     "servers": [{"name": "jenkins", "upstream": "https://jenkins.internal/mcp-server/mcp",
+                  "credential_env": "JENKINS_TOKEN", "credential_prefix": "Bearer "}],
+     "keys": [{"kid": "you", "role": "human", "classes": ["widen", "narrow", "observe", "revoke", "settings"], "public_key": "…"},
+              {"kid": "guardian", "role": "guardian", "classes": ["observe"], "public_key": "…", "max_ttl": "1h"}],
+     "proposal_ttl": "1h"
+   }
+   ```
+
+   Set `DOORWARD_DATABASE_URL` (PostgreSQL 16), the credential variable,
+   and `DOORWARD_UI_PASSWORD` if the pages listen beyond loopback.
+4. **Run** `doorward serve --config doorward.json` and point each agent's
+   MCP client at `https://doorward.example.com/mcp/jenkins`.
+5. **Confirm the catalog.** Once an agent has listed the tools:
+   `doorward catalog draft --server jenkins --profile profiles/jenkins.json > catalog.json`,
+   review, `doorward patch sign --key you.jwk catalog.json | doorward patch submit`.
+6. **Grant.** `doorward baseline draft --server jenkins` drafts a grant of
+   what agents were seen using; edit, sign, submit.
+7. **Enforce.** Sign a settings patch:
+   `{"type":"doorward.patch.v1","class":"settings","issued":"…","modes":[{"server":"jenkins","mode":"enforce"}]}`.
+8. **Run the guardian:** `doorward guardian --gateway https://doorward.example.com --token-env GUARDIAN_TOKEN`,
+   after granting its agent the `doorward` server's four tools. That
+   server is always in enforce mode, so the guardian needs a token from
+   your identity provider. Its proposals appear on the proposals page.
+
+[docs/deploy.md](docs/deploy.md) is the checklist for production: TLS,
+database role, closing the direct path to the tool server, keys, backups.
+
+## Commands
+
+| Command | Does |
 |---|---|
-| Overview | Which agents, acting for whom, called which tools, and how often |
-| Calls | Each call, newest first. Arguments appear by shape, never by value |
-| A record | One journal record in full, with its hash |
-| Verify | A check of every record from the first |
-| Export | The journal as a file, for `doorward verify` or any other checker |
+| `serve --config F` | The gateway, the pages and doorward's own tool server |
+| `keygen --kid K --out F` | An Ed25519 signing key (JWK) and its trust line |
+| `patch sign --key F [patch.json]` | Canonicalize, check and sign a patch |
+| `patch submit --config F [patch.jws]` | Accept a signed patch |
+| `patch propose / list / show` | Store, list and print proposals |
+| `catalog draft --server S --profile P` | Draft catalog confirmations from a profile |
+| `baseline draft --server S [--since 168h]` | Draft a grant from recorded use |
+| `guardian --gateway URL …` | Propose patches from the journal |
+| `verify --config F \| --file F`, `export --config F` | Check and export the journal |
+| `doorward-verify export.jsonl` | The independent verifier |
 
-The last demo message is deliberately ambiguous, with two tool names;
-doorward forwards it untouched and lists it as unreadable.
+## What doorward does not do
 
-| To see | Do |
-|---|---|
-| The journal refuses changes | `docker compose exec postgres psql -U doorward -c "DELETE FROM doorward_journal"` |
-| No argument values are stored | Download the export and search it for `DE02120300000000202051`, the IBAN the demo sends |
-| The credential is not stored | Search the export for `Bearer` |
-| A changed export is caught | Change one character in the downloaded file and run `doorward verify` on it |
-
-**Your own MCP client**
-
-The demo server accepts any bearer token. Point the client at
-`http://127.0.0.1:8080/mcp` instead of the server:
-
-```sh
-claude mcp add --transport http invoices http://127.0.0.1:8080/mcp --header "Authorization: Bearer demo"
-```
-
-```json
-{ "servers": { "invoices": { "type": "http", "url": "http://127.0.0.1:8080/mcp", "headers": { "Authorization": "Bearer demo" } } } }
-```
-
-The second is VS Code's `.vscode/mcp.json`. The demo has been run with
-`curl` only; these two clients have not been tried against it yet.
-
-**Your own tool server**
-
-```sh
-export DOORWARD_DATABASE_URL='postgres://doorward:…@db.internal.example/doorward'
-doorward serve --upstream https://tools.internal.example --server invoices
-```
-
-The audit is then at `http://127.0.0.1:8081` on the machine doorward runs
-on. To serve it elsewhere, set `--ui-listen` and `DOORWARD_UI_PASSWORD`.
-
-Then swap the server's URL in the client's configuration for doorward's,
-keeping the path. Outside production first: doorward is an extra hop, and
-a tool server that logs clients in with OAuth may not work through it yet.
+- It decides by rules, never by a model. The optional model only writes
+  plain-words notes on guardian findings.
+- It is not an identity provider: it verifies tokens of yours.
+- It sees only calls that pass through it. Without the upstream
+  credential and a network rule, an agent can go around it.
+- It does not inspect what an allowed call carries, such as the code in
+  a branch it builds.
+- Observe mode passes the agent's own `Authorization` header upstream
+  (I-10); enforce mode replaces it with the gateway's credential.
 
 ## Documentation
 
-- [Roadmap](docs/ROADMAP.md): the plan, step by step, with its gates
-- [Specifications](spec/README.md): the invariants, the threat model, the fail modes, the record schema
-- [How the code is organized](docs/architecture.md): the layers and the rule between them
-- [Releases](docs/releases.md): how a release is signed and verified
-- [Contributing](CONTRIBUTING.md): how code is written and reviewed here
+- [Roadmap](docs/ROADMAP.md): steps, milestones, what comes after the MVP
+- [Specifications](spec/README.md): invariants, threat model, every format
+- [Validation](docs/validation.md): each feature against its standard, Shirudo and its test
+- [Deployment](docs/deploy.md): production checklist
+- [Guardian skill](docs/guardian-skill.md): a coding agent as guardian
+- [Architecture](docs/architecture.md), [Releases](docs/releases.md), [Contributing](CONTRIBUTING.md)
 
 ## Contributing
 

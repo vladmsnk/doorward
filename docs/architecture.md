@@ -11,8 +11,8 @@ plumbing without touching a rule.
 |---|---|---|---|
 | Domain | `internal/domain/...` | Records, actors, tools, rules and decisions, as types and pure functions. No I/O, no clock, no globals. | the standard library, the domain |
 | Use cases | `internal/app/...` | One package per thing doorward does: handle a call, verify a journal, build a report. Each declares the ports it needs as interfaces. | the standard library, the domain, other use cases |
-| Adapters | `internal/adapter/...` | One package per technology: `cli`, later the MCP transport, PostgreSQL, the checkpoint sinks. They implement ports and translate formats. They hold no rules. | anything except another adapter |
-| Composition root | `cmd/doorward` | Builds the adapters, hands them to the use cases, exits. | everything |
+| Adapters | `internal/adapter/...` | One package per technology: `httpgw` (the gateway's HTTP), `pg`, `jwks`, `webui`, `toolserver`, `mcpclient`, `llm`. They implement ports and translate formats. They hold no rules. | anything except another adapter |
+| Composition root | `cmd/doorward` | Reads the configuration and the command line, builds the adapters, hands them to the use cases. | everything |
 
 Dependencies point inward: adapter → use case → domain.
 
@@ -40,8 +40,9 @@ The packages a wrong line of which breaks the product's promise are named
 in the [roadmap](ROADMAP.md#47-trusted-core-vs-disposable). Each has a
 specification in `/spec`, written and reviewed before its code, and is
 tested with negative cases, fuzzing and property tests. The independent
-journal verifier is its own Go module with minimal dependencies, so it can
-be audited and shipped alone.
+journal verifier (`verify/`) is its own Go module with only the standard
+library and its own RFC 8785 encoder, so it can be audited and shipped
+alone.
 
 ## Adding a component
 

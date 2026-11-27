@@ -1,0 +1,29 @@
+{{define "content"}}
+<h1>Proposals</h1>
+{{with .Result}}<p class="result {{.Status}}">Patch {{short .Digest}}: <strong>{{.Status}}</strong>{{if .Seq}}, record <a href="/record/{{.Seq}}">{{.Seq}}</a>{{end}}{{range .Problems}} <code>{{.}}</code>{{end}}</p>{{end}}
+<section class="submit">
+<h2>Submit a signed patch</h2>
+<p class="note">Sign on your own machine with <code>doorward patch sign --key you.jwk patch.json</code>; your key never reaches doorward. Paste the result here.</p>
+<form method="post" action="/proposals/submit">
+<input type="hidden" name="token" value="{{.Token}}">
+<label for="jws">Signed patch (JWS)</label>
+<textarea id="jws" name="jws" rows="4" required></textarea>
+<button type="submit">Submit</button>
+</form>
+</section>
+{{range .Proposals}}
+<article class="proposal {{.Status}}">
+<h2>{{short .Digest}} · {{.Status}} · from {{.Proposer}}</h2>
+<p class="note">Proposed {{.Created.UTC.Format "2006-01-02 15:04 UTC"}}.{{if .Problems}} Refused by the checker:{{range .Problems}} <code>{{.}}</code>{{end}}{{end}}</p>
+{{if eq .Status "pending"}}
+<h3>What it would change over the last week</h3>
+{{if .Changes}}<table><thead><tr><th class="n">Record</th><th>Agent</th><th>Server</th><th>Operation</th><th>Object</th><th>Now</th><th>With the patch</th></tr></thead><tbody>
+{{range .Changes}}<tr><td class="n"><a href="/record/{{.Seq}}">{{.Seq}}</a></td><td>{{.Agent}}</td><td>{{.Server}}</td><td><code>{{.Op}}</code></td><td>{{.Object}}</td><td class="{{.Before}}">{{.Before}}</td><td class="{{.After}}">{{.After}}</td></tr>{{end}}
+</tbody></table>{{else}}<p>No recorded call would change.</p>{{end}}
+<h3>To sign it</h3>
+<p class="note">Save the patch below as <code>{{short .Digest}}.json</code>, then run <code>doorward patch sign --key you.jwk {{short .Digest}}.json</code> and submit the output above.</p>
+{{end}}
+<pre>{{.Pretty}}</pre>
+</article>
+{{else}}<p>No proposals.</p>{{end}}
+{{end}}
