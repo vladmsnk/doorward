@@ -11,7 +11,7 @@
 
 ## Guides
 
-- [How to limit what an AI agent can do in Jenkins](https://vladmsnk.github.io/doorward/guides/jenkins-ai-agent-access/): per-agent grants by operation and job, the Jenkins profile's 23 tools by risk tier
+- [How to limit which tools an AI agent can call](https://vladmsnk.github.io/doorward/guides/limit-ai-agent-tool-access/): per-agent grants by operation and object, risk tiers, what a refusal looks like
 - [How to audit AI agent tool calls](https://vladmsnk.github.io/doorward/guides/audit-ai-agent-tool-calls/): what a record holds, the hash chain, the independent verifier and its limits
 - [How to stop a runaway AI agent without revoking its token](https://vladmsnk.github.io/doorward/guides/stop-runaway-ai-agent/): guardian detectors, expiring signed denies
 - [MCP authorization: what the specification covers and what it leaves to you](https://vladmsnk.github.io/doorward/guides/mcp-authorization/): RFC 9728, RFC 8707, token checks, per-call rules
