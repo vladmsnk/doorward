@@ -1,0 +1,32 @@
+# Doorward
+
+> Doorward (github.com/vladmsnk/doorward) is an open-source, self-hosted MCP gateway that authorizes every tool call an AI agent makes. Each call is checked against rules that people signed, recorded in a hash-chained journal, and only then forwarded to the tool server. Go, PostgreSQL 16, Apache-2.0. Status: MVP, no tagged release yet.
+
+- Decision: default deny, a matching deny wins, no model takes part, the same call under the same rules gets the same answer.
+- Granularity: agent, server, operation, object (for example one Jenkins job).
+- Rules change only through signed patches (JWS, Ed25519) recorded in the journal.
+- Transport: MCP over Streamable HTTP, revisions 2025-06-18, 2025-11-25 and 2026-07-28.
+- Identity: JWT access tokens from any OAuth or OIDC provider with a JWKS; RFC 8707 audiences, RFC 9728 metadata.
+- Not an identity provider, and not a filter of what an allowed call carries.
+
+## Documentation
+
+- [README](https://raw.githubusercontent.com/vladmsnk/doorward/main/README.md): what it is, the demo, deployment steps, commands, limits
+- [Deployment](https://raw.githubusercontent.com/vladmsnk/doorward/main/docs/deploy.md): production checklist
+- [Validation](https://raw.githubusercontent.com/vladmsnk/doorward/main/docs/validation.md): the standard and the test behind each feature, review findings
+- [Architecture](https://raw.githubusercontent.com/vladmsnk/doorward/main/docs/architecture.md): layers and packages
+- [Guardian skill](https://raw.githubusercontent.com/vladmsnk/doorward/main/docs/guardian-skill.md): a coding agent as guardian
+
+## Specifications
+
+- [Invariants](https://raw.githubusercontent.com/vladmsnk/doorward/main/spec/invariants.md): the numbered promises
+- [Threat model](https://raw.githubusercontent.com/vladmsnk/doorward/main/spec/threat-model.md): assets, adversaries, what remains
+- [Rules](https://raw.githubusercontent.com/vladmsnk/doorward/main/spec/rules.md): rules, the decision, modes
+- [Patches](https://raw.githubusercontent.com/vladmsnk/doorward/main/spec/patch.md): format, classes, signature, checks
+- [Journal records](https://raw.githubusercontent.com/vladmsnk/doorward/main/spec/record.md): kinds, fields, hash, chain
+- [Gateway](https://raw.githubusercontent.com/vladmsnk/doorward/main/spec/gateway.md): forwarding, refusals, credentials
+
+## Optional
+
+- [Roadmap](https://raw.githubusercontent.com/vladmsnk/doorward/main/docs/ROADMAP.md): done steps and what comes after the MVP
+- [Glossary](https://raw.githubusercontent.com/vladmsnk/doorward/main/spec/glossary.md): one meaning per term

@@ -3,7 +3,8 @@
 [![CI](https://github.com/vladmsnk/doorward/actions/workflows/ci.yml/badge.svg)](https://github.com/vladmsnk/doorward/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-**An access gateway for AI agents.** Agents reach your tool servers
+**Doorward is an open-source, self-hosted MCP gateway that authorizes
+every tool call an AI agent makes.** Agents reach your tool servers
 (Jenkins, GitLab, any MCP server) only through doorward. Each call is
 checked against rules that people signed, recorded in a tamper-evident
 journal, and only then forwarded.
@@ -14,7 +15,7 @@ Self-hosted · Go · PostgreSQL · Apache-2.0 · **Status: MVP**
   <img src="docs/assets/architecture.svg" alt="Agents call tool servers through doorward, which reads the request, verifies the token, decides by signed rules and records the call before forwarding it. A guardian proposes temporary denies that a checker validates and a person signs." width="100%">
 </p>
 
-## Why
+## Why AI agents need an access gateway
 
 An agent with a token can do whatever that token allows, whether it was
 asked to or not. A prompt injection, a bad plan or a runaway loop turns
@@ -29,7 +30,7 @@ doorward puts a deterministic decision in front of every call:
 | Nobody sees what agents did | Every call is in a hash-chained journal an outside tool can verify |
 | Stopping a misbehaving agent means revoking its token | A guardian proposes a temporary deny; a person signs it in seconds |
 
-## One call
+## How doorward handles one tool call
 
 ```mermaid
 sequenceDiagram
@@ -167,12 +168,53 @@ role, network, keys and their retirement, backups.
 | `verify --config F \| --file F`, `export --config F` | Check and export the journal |
 | `doorward-verify [--keys doorward.json] export.jsonl` | The independent verifier |
 
-## Limits
+## What doorward does not do
 
 - It is not an identity provider: it verifies the tokens yours issues (OIDC, JWKS).
 - It sees only calls that pass through it. Without the credential and network rule of step 5, an agent can go around it.
 - It decides which operation on which object, not what an allowed call carries, such as the code in a branch it builds.
 - In observe mode the agent's own `Authorization` header reaches the server (I-10); enforce mode replaces it with doorward's credential.
+
+## How it compares
+
+| Kind of tool | What it decides | What doorward does instead |
+|---|---|---|
+| An MCP gateway that signs users in and routes | Who may connect to which server or tool | Decides each call by agent, server, operation and object, such as one Jenkins job |
+| A policy engine (OPA, Cedar) | Whatever your code asks it, by policies you write | Is also the enforcement point: it reads the MCP request, holds the server's credential and records the call. Rule semantics are Cedar's: default deny, a deny wins |
+| LLM guardrails | Whether a prompt or an answer looks harmful, judged by a model | Decides without a model, from signed rules, the same way every time |
+| The tool server's own token scopes | Everything the token allows, for whoever holds it | Keeps the token away from agents and narrows it per agent |
+
+## Questions
+
+### Which MCP clients and servers work with doorward?
+
+Any MCP client that speaks Streamable HTTP, in front of any MCP server
+reachable over Streamable HTTP. Doorward reads the MCP revisions
+2025-06-18, 2025-11-25 and 2026-07-28. One service profile ships, for the
+Jenkins MCP server; a server without a profile works once a person
+confirms its operations' tiers.
+
+### Which identity providers work with doorward?
+
+Any OAuth or OIDC provider that issues JWT access tokens and publishes its
+keys as a JWKS. Doorward verifies RS256, PS256, ES256 and EdDSA
+signatures, requires a separate audience per tool server (RFC 8707) and
+publishes protected resource metadata (RFC 9728), so a client finds the
+provider by itself.
+
+### Does the guardian use an LLM?
+
+No. The guardian finds bursts, probing and critical attempts with built-in
+deterministic detectors. A model is optional and only words the
+explanation a person reads; the checker validates a proposal with or
+without it, and a person signs it.
+
+### Is doorward ready for production?
+
+Doorward is an MVP: all 25 roadmap steps are done and `make demo` proves
+them from a clean checkout, but no release is tagged yet. The trusted core
+went through two review passes on 26 Nov 2026 and every finding is fixed
+with a test; no outside audit has been done.
 
 ## Design
 
