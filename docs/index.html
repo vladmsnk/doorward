@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Doorward: open-source MCP gateway that authorizes AI agent tool calls</title>
+<meta name="description" content="Doorward is an open-source, self-hosted MCP gateway that authorizes every tool call an AI agent makes: signed access rules, default deny, a hash-chained audit journal and an independent verifier. Go, PostgreSQL, Apache-2.0.">
+<link rel="canonical" href="https://vladmsnk.github.io/doorward/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Doorward: open-source MCP gateway that authorizes AI agent tool calls">
+<meta property="og:description" content="Signed access rules, default deny, a hash-chained audit journal and an independent verifier, in front of your MCP servers.">
+<meta property="og:url" content="https://vladmsnk.github.io/doorward/">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareSourceCode",
+      "@id": "https://github.com/vladmsnk/doorward",
+      "name": "Doorward",
+      "alternateName": "vladmsnk/doorward",
+      "description": "Doorward is an open-source, self-hosted MCP gateway that authorizes every tool call an AI agent makes. Each call is checked against rules that people signed, recorded in a hash-chained journal, and only then forwarded to the tool server.",
+      "codeRepository": "https://github.com/vladmsnk/doorward",
+      "url": "https://vladmsnk.github.io/doorward/",
+      "programmingLanguage": "Go",
+      "runtimePlatform": "Linux, macOS, PostgreSQL 16",
+      "license": "https://www.apache.org/licenses/LICENSE-2.0",
+      "applicationCategory": "SecurityApplication",
+      "keywords": "MCP gateway, Model Context Protocol, AI agent authorization, access control, policy decision point, audit log, self-hosted",
+      "dateModified": "2026-12-01"
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "What is doorward?",
+          "acceptedAnswer": {"@type": "Answer", "text": "Doorward is an open-source, self-hosted MCP gateway that authorizes every tool call an AI agent makes. Agents reach tool servers such as Jenkins only through doorward: each call is checked against rules that people signed, recorded in a hash-chained journal, and only then forwarded. It is written in Go, stores its journal in PostgreSQL and is licensed under Apache-2.0."}
+        },
+        {
+          "@type": "Question",
+          "name": "Which MCP clients and servers work with doorward?",
+          "acceptedAnswer": {"@type": "Answer", "text": "Any MCP client that speaks Streamable HTTP, in front of any MCP server reachable over Streamable HTTP. Doorward reads the MCP revisions 2025-06-18, 2025-11-25 and 2026-07-28. One service profile ships, for the Jenkins MCP server; a server without a profile works once a person confirms its operations' tiers."}
+        },
+        {
+          "@type": "Question",
+          "name": "Which identity providers work with doorward?",
+          "acceptedAnswer": {"@type": "Answer", "text": "Any OAuth or OIDC provider that issues JWT access tokens and publishes its keys as a JWKS. Doorward verifies RS256, PS256, ES256 and EdDSA signatures, requires a separate audience per tool server (RFC 8707) and publishes protected resource metadata (RFC 9728)."}
+        },
+        {
+          "@type": "Question",
+          "name": "Does doorward use an LLM to decide?",
+          "acceptedAnswer": {"@type": "Answer", "text": "No. The decision is a deterministic function of the call, the signed rules and the time: the same call under the same rules always gets the same answer. The guardian, which proposes temporary denies, also works with deterministic detectors; a model is optional and only words the explanation a person reads."}
+        },
+        {
+          "@type": "Question",
+          "name": "Is doorward ready for production?",
+          "acceptedAnswer": {"@type": "Answer", "text": "Doorward is an MVP: all 25 roadmap steps are done and a one-command demo proves them from a clean checkout, but no release is tagged yet. The trusted core went through two review passes on 26 Nov 2026 and every finding is fixed with a test; no outside audit has been done."}
+        }
+      ]
+    }
+  ]
+}
+</script>
+<style>
+:root { --bg:#fff; --fg:#1b1f24; --muted:#59636e; --line:#d1d9e0; --accent:#0969da; --code:#f6f8fa; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#0d1117; --fg:#e6edf3; --muted:#9198a1; --line:#3d444d; --accent:#4493f8; --code:#151b23; }
+}
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:17px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif; }
+main { max-width:780px; margin:0 auto; padding:48px 16px 64px; }
+h1 { font-size:2.4rem; line-height:1.15; margin:0 0 16px; }
+h2 { font-size:1.45rem; margin:48px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+h3 { font-size:1.08rem; margin:24px 0 4px; }
+p { margin:0 0 14px; }
+.lead { font-size:1.2rem; }
+.facts, footer { color:var(--muted); font-size:.95rem; }
+a { color:var(--accent); }
+.actions { display:flex; flex-wrap:wrap; gap:10px; margin:22px 0 28px; }
+.actions a { border:1px solid var(--line); border-radius:6px; padding:7px 14px; text-decoration:none; font-weight:600; }
+.actions a:first-child { background:var(--accent); border-color:var(--accent); color:#fff; }
+img { max-width:100%; height:auto; }
+code, pre { font:.9em ui-monospace,SFMono-Regular,Menlo,monospace; background:var(--code); border-radius:6px; }
+code { padding:2px 5px; }
+pre { padding:14px; overflow-x:auto; }
+pre code { padding:0; background:none; }
+.scroll { overflow-x:auto; }
+table { border-collapse:collapse; width:100%; font-size:.95rem; }
+th, td { border:1px solid var(--line); padding:8px 10px; text-align:left; vertical-align:top; }
+th { background:var(--code); }
+li { margin-bottom:6px; }
+footer { margin-top:56px; border-top:1px solid var(--line); padding-top:16px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Doorward</h1>
+<p class="lead"><strong>Doorward is an open-source, self-hosted MCP gateway that authorizes every tool call an AI agent makes.</strong> Agents reach your tool servers (Jenkins, GitLab, any MCP server) only through doorward. Each call is checked against rules that people signed, recorded in a tamper-evident journal, and only then forwarded.</p>
+<p class="facts">Self-hosted · Go · PostgreSQL · Apache-2.0 · Status: MVP</p>
+<p class="actions">
+  <a href="https://github.com/vladmsnk/doorward">Source on GitHub</a>
+  <a href="https://github.com/vladmsnk/doorward#try-it">Run the demo</a>
+  <a href="https://github.com/vladmsnk/doorward/tree/main/spec">Specifications</a>
+</p>
+<img src="assets/architecture.svg" width="1000" height="560" alt="Agents call tool servers through doorward, which reads the request, verifies the token, decides by signed rules and records the call before forwarding it. A guardian proposes temporary denies that a checker validates and a person signs.">
+
+<h2>Why AI agents need an access gateway</h2>
+<p>An agent with a token can do whatever that token allows, whether it was asked to or not. A prompt injection, a bad plan or a runaway loop turns that into builds started, branches pushed and jobs deleted. Doorward puts a deterministic decision in front of every call.</p>
+<div class="scroll"><table>
+<tr><th>Without doorward</th><th>With doorward</th></tr>
+<tr><td>The agent holds the service's credential</td><td>Only doorward holds it; the agent's own token proves who it is</td></tr>
+<tr><td>Access is whatever the token allows</td><td>Access is agent × server × operation × object, granted in signed rules</td></tr>
+<tr><td>Nobody sees what agents did</td><td>Every call is in a hash-chained journal an outside tool can verify</td></tr>
+<tr><td>Stopping a misbehaving agent means revoking its token</td><td>A guardian proposes a temporary deny; a person signs it in seconds</td></tr>
+</table></div>
+
+<h2>How doorward handles one tool call</h2>
+<ol>
+<li>The agent sends an MCP <code>tools/call</code> to doorward with its own bearer token.</li>
+<li>Doorward verifies the token against the identity provider's keys and learns which agent is calling.</li>
+<li>It decides from the signed rules, the operation's risk tier and the object named in the call. What no rule allows is denied; a deny beats an allow.</li>
+<li>It writes the decision to the journal before the agent gets any answer.</li>
+<li>If allowed, it forwards the same bytes with its own credential and records the outcome. If denied, the refusal names the journal record.</li>
+</ol>
+
+<h2>Try it</h2>
+<p>Needs Docker and curl. The demo starts PostgreSQL, an identity provider, a Jenkins MCP server and doorward, then runs seven checks, from an expired token to a burst of 40 builds stopped by a signed deny.</p>
+<pre><code>git clone https://github.com/vladmsnk/doorward &amp;&amp; cd doorward
+make demo</code></pre>
+
+<h2>How it compares</h2>
+<div class="scroll"><table>
+<tr><th>Kind of tool</th><th>What it decides</th><th>What doorward does instead</th></tr>
+<tr><td>An MCP gateway that signs users in and routes</td><td>Who may connect to which server or tool</td><td>Decides each call by agent, server, operation and object, such as one Jenkins job</td></tr>
+<tr><td>A policy engine (OPA, Cedar)</td><td>Whatever your code asks it, by policies you write</td><td>Is also the enforcement point: it reads the MCP request, holds the server's credential and records the call</td></tr>
+<tr><td>LLM guardrails</td><td>Whether a prompt or an answer looks harmful, judged by a model</td><td>Decides without a model, from signed rules, the same way every time</td></tr>
+<tr><td>The tool server's own token scopes</td><td>Everything the token allows, for whoever holds it</td><td>Keeps the token away from agents and narrows it per agent</td></tr>
+</table></div>
+
+<h2>Questions</h2>
+<h3>What is doorward?</h3>
+<p>Doorward is an open-source, self-hosted MCP gateway that authorizes every tool call an AI agent makes. Agents reach tool servers such as Jenkins only through doorward: each call is checked against rules that people signed, recorded in a hash-chained journal, and only then forwarded. It is written in Go, stores its journal in PostgreSQL and is licensed under Apache-2.0.</p>
+<h3>Which MCP clients and servers work with doorward?</h3>
+<p>Any MCP client that speaks Streamable HTTP, in front of any MCP server reachable over Streamable HTTP. Doorward reads the MCP revisions 2025-06-18, 2025-11-25 and 2026-07-28. One service profile ships, for the Jenkins MCP server; a server without a profile works once a person confirms its operations' tiers.</p>
+<h3>Which identity providers work with doorward?</h3>
+<p>Any OAuth or OIDC provider that issues JWT access tokens and publishes its keys as a JWKS. Doorward verifies RS256, PS256, ES256 and EdDSA signatures, requires a separate audience per tool server (RFC 8707) and publishes protected resource metadata (RFC 9728).</p>
+<h3>Does doorward use an LLM to decide?</h3>
+<p>No. The decision is a deterministic function of the call, the signed rules and the time: the same call under the same rules always gets the same answer. The guardian, which proposes temporary denies, also works with deterministic detectors; a model is optional and only words the explanation a person reads.</p>
+<h3>Is doorward ready for production?</h3>
+<p>Doorward is an MVP: all 25 roadmap steps are done and a one-command demo proves them from a clean checkout, but no release is tagged yet. The trusted core went through two review passes on 26 Nov 2026 and every finding is fixed with a test; no outside audit has been done.</p>
+
+<h2>Documentation</h2>
+<ul>
+<li><a href="https://github.com/vladmsnk/doorward#readme">README</a>: deployment steps, commands, guarantees</li>
+<li><a href="https://github.com/vladmsnk/doorward/blob/main/spec/README.md">Specifications</a>: invariants, threat model, every format</li>
+<li><a href="https://github.com/vladmsnk/doorward/blob/main/docs/validation.md">Validation</a>: the standard and the test behind each feature, review findings</li>
+<li><a href="https://github.com/vladmsnk/doorward/blob/main/docs/deploy.md">Deployment</a>: the production checklist</li>
+<li><a href="https://github.com/vladmsnk/doorward/blob/main/docs/ROADMAP.md">Roadmap</a>: what is done and what comes after the MVP</li>
+<li><a href="llms.txt">llms.txt</a>: the same index for language models</li>
+</ul>
+
+<footer>Doorward is developed at <a href="https://github.com/vladmsnk/doorward">github.com/vladmsnk/doorward</a> under the Apache License 2.0. Page updated 1 December 2026.</footer>
+</main>
+</body>
+</html>
