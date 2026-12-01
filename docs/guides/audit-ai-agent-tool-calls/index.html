@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to audit AI agent tool calls | Doorward</title>
+<meta name="description" content="Record every AI agent tool call before it runs, chain the records by hash, and check the chain with a verifier that shares no code with the gateway.">
+<link rel="canonical" href="https://vladmsnk.github.io/doorward/guides/audit-ai-agent-tool-calls/">
+<link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../assets/site.css">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Doorward">
+<meta property="og:title" content="How to audit AI agent tool calls | Doorward">
+<meta property="og:description" content="Record every AI agent tool call before it runs, chain the records by hash, and check the chain with a verifier that shares no code with the gateway.">
+<meta property="og:url" content="https://vladmsnk.github.io/doorward/guides/audit-ai-agent-tool-calls/">
+<meta property="og:image" content="https://vladmsnk.github.io/doorward/assets/social.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Doorward: an open-source MCP gateway that authorizes every AI agent tool call">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://vladmsnk.github.io/doorward/guides/audit-ai-agent-tool-calls/#article",
+      "headline": "How to audit AI agent tool calls",
+      "description": "Record every AI agent tool call before it runs, chain the records by hash, and check the chain with a verifier that shares no code with the gateway.",
+      "url": "https://vladmsnk.github.io/doorward/guides/audit-ai-agent-tool-calls/",
+      "mainEntityOfPage": "https://vladmsnk.github.io/doorward/guides/audit-ai-agent-tool-calls/",
+      "datePublished": "2026-12-01",
+      "dateModified": "2026-12-01",
+      "author": {
+        "@type": "Person",
+        "name": "vladmsnk",
+        "url": "https://github.com/vladmsnk"
+      },
+      "publisher": {
+        "@type": "Person",
+        "name": "vladmsnk",
+        "url": "https://github.com/vladmsnk"
+      },
+      "image": "https://vladmsnk.github.io/doorward/assets/social.png",
+      "about": {
+        "@id": "https://vladmsnk.github.io/doorward/#software"
+      },
+      "inLanguage": "en"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Doorward",
+          "item": "https://vladmsnk.github.io/doorward/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Guides",
+          "item": "https://vladmsnk.github.io/doorward/#guides"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "How to audit AI agent tool calls",
+          "item": "https://vladmsnk.github.io/doorward/guides/audit-ai-agent-tool-calls/"
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="site"><nav aria-label="Site">
+  <a class="brand" href="../../">Doorward</a>
+  <a href="../../#guides">Guides</a>
+  <a href="../../#questions">Questions</a>
+  <a href="https://github.com/vladmsnk/doorward">GitHub</a>
+</nav></header>
+<main>
+<p class="crumbs"><a href="../../">Doorward</a> › <a href="../../#guides">Guides</a></p>
+<h1>How to audit AI agent tool calls</h1>
+<p class="lead">Record every call at a gateway before it is forwarded, chain the records by hash, and check the chain with a program that shares no code with the gateway. Doorward writes a decision record before the agent gets any answer and an outcome record after the tool server replies; <code>doorward-verify</code> checks an export offline.</p>
+<h2>What one record holds</h2>
+<p>Each tool call produces a <code>decision</code> record, and each forwarded call an <code>outcome</code> record linked to it.</p><div class="scroll"><table>
+<tr><th>Question</th><th>Fields</th></tr>
+<tr><td>Who called</td><td><code>actor</code>: agent, principal, client, and a grade (<code>verified</code>, <code>asserted</code> or <code>unknown</code>) saying how that was proven</td></tr>
+<tr><td>What was called</td><td><code>server</code>, <code>op</code>, <code>object</code> (for example the Jenkins job), <code>tier</code></td></tr>
+<tr><td>With which arguments</td><td><code>args</code>: the shape of the arguments and their SHA-256, not the values</td></tr>
+<tr><td>What was decided</td><td><code>effect</code> (<code>allow</code> or <code>deny</code>), <code>reason</code>, the deciding <code>rule</code>, and the version of the rule set in force</td></tr>
+<tr><td>Was it enforced and sent</td><td><code>enforced</code>, <code>forwarded</code></td></tr>
+<tr><td>What happened</td><td>Outcome record: <code>status</code> (<code>ok</code>, <code>error</code>, <code>unknown</code>), upstream HTTP status, milliseconds</td></tr>
+</table></div><p>Argument values and credentials never enter the journal. Equal argument hashes mean equal arguments, so a repeated call is visible without storing what it carried. A missing outcome record means unknown, never "did not run".</p>
+<h2>Why the journal is tamper-evident</h2>
+<p>Every record carries the hash of the record before it:</p><pre><code>hash = hex(SHA-256(canonical(record without "hash")))</code></pre><p>The canonical form is RFC 8785 JSON, sequence numbers have no holes, and <code>prev</code> of each record is the <code>hash</code> of the one before. Changing a byte, removing a line or swapping two lines breaks the chain at a position the verifier names. In PostgreSQL, triggers refuse <code>UPDATE</code>, <code>DELETE</code> and <code>TRUNCATE</code> on the journal table, and the deployment checklist has doorward run as a role that can only insert and select.</p>
+<h2>Verify an export</h2>
+<pre><code>doorward export --config doorward.json &gt; journal.jsonl
+doorward-verify --keys doorward.json journal.jsonl</code></pre><p><code>doorward-verify</code> is its own Go module with no dependency beyond the standard library and its own RFC 8785 encoder, so an auditor can read and build it alone. It exits with status 0 when every check passes.</p><div class="scroll"><table>
+<tr><th>Check</th><th>Fails when</th></tr>
+<tr><td>Canonical</td><td>A line is not its own canonical form</td></tr>
+<tr><td>Hash</td><td><code>hash</code> is not the SHA-256 of the line without it</td></tr>
+<tr><td>Chain</td><td><code>seq</code> is not the previous plus one, or <code>prev</code> is not the previous hash</td></tr>
+<tr><td>Signatures</td><td>A rule change in the journal is not signed by a configured key allowed to make it</td></tr>
+<tr><td>Rule set versions</td><td>A recorded rule set version is not the one recomputed from the signed patches</td></tr>
+<tr><td>Decisions</td><td>A decision names a rule set version that never was in force</td></tr>
+</table></div>
+<h2>What the verifier does not prove</h2>
+<p>It proves that the journal is unchanged and that every decision names a rule set that really was in force. It does not re-run the decisions, so it does not prove each one was right, and it cannot see a call that never passed through the gateway. That is why the tool server's credential stays at doorward and the network lets only doorward reach the server.</p>
+<h2>Read the journal</h2>
+<p>Doorward serves pages for people: calls, catalog, rules, proposals, verification and export. An agent with a grant can read recent decisions through doorward's own MCP tool <code>journal_recent</code>, and that read is itself recorded.</p>
+<h2>Related</h2>
+<ul><li><a href="https://github.com/vladmsnk/doorward/blob/main/spec/record.md">Record specification</a>: every field of every record kind</li><li><a href="https://github.com/vladmsnk/doorward/blob/main/spec/verifier.md">Verifier specification</a></li><li><a href="https://github.com/vladmsnk/doorward/blob/main/docs/releases.md">Releases</a>: how to verify a downloaded binary</li><li><a href="../jenkins-ai-agent-access/">How to limit what an AI agent can do in Jenkins</a></li><li><a href="../stop-runaway-ai-agent/">How to stop a runaway AI agent without revoking its token</a></li><li><a href="../mcp-authorization/">MCP authorization: what the specification covers and what it leaves to you</a></li></ul>
+<footer>Doorward is developed at <a href="https://github.com/vladmsnk/doorward">github.com/vladmsnk/doorward</a> by <a href="https://github.com/vladmsnk">vladmsnk</a> under the Apache License 2.0. Page updated <time datetime="2026-12-01">1 December 2026</time>.</footer>
+</main>
+</body>
+</html>

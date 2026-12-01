@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to stop a runaway AI agent | Doorward</title>
+<meta name="description" content="Stop a looping or probing AI agent with a signed deny that expires on its own, instead of revoking its token and breaking the rest of its work.">
+<link rel="canonical" href="https://vladmsnk.github.io/doorward/guides/stop-runaway-ai-agent/">
+<link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../assets/site.css">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Doorward">
+<meta property="og:title" content="How to stop a runaway AI agent | Doorward">
+<meta property="og:description" content="Stop a looping or probing AI agent with a signed deny that expires on its own, instead of revoking its token and breaking the rest of its work.">
+<meta property="og:url" content="https://vladmsnk.github.io/doorward/guides/stop-runaway-ai-agent/">
+<meta property="og:image" content="https://vladmsnk.github.io/doorward/assets/social.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Doorward: an open-source MCP gateway that authorizes every AI agent tool call">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://vladmsnk.github.io/doorward/guides/stop-runaway-ai-agent/#article",
+      "headline": "How to stop a runaway AI agent without revoking its token",
+      "description": "Stop a looping or probing AI agent with a signed deny that expires on its own, instead of revoking its token and breaking the rest of its work.",
+      "url": "https://vladmsnk.github.io/doorward/guides/stop-runaway-ai-agent/",
+      "mainEntityOfPage": "https://vladmsnk.github.io/doorward/guides/stop-runaway-ai-agent/",
+      "datePublished": "2026-12-01",
+      "dateModified": "2026-12-01",
+      "author": {
+        "@type": "Person",
+        "name": "vladmsnk",
+        "url": "https://github.com/vladmsnk"
+      },
+      "publisher": {
+        "@type": "Person",
+        "name": "vladmsnk",
+        "url": "https://github.com/vladmsnk"
+      },
+      "image": "https://vladmsnk.github.io/doorward/assets/social.png",
+      "about": {
+        "@id": "https://vladmsnk.github.io/doorward/#software"
+      },
+      "inLanguage": "en"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Doorward",
+          "item": "https://vladmsnk.github.io/doorward/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Guides",
+          "item": "https://vladmsnk.github.io/doorward/#guides"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "How to stop a runaway AI agent without revoking its token",
+          "item": "https://vladmsnk.github.io/doorward/guides/stop-runaway-ai-agent/"
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="site"><nav aria-label="Site">
+  <a class="brand" href="../../">Doorward</a>
+  <a href="../../#guides">Guides</a>
+  <a href="../../#questions">Questions</a>
+  <a href="https://github.com/vladmsnk/doorward">GitHub</a>
+</nav></header>
+<main>
+<p class="crumbs"><a href="../../">Doorward</a> › <a href="../../#guides">Guides</a></p>
+<h1>How to stop a runaway AI agent without revoking its token</h1>
+<p class="lead">Deny the one thing the agent is doing wrong, for a limited time, with a signed rule. In doorward a guardian reads the journal and proposes a deny that expires; a checker validates it and a person signs it. The deny takes effect within 2 seconds, and the agent's other work, and every other agent's, goes on.</p>
+<h2>Why not revoke the token</h2>
+<p>Revoking a token stops everything the agent does, including the work that was fine, and it takes a person who can reach the identity provider. A signed token that was already issued usually keeps verifying until it expires. A deny rule at the gateway is narrower and faster: it names one agent and one operation, applies within 2 seconds and removes itself.</p>
+<h2>What the guardian notices</h2>
+<div class="scroll"><table>
+<tr><th>Detector</th><th>Fires when</th><th>Proposes</th></tr>
+<tr><td><code>burst</code></td><td>One agent calls one operation on one server more than 30 times within 5 minutes, and more than 10 times its average for such a window over the previous day</td><td>Deny that agent that operation</td></tr>
+<tr><td><code>probing</code></td><td>An agent that holds a grant on a server gets 5 or more denials there within the window</td><td>Deny that agent every operation on that server</td></tr>
+<tr><td><code>critical</code></td><td>An agent's call to an operation confirmed as critical is denied</td><td>Deny that agent that operation</td></tr>
+</table></div><p>The numbers are defaults. The detectors are pure functions of the journal and the rule set: no model takes part. Calls refused for a bad token are not counted, since their agent is only what a forged token claimed.</p>
+<h2>What a proposal must carry</h2>
+<ul><li><strong>An expiry.</strong> One hour by default, never longer than the limit set for the guardian's key.</li><li><strong>Evidence.</strong> The sequence numbers of the journal records behind it. The patch may name only agents that appear in them.</li><li><strong>A self-test.</strong> The offending call must be denied once the patch applies, and the agent's most frequent other allowed call must stay allowed. A patch that fails its own test is refused.</li></ul><p>A guardian key can never widen access, revoke a rule or change settings. The checker refuses such a patch with a machine-readable code, and the rule is rechecked every time the journal is replayed.</p>
+<h2>Run it</h2>
+<pre><code>doorward guardian --gateway https://doorward.example.com --token-env GUARDIAN_TOKEN</code></pre><p>The guardian is an ordinary agent: it reads the journal and proposes patches through doorward's own MCP tools, so its calls are decided and recorded like any other. A person reviews a proposal on the proposals page or with <code>doorward patch show</code>, and signs it with <code>doorward patch sign</code>.</p>
+<h2>What it looks like</h2>
+<p>In <code>make demo</code> an agent starts 40 builds in a row. The guardian proposes <code>burst deploy-bot jenkins triggerBuild</code>; once signed, the next build is refused with <code>denied_by_rule</code> while the same agent still lists jobs and another agent still reads builds. The patch was issued with a one-minute lifetime, and a minute later the agent builds again without anyone lifting the deny.</p>
+<h2>Related</h2>
+<ul><li><a href="https://github.com/vladmsnk/doorward/blob/main/spec/guardian.md">Guardian specification</a>: detectors and defaults</li><li><a href="https://github.com/vladmsnk/doorward/blob/main/docs/guardian-skill.md">Guardian skill</a>: a coding agent as guardian</li><li><a href="https://github.com/vladmsnk/doorward/blob/main/spec/patch.md">Patch specification</a>: classes, checks, codes</li><li><a href="../jenkins-ai-agent-access/">How to limit what an AI agent can do in Jenkins</a></li><li><a href="../audit-ai-agent-tool-calls/">How to audit AI agent tool calls</a></li><li><a href="../mcp-authorization/">MCP authorization: what the specification covers and what it leaves to you</a></li></ul>
+<footer>Doorward is developed at <a href="https://github.com/vladmsnk/doorward">github.com/vladmsnk/doorward</a> by <a href="https://github.com/vladmsnk">vladmsnk</a> under the Apache License 2.0. Page updated <time datetime="2026-12-01">1 December 2026</time>.</footer>
+</main>
+</body>
+</html>

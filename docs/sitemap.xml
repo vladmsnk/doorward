@@ -4,4 +4,20 @@
     <loc>https://vladmsnk.github.io/doorward/</loc>
     <lastmod>2026-12-01</lastmod>
   </url>
+  <url>
+    <loc>https://vladmsnk.github.io/doorward/guides/jenkins-ai-agent-access/</loc>
+    <lastmod>2026-12-01</lastmod>
+  </url>
+  <url>
+    <loc>https://vladmsnk.github.io/doorward/guides/audit-ai-agent-tool-calls/</loc>
+    <lastmod>2026-12-01</lastmod>
+  </url>
+  <url>
+    <loc>https://vladmsnk.github.io/doorward/guides/stop-runaway-ai-agent/</loc>
+    <lastmod>2026-12-01</lastmod>
+  </url>
+  <url>
+    <loc>https://vladmsnk.github.io/doorward/guides/mcp-authorization/</loc>
+    <lastmod>2026-12-01</lastmod>
+  </url>
 </urlset>
