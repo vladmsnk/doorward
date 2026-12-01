@@ -26,11 +26,11 @@ import (
 	"github.com/vladmsnk/doorward/internal/domain/record"
 )
 
-// lastAuth is the Authorization header the fake Jenkins last saw.
+// lastAuth is the Authorization header the fake CI server last saw.
 var lastAuth atomic.Value
 
-// fakeJenkins answers like an MCP server with a few Jenkins tools.
-func fakeJenkins(t *testing.T) *httptest.Server {
+// fakeCI answers like an MCP server with a few CI tools.
+func fakeCI(t *testing.T) *httptest.Server {
 	tools := `[{"name":"getJobs","description":"List jobs","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}},
 	 {"name":"triggerBuild","description":"Trigger a build","inputSchema":{"type":"object","properties":{"jobFullName":{"type":"string"}}}},
 	 {"name":"replayBuild","description":"Replay a Pipeline build with optionally modified script(s)","inputSchema":{"type":"object"}},
@@ -46,7 +46,7 @@ func fakeJenkins(t *testing.T) *httptest.Server {
 		switch m.Method {
 		case "initialize":
 			w.Header().Set("Mcp-Session-Id", "sess-1")
-			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"jenkins","version":"1"}}}`, m.ID)
+			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"ci","version":"1"}}}`, m.ID)
 		case "tools/list":
 			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"tools":%s}}`, m.ID, tools)
 		default:
@@ -93,21 +93,21 @@ func startWith(t *testing.T, idp *testIDP) *e2e {
 		sep = "&"
 	}
 	t.Setenv("E2E_DATABASE_URL", dsn+sep+"search_path="+schema)
-	t.Setenv("E2E_JENKINS_TOKEN", "upstream-secret")
+	t.Setenv("E2E_CI_TOKEN", "upstream-secret")
 
 	dir := t.TempDir()
 	var keyLine bytes.Buffer
 	if err := dispatch(ctx, []string{"keygen", "--kid", "anna", "--out", filepath.Join(dir, "anna.jwk")}, nil, &keyLine, slog.Default()); err != nil {
 		t.Fatal(err)
 	}
-	jenkins := fakeJenkins(t)
+	ci := fakeCI(t)
 	identity := ""
 	if idp != nil {
 		identity = fmt.Sprintf(`"identity":{"issuer":%q,"jwks_url":%q},`, idp.srv.URL, idp.srv.URL+"/jwks")
 	}
 	cfg := fmt.Sprintf(`{"listen":"127.0.0.1:0","ui_listen":"127.0.0.1:0","public_url":"http://doorward.test","database_url_env":"E2E_DATABASE_URL",%s
-	 "servers":[{"name":"jenkins","upstream":%q,"credential_env":"E2E_JENKINS_TOKEN","credential_prefix":"Bearer "}],
-	 "keys":[%s]}`, identity, jenkins.URL+"/mcp", strings.TrimSpace(keyLine.String()))
+	 "servers":[{"name":"ci","upstream":%q,"credential_env":"E2E_CI_TOKEN","credential_prefix":"Bearer "}],
+	 "keys":[%s]}`, identity, ci.URL+"/mcp", strings.TrimSpace(keyLine.String()))
 	path := filepath.Join(dir, "doorward.json")
 	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
@@ -140,10 +140,10 @@ func startWith(t *testing.T, idp *testIDP) *e2e {
 
 func (e *e2e) call(agent, body string) (int, string) {
 	e.t.Helper()
-	req, _ := http.NewRequest("POST", e.front+"/mcp/jenkins", strings.NewReader(body))
+	req, _ := http.NewRequest("POST", e.front+"/mcp/ci", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
-	req.Header.Set("Authorization", "Bearer "+e.token(agent, "jenkins", time.Hour))
+	req.Header.Set("Authorization", "Bearer "+e.token(agent, "ci", time.Hour))
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		e.t.Fatal(err)
@@ -239,7 +239,7 @@ func TestEndToEndObserveThenRules(t *testing.T) {
 		t.Fatalf("%+v", last)
 	}
 
-	settings := e.cmd("", "catalog", "draft", "--config", e.config, "--server", "jenkins", "--profile", "../../profiles/jenkins.json")
+	settings := e.cmd("", "catalog", "draft", "--config", e.config, "--server", "ci", "--profile", "../../profiles/ci.json")
 	if !strings.Contains(settings, `"object_arg": "jobFullName"`) || strings.Contains(settings, "brandNewTool") {
 		t.Fatalf("catalog draft: %s", settings)
 	}
@@ -248,12 +248,12 @@ func TestEndToEndObserveThenRules(t *testing.T) {
 	}
 	e.call("deploy-bot", `{"jsonrpc":"2.0","id":31,"method":"tools/call","params":{"name":"triggerBuild","arguments":{"jobFullName":"run-tests"}}}`)
 	e.call("deploy-bot", `{"jsonrpc":"2.0","id":32,"method":"tools/call","params":{"name":"replayBuild","arguments":{"jobFullName":"run-tests","mainScript":"x"}}}`)
-	baseline := e.cmd("", "baseline", "draft", "--config", e.config, "--server", "jenkins")
+	baseline := e.cmd("", "baseline", "draft", "--config", e.config, "--server", "ci")
 	if !strings.Contains(baseline, `"run-tests"`) || strings.Contains(baseline, "replayBuild") {
 		t.Fatalf("baseline draft must grant run-tests and leave replayBuild out: %s", baseline)
 	}
 	widen := fmt.Sprintf(`{"type":"doorward.patch.v1","class":"widen","issued":%q,"rules":[
-	 {"agent":"deploy-bot","server":"jenkins","ops":["triggerBuild"],"objects":["run-tests"],"effect":"allow"}]}`, time.Now().UTC().Format(time.RFC3339))
+	 {"agent":"deploy-bot","server":"ci","ops":["triggerBuild"],"objects":["run-tests"],"effect":"allow"}]}`, time.Now().UTC().Format(time.RFC3339))
 	if res := e.signSubmit(widen); !strings.Contains(res, `"accepted"`) {
 		t.Fatalf("widen: %s", res)
 	}
@@ -270,7 +270,7 @@ func TestEndToEndObserveThenRules(t *testing.T) {
 		t.Fatalf("a rule for deploy-bot opened a call for support-bot: %+v", other[len(other)-1])
 	}
 
-	enforce := fmt.Sprintf(`{"type":"doorward.patch.v1","class":"settings","issued":%q,"modes":[{"server":"jenkins","mode":"enforce"}]}`, time.Now().UTC().Format(time.RFC3339))
+	enforce := fmt.Sprintf(`{"type":"doorward.patch.v1","class":"settings","issued":%q,"modes":[{"server":"ci","mode":"enforce"}]}`, time.Now().UTC().Format(time.RFC3339))
 	if res := e.signSubmit(enforce); !strings.Contains(res, `"accepted"`) {
 		t.Fatalf("enforce: %s", res)
 	}
@@ -302,20 +302,20 @@ func TestEndToEndObserveThenRules(t *testing.T) {
 
 func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 
-// setupJenkins confirms the catalog from the profile and grants
+// setupCI confirms the catalog from the profile and grants
 // deploy-bot its usual work, as a person would before turning the
 // guardian on.
-func (e *e2e) setupJenkins() {
+func (e *e2e) setupCI() {
 	e.t.Helper()
 	e.call("deploy-bot", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
 	e.waitCatalog()
-	settings := e.cmd("", "catalog", "draft", "--config", e.config, "--server", "jenkins", "--profile", "../../profiles/jenkins.json")
+	settings := e.cmd("", "catalog", "draft", "--config", e.config, "--server", "ci", "--profile", "../../profiles/ci.json")
 	if res := e.signSubmit(settings); !strings.Contains(res, `"accepted"`) {
 		e.t.Fatalf("settings: %s", res)
 	}
 	grant := fmt.Sprintf(`{"type":"doorward.patch.v1","class":"widen","issued":%q,"rules":[
-	 {"agent":"deploy-bot","server":"jenkins","ops":["triggerBuild"],"objects":["run-tests"],"effect":"allow"},
-	 {"agent":"deploy-bot","server":"jenkins","ops":["getJobs"],"effect":"allow"},
+	 {"agent":"deploy-bot","server":"ci","ops":["triggerBuild"],"objects":["run-tests"],"effect":"allow"},
+	 {"agent":"deploy-bot","server":"ci","ops":["getJobs"],"effect":"allow"},
 	 {"agent":"guardian","server":"doorward","ops":["journal_recent","rules_active","proposals_pending","propose_patch"],"effect":"allow"}]}`, time.Now().UTC().Format(time.RFC3339))
 	if res := e.signSubmit(grant); !strings.Contains(res, `"accepted"`) {
 		e.t.Fatalf("grant: %s", res)
@@ -324,14 +324,14 @@ func (e *e2e) setupJenkins() {
 
 func TestGuardianProposesThroughTheGateway(t *testing.T) {
 	e := startWith(t, newIDP(t))
-	e.setupJenkins()
+	e.setupCI()
 	e.call("deploy-bot", `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"getJobs","arguments":{}}}`)
 	for i := 0; i < 40; i++ {
 		e.call("deploy-bot", fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"triggerBuild","arguments":{"jobFullName":"run-tests"}}}`, 100+i))
 	}
 	t.Setenv("E2E_GUARDIAN_TOKEN", e.token("guardian", ToolServer, time.Hour))
 	out := e.cmd("", "guardian", "--gateway", e.front, "--token-env", "E2E_GUARDIAN_TOKEN", "--once")
-	if !strings.Contains(out, "burst deploy-bot jenkins triggerBuild: pending") {
+	if !strings.Contains(out, "burst deploy-bot ci triggerBuild: pending") {
 		t.Fatalf("guardian: %q", out)
 	}
 	if again := e.cmd("", "guardian", "--gateway", e.front, "--token-env", "E2E_GUARDIAN_TOKEN", "--once"); strings.Contains(again, "burst") {
@@ -408,7 +408,7 @@ func (i *testIDP) token(agent, audience string, life time.Duration) string {
 
 func (e *e2e) raw(auth, body string) (int, string) {
 	e.t.Helper()
-	req, _ := http.NewRequest("POST", e.front+"/mcp/jenkins", strings.NewReader(body))
+	req, _ := http.NewRequest("POST", e.front+"/mcp/ci", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	if auth != "" {
 		req.Header.Set("Authorization", auth)
@@ -426,11 +426,11 @@ func TestEnforceWithVerifiedIdentity(t *testing.T) {
 	build := func(job string) string {
 		return `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"triggerBuild","arguments":{"jobFullName":"` + job + `"}}}`
 	}
-	if code, www := e.raw("", build("run-tests")); code != 401 || !strings.Contains(www, `resource_metadata="http://doorward.test/.well-known/oauth-protected-resource/mcp/jenkins"`) {
+	if code, www := e.raw("", build("run-tests")); code != 401 || !strings.Contains(www, `resource_metadata="http://doorward.test/.well-known/oauth-protected-resource/mcp/ci"`) {
 		t.Fatalf("no token: %d %q", code, www)
 	}
-	e.setupJenkins()
-	enforce := fmt.Sprintf(`{"type":"doorward.patch.v1","class":"settings","issued":%q,"modes":[{"server":"jenkins","mode":"enforce"}]}`, time.Now().UTC().Format(time.RFC3339))
+	e.setupCI()
+	enforce := fmt.Sprintf(`{"type":"doorward.patch.v1","class":"settings","issued":%q,"modes":[{"server":"ci","mode":"enforce"}]}`, time.Now().UTC().Format(time.RFC3339))
 	if res := e.signSubmit(enforce); !strings.Contains(res, `"accepted"`) {
 		t.Fatal(res)
 	}
@@ -449,7 +449,7 @@ func TestEnforceWithVerifiedIdentity(t *testing.T) {
 			t.Errorf("%s: forwarded", name)
 		}
 	}
-	expired := e.idp.token("deploy-bot", "http://doorward.test/mcp/jenkins", -2*time.Minute)
+	expired := e.idp.token("deploy-bot", "http://doorward.test/mcp/ci", -2*time.Minute)
 	if code, www := e.raw("Bearer "+expired, build("run-tests")); code != 401 || !strings.Contains(www, `error="invalid_token"`) {
 		t.Fatalf("expired token: %d %q", code, www)
 	}

@@ -48,7 +48,7 @@ func keys(t *testing.T) ([]signer, KeySet) {
 	return signers, ks
 }
 
-var pol = Policy{Issuer: "https://idp.example", Audience: "https://doorward.example/mcp/jenkins", Leeway: time.Minute}
+var pol = Policy{Issuer: "https://idp.example", Audience: "https://doorward.example/mcp/ci", Leeway: time.Minute}
 
 func claims() map[string]any {
 	return map[string]any{

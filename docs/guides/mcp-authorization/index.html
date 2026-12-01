@@ -91,7 +91,7 @@
 <div class="scroll"><table>
 <tr><th>Question</th><th>MCP specification</th><th>Doorward</th></tr>
 <tr><td>Which tools may this agent call?</td><td>Not defined</td><td>Rules by agent, server, operation and object; what no rule allows is denied</td></tr>
-<tr><td>On which objects?</td><td>Not defined</td><td>A confirmed argument names the object, such as a Jenkins job, and rules can list objects</td></tr>
+<tr><td>On which objects?</td><td>Not defined</td><td>A confirmed argument names the object, such as one build job, and rules can list objects</td></tr>
 <tr><td>Can tool annotations be trusted?</td><td>Only from a server you trust: <code>readOnlyHint</code> and <code>destructiveHint</code> are hints</td><td>They only suggest a risk tier; a person confirms it in a signed patch</td></tr>
 <tr><td>What if a tool's description changes?</td><td>Not defined</td><td>Its confirmation lapses and it counts as critical until a person confirms again</td></tr>
 <tr><td>Who changed the rules, and when?</td><td>Not defined</td><td>Rules change only through signed patches recorded in the journal</td></tr>

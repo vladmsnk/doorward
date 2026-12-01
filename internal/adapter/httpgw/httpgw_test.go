@@ -80,7 +80,7 @@ func setup(t *testing.T, issuer bool) rig {
 	n := 0
 	gw := gateway.New(j, cat, rules{state}, verifier, time.Now, func() string { n++; return fmt.Sprintf("%016x", n) })
 	u, _ := url.Parse(up.URL + "/mcp")
-	cfg.Servers = map[string]Server{"jenkins": {Upstream: u, Credential: "Bearer upstream-secret"}, "doorward": {Upstream: u, Internal: "inner"}}
+	cfg.Servers = map[string]Server{"ci": {Upstream: u, Credential: "Bearer upstream-secret"}, "doorward": {Upstream: u, Internal: "inner"}}
 	front := httptest.NewServer(New(gw, cfg))
 	t.Cleanup(front.Close)
 	return rig{front: front, store: store, state: state, seen: s}
@@ -110,7 +110,7 @@ func post(t *testing.T, url, body string, h map[string]string) *http.Response {
 func TestForwardsExactBytesAndHeaders(t *testing.T) {
 	r := setup(t, false)
 	body := "{ \"jsonrpc\" : \"2.0\",\"id\":1,\n\"method\":\"tools/call\",\"params\":{\"name\":\"getJobs\",\"arguments\":{\"x\":1.50}}}"
-	resp := post(t, r.front.URL+"/mcp/jenkins?a=b", body, map[string]string{"Authorization": "Bearer agent-token", InternalHeader: "spoofed", "Mcp-Session-Id": "s-9"})
+	resp := post(t, r.front.URL+"/mcp/ci?a=b", body, map[string]string{"Authorization": "Bearer agent-token", InternalHeader: "spoofed", "Mcp-Session-Id": "s-9"})
 	if resp.StatusCode != 200 || resp.Header.Get("X-Secret-Hop") != "" {
 		t.Fatalf("status %d, hop header %q", resp.StatusCode, resp.Header.Get("X-Secret-Hop"))
 	}
@@ -139,13 +139,13 @@ func TestUnknownServerIsNotForwarded(t *testing.T) {
 
 func TestEnforceInjectsCredentialAndRefuses(t *testing.T) {
 	r := setup(t, false)
-	r.state.Modes["jenkins"] = policy.Enforce
-	resp := post(t, r.front.URL+"/mcp/jenkins", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"getJobs"}}`, map[string]string{"Authorization": "Bearer agent-token"})
+	r.state.Modes["ci"] = policy.Enforce
+	resp := post(t, r.front.URL+"/mcp/ci", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"getJobs"}}`, map[string]string{"Authorization": "Bearer agent-token"})
 	out, _ := io.ReadAll(resp.Body)
 	if r.seen.n != 0 || !strings.Contains(string(out), "not_allowed") {
 		t.Fatalf("denied call forwarded or wrong refusal: %s", out)
 	}
-	post(t, r.front.URL+"/mcp/jenkins", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`, map[string]string{"Authorization": "Bearer agent-token"})
+	post(t, r.front.URL+"/mcp/ci", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`, map[string]string{"Authorization": "Bearer agent-token"})
 	if r.seen.headers.Get("Authorization") != "Bearer upstream-secret" {
 		t.Fatalf("enforce must replace the agent's token: %q", r.seen.headers.Get("Authorization"))
 	}
@@ -158,26 +158,26 @@ func TestEnforceInjectsCredentialAndRefuses(t *testing.T) {
 
 func TestUnauthenticatedGets401AndMetadata(t *testing.T) {
 	r := setup(t, true)
-	resp := post(t, r.front.URL+"/mcp/jenkins", `{"jsonrpc":"2.0","id":1,"method":"initialize"}`, map[string]string{"Authorization": "Bearer bad"})
-	want := `Bearer resource_metadata="https://gw.example/.well-known/oauth-protected-resource/mcp/jenkins", error="invalid_token"`
+	resp := post(t, r.front.URL+"/mcp/ci", `{"jsonrpc":"2.0","id":1,"method":"initialize"}`, map[string]string{"Authorization": "Bearer bad"})
+	want := `Bearer resource_metadata="https://gw.example/.well-known/oauth-protected-resource/mcp/ci", error="invalid_token"`
 	if resp.StatusCode != 401 || resp.Header.Get("WWW-Authenticate") != want || r.seen.n != 0 {
 		t.Fatalf("%d %q", resp.StatusCode, resp.Header.Get("WWW-Authenticate"))
 	}
-	m, err := http.Get(r.front.URL + "/.well-known/oauth-protected-resource/mcp/jenkins")
+	m, err := http.Get(r.front.URL + "/.well-known/oauth-protected-resource/mcp/ci")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = m.Body.Close() }()
 	var doc map[string]any
 	_ = json.NewDecoder(m.Body).Decode(&doc)
-	if doc["resource"] != "https://gw.example/mcp/jenkins" || fmt.Sprint(doc["authorization_servers"]) != "[https://idp.example]" {
+	if doc["resource"] != "https://gw.example/mcp/ci" || fmt.Sprint(doc["authorization_servers"]) != "[https://idp.example]" {
 		t.Fatalf("%v", doc)
 	}
 }
 
 func TestToolListFromEventStreamUpdatesCatalog(t *testing.T) {
 	r := setup(t, false)
-	resp := post(t, r.front.URL+"/mcp/jenkins", `{"jsonrpc":"2.0","id":3,"method":"tools/list"}`, nil)
+	resp := post(t, r.front.URL+"/mcp/ci", `{"jsonrpc":"2.0","id":3,"method":"tools/list"}`, nil)
 	b, _ := io.ReadAll(resp.Body)
 	if !strings.Contains(string(b), "getJobs") {
 		t.Fatalf("answer not streamed: %q", b)
@@ -199,7 +199,7 @@ func TestToolListFromEventStreamUpdatesCatalog(t *testing.T) {
 func TestOversizedBodyIsForwardedWhole(t *testing.T) {
 	r := setup(t, false)
 	big := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x","arguments":{"blob":"` + strings.Repeat("a", 5<<20) + `"}}}`
-	post(t, r.front.URL+"/mcp/jenkins", big, nil)
+	post(t, r.front.URL+"/mcp/ci", big, nil)
 	if len(r.seen.body) != len(big) {
 		t.Fatalf("forwarded %d of %d bytes", len(r.seen.body), len(big))
 	}
@@ -212,8 +212,8 @@ func TestOversizedBodyIsForwardedWhole(t *testing.T) {
 
 func TestUpstreamDown(t *testing.T) {
 	r := setup(t, false)
-	r.front.Config.Handler.(*Handler).cfg.Servers["jenkins"] = Server{Upstream: &url.URL{Scheme: "http", Host: "127.0.0.1:1"}}
-	resp := post(t, r.front.URL+"/mcp/jenkins", `{"jsonrpc":"2.0","id":1,"method":"ping"}`, nil)
+	r.front.Config.Handler.(*Handler).cfg.Servers["ci"] = Server{Upstream: &url.URL{Scheme: "http", Host: "127.0.0.1:1"}}
+	resp := post(t, r.front.URL+"/mcp/ci", `{"jsonrpc":"2.0","id":1,"method":"ping"}`, nil)
 	var o record.Outcome
 	lines := r.store.Lines()
 	for i := 0; i < 100 && len(lines) < 2; i++ {
@@ -227,12 +227,12 @@ func TestUpstreamDown(t *testing.T) {
 
 func TestCaseVariantSmuggleIsRefused(t *testing.T) {
 	r := setup(t, false)
-	r.state.Modes["jenkins"] = policy.Enforce
+	r.state.Modes["ci"] = policy.Enforce
 	for _, body := range []string{
 		`{"jsonrpc":"2.0","id":2,"method":"ping","Method":"tools/call","params":{"name":"journal_recent","arguments":{}}}`,
 		`{"jsonrpc":"2.0","id":2,"result":{},"Method":"tools/call","params":{"name":"x"}}`,
 	} {
-		resp := post(t, r.front.URL+"/mcp/jenkins", body, nil)
+		resp := post(t, r.front.URL+"/mcp/ci", body, nil)
 		if resp.StatusCode != 400 || r.seen.n != 0 {
 			t.Fatalf("%s: status %d, forwarded %d", body, resp.StatusCode, r.seen.n)
 		}

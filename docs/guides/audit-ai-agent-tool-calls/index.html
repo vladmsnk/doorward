@@ -89,7 +89,7 @@
 <p>Each tool call produces a <code>decision</code> record, and each forwarded call an <code>outcome</code> record linked to it.</p><div class="scroll"><table>
 <tr><th>Question</th><th>Fields</th></tr>
 <tr><td>Who called</td><td><code>actor</code>: agent, principal, client, and a grade (<code>verified</code>, <code>asserted</code> or <code>unknown</code>) saying how that was proven</td></tr>
-<tr><td>What was called</td><td><code>server</code>, <code>op</code>, <code>object</code> (for example the Jenkins job), <code>tier</code></td></tr>
+<tr><td>What was called</td><td><code>server</code>, <code>op</code>, <code>object</code> (for example a build job), <code>tier</code></td></tr>
 <tr><td>With which arguments</td><td><code>args</code>: the shape of the arguments and their SHA-256, not the values</td></tr>
 <tr><td>What was decided</td><td><code>effect</code> (<code>allow</code> or <code>deny</code>), <code>reason</code>, the deciding <code>rule</code>, and the version of the rule set in force</td></tr>
 <tr><td>Was it enforced and sent</td><td><code>enforced</code>, <code>forwarded</code></td></tr>

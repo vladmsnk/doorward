@@ -35,12 +35,12 @@ func setup(t *testing.T) *httptest.Server {
 	ctx := context.Background()
 	cat, _ := catalog.Load(ctx, j)
 	pr := &props{}
-	r, err := rules.Load(ctx, j, cat, pr, rules.Config{Servers: []string{"jenkins"}, ProposalTTL: time.Hour}, now)
+	r, err := rules.Load(ctx, j, cat, pr, rules.Config{Servers: []string{"ci"}, ProposalTTL: time.Hour}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 7; i++ {
-		_ = j.Append(ctx, &record.Decision{Attempt: "a", Server: "jenkins", Method: "tools/call", Op: "getJobs", Tier: "read", Readable: true,
+		_ = j.Append(ctx, &record.Decision{Attempt: "a", Server: "ci", Method: "tools/call", Op: "getJobs", Tier: "read", Readable: true,
 			Actor: record.Actor{Agent: "deploy-bot"}, Rules: r.Current().Version, Effect: "deny", Reason: "not_allowed", Forwarded: true})
 	}
 	srv := httptest.NewServer(New(j, r, pr, time.Hour, now, "inner", "test"))
@@ -94,7 +94,7 @@ func TestTools(t *testing.T) {
 	if page := structured(out); len(page["records"].([]any)) != 2 || page["more"] != false {
 		t.Fatalf("%v", page)
 	}
-	body := `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"propose_patch","arguments":{"patch":{"type":"doorward.patch.v1","class":"widen","issued":"2026-11-26T12:00:00Z","rules":[{"agent":"guardian","server":"jenkins","ops":["*"],"effect":"allow"}]}}}}`
+	body := `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"propose_patch","arguments":{"patch":{"type":"doorward.patch.v1","class":"widen","issued":"2026-11-26T12:00:00Z","rules":[{"agent":"guardian","server":"ci","ops":["*"],"effect":"allow"}]}}}}`
 	_, out = call(t, srv, "inner", body)
 	if res := structured(out); res["status"] != "refused" || !strings.Contains(strings.Join(toStrings(res["problems"]), ","), "guardian_widens") {
 		t.Fatalf("a proposal through the tool server may not widen (R-7): %v", res)

@@ -60,7 +60,7 @@ What doorward adds where Shirudo has none:
 | Check | Where |
 |---|---|
 | Observe mode records would-be denials and forwards | e2e `TestEndToEndObserveThenRules` |
-| Catalog from the Jenkins profile; grant by job | e2e `TestEndToEndObserveThenRules` |
+| Catalog from the CI profile; grant by job | e2e `TestEndToEndObserveThenRules` |
 | Enforcement with verified identity, credential injection, refusals | e2e `TestEnforceWithVerifiedIdentity` |
 | Guardian proposal through the gateway, signed, effective | e2e `TestGuardianProposesThroughTheGateway` |
 | The seven MVP checks in containers | `make demo` |

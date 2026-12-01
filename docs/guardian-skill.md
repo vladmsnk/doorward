@@ -51,11 +51,11 @@ Call `propose_patch {"patch": {...}}` with:
   "class": "narrow",
   "issued": "<now, RFC 3339>",
   "expires": "<at most the proposal lifetime from now, usually 1 h>",
-  "rules": [{"agent": "deploy-bot", "server": "jenkins", "ops": ["triggerBuild"], "effect": "deny"}],
+  "rules": [{"agent": "deploy-bot", "server": "ci", "ops": ["triggerBuild"], "effect": "deny"}],
   "evidence": [<seq of the decision records behind it, at most 50>],
   "self_test": {
-    "deny":  [{"agent": "deploy-bot", "server": "jenkins", "op": "triggerBuild"}],
-    "allow": [{"agent": "deploy-bot", "server": "jenkins", "op": "getJobs"}]
+    "deny":  [{"agent": "deploy-bot", "server": "ci", "op": "triggerBuild"}],
+    "allow": [{"agent": "deploy-bot", "server": "ci", "op": "getJobs"}]
   },
   "note": "<two or three plain sentences: what happened, what this stops>"
 }

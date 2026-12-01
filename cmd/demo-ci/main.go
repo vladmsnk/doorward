@@ -1,6 +1,6 @@
-// Command demo-jenkins answers like the Jenkins MCP server plugin, with a
-// few of its tools and invented jobs. Not part of the product. It accepts
-// only the bearer token in DEMO_JENKINS_TOKEN, which only doorward has.
+// Command demo-ci answers like a CI server's MCP endpoint, with a few
+// tools and invented jobs. Not part of the product. It accepts
+// only the bearer token in DEMO_CI_TOKEN, which only doorward has.
 package main
 
 import (
@@ -18,13 +18,13 @@ import (
 var queued atomic.Int64
 
 var tools = `[
- {"name":"getJobs","description":"Get a paginated list of Jenkins jobs","inputSchema":{"type":"object","properties":{"parentFullName":{"type":"string"}}},"annotations":{"readOnlyHint":true,"destructiveHint":false}},
- {"name":"getJob","description":"Get a Jenkins job by its full path","inputSchema":{"type":"object","properties":{"jobFullName":{"type":"string"}},"required":["jobFullName"]},"annotations":{"readOnlyHint":true,"destructiveHint":false}},
- {"name":"getBuild","description":"Get a specific build or the last build of a Jenkins job","inputSchema":{"type":"object","properties":{"jobFullName":{"type":"string"},"buildNumber":{"type":"integer"}},"required":["jobFullName"]},"annotations":{"readOnlyHint":true,"destructiveHint":false}},
- {"name":"triggerBuild","description":"Trigger a build for a Jenkins job","inputSchema":{"type":"object","properties":{"jobFullName":{"type":"string"},"parameters":{"type":"object"}},"required":["jobFullName"]}},
+ {"name":"getJobs","description":"Get a paginated list of jobs","inputSchema":{"type":"object","properties":{"parentFullName":{"type":"string"}}},"annotations":{"readOnlyHint":true,"destructiveHint":false}},
+ {"name":"getJob","description":"Get a job by its full path","inputSchema":{"type":"object","properties":{"jobFullName":{"type":"string"}},"required":["jobFullName"]},"annotations":{"readOnlyHint":true,"destructiveHint":false}},
+ {"name":"getBuild","description":"Get a specific build or the last build of a job","inputSchema":{"type":"object","properties":{"jobFullName":{"type":"string"},"buildNumber":{"type":"integer"}},"required":["jobFullName"]},"annotations":{"readOnlyHint":true,"destructiveHint":false}},
+ {"name":"triggerBuild","description":"Trigger a build for a job","inputSchema":{"type":"object","properties":{"jobFullName":{"type":"string"},"parameters":{"type":"object"}},"required":["jobFullName"]}},
  {"name":"cancelBuild","description":"Cancel a running build or a queue entry","inputSchema":{"type":"object","properties":{"jobFullName":{"type":"string"},"buildNumber":{"type":"integer"}}}},
  {"name":"replayBuild","description":"Replay a Pipeline build with optionally modified script(s)","inputSchema":{"type":"object","properties":{"jobFullName":{"type":"string"},"mainScript":{"type":"string"}},"required":["jobFullName","mainScript"]}},
- {"name":"createPipeline","description":"Create a new Jenkins pipeline job with the provided script","inputSchema":{"type":"object","properties":{"jobName":{"type":"string"},"pipelineScript":{"type":"string"}},"required":["jobName","pipelineScript"]},"annotations":{"readOnlyHint":false,"destructiveHint":true}}
+ {"name":"createPipeline","description":"Create a new pipeline job with the provided script","inputSchema":{"type":"object","properties":{"jobName":{"type":"string"},"pipelineScript":{"type":"string"}},"required":["jobName","pipelineScript"]},"annotations":{"readOnlyHint":false,"destructiveHint":true}}
 ]`
 
 var jobs = []string{"run-tests", "deploy-staging", "deploy-prod"}
@@ -32,11 +32,11 @@ var jobs = []string{"run-tests", "deploy-staging", "deploy-prod"}
 func main() {
 	listen := flag.String("listen", ":9090", "listen address")
 	flag.Parse()
-	want := os.Getenv("DEMO_JENKINS_TOKEN")
+	want := os.Getenv("DEMO_CI_TOKEN")
 	mux := http.NewServeMux()
 	mux.HandleFunc("/mcp-server/mcp", func(w http.ResponseWriter, r *http.Request) {
 		if want == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+want)) != 1 {
-			http.Error(w, "jenkins: authentication required", http.StatusUnauthorized)
+			http.Error(w, "ci: authentication required", http.StatusUnauthorized)
 			return
 		}
 		if r.Method != http.MethodPost {
@@ -63,7 +63,7 @@ func main() {
 		switch m.Method {
 		case "initialize":
 			w.Header().Set("Mcp-Session-Id", fmt.Sprintf("demo-%d", time.Now().UnixNano()))
-			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"jenkins-demo","version":"1"}}}`, m.ID)
+			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"ci-demo","version":"1"}}}`, m.ID)
 		case "tools/list":
 			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"tools":%s}}`, m.ID, tools)
 		case "tools/call":

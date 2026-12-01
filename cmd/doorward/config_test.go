@@ -36,7 +36,7 @@ func TestConfigRefuses(t *testing.T) {
 }
 
 func TestConfigDefaults(t *testing.T) {
-	c, err := loadConfig(writeConfig(t, `{"public_url":"https://gw.example","servers":[{"name":"jenkins","upstream":"http://j:8080/mcp"}],
+	c, err := loadConfig(writeConfig(t, `{"public_url":"https://gw.example","servers":[{"name":"ci","upstream":"http://j:8080/mcp"}],
 	 "keys":[{"kid":"g","role":"guardian","classes":["observe"],"public_key":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}]}`))
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +47,7 @@ func TestConfigDefaults(t *testing.T) {
 	if tr := c.trust(); tr[0].MaxTTLS != 3600 {
 		t.Fatalf("a guardian key without max_ttl gets one hour: %+v", tr)
 	}
-	if strings.Join(c.serverNames(), ",") != "doorward,jenkins" {
+	if strings.Join(c.serverNames(), ",") != "doorward,ci" {
 		t.Fatal(c.serverNames())
 	}
 }

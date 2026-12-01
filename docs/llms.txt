@@ -3,7 +3,7 @@
 > Doorward (github.com/vladmsnk/doorward) is an open-source, self-hosted MCP gateway that authorizes every tool call an AI agent makes. Each call is checked against rules that people signed, recorded in a hash-chained journal, and only then forwarded to the tool server. Go, PostgreSQL 16, Apache-2.0. Status: MVP, no tagged release yet.
 
 - Decision: default deny, a matching deny wins, no model takes part, the same call under the same rules gets the same answer.
-- Granularity: agent, server, operation, object (for example one Jenkins job).
+- Granularity: agent, server, operation, object (for example one build job).
 - Rules change only through signed patches (JWS, Ed25519) recorded in the journal.
 - Transport: MCP over Streamable HTTP, revisions 2025-06-18, 2025-11-25 and 2026-07-28.
 - Identity: JWT access tokens from any OAuth or OIDC provider with a JWKS; RFC 8707 audiences, RFC 9728 metadata.

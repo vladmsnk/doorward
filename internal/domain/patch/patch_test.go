@@ -19,14 +19,14 @@ func ts(d time.Duration) string { return now.Add(d).Format(time.RFC3339) }
 
 func narrow() Patch {
 	return Patch{Type: Type, Class: Narrow, Issued: ts(0), Expires: ts(time.Hour),
-		Rules:    []policy.Rule{{Agent: "deploy-bot", Server: "jenkins", Ops: []string{"triggerBuild"}, Effect: policy.Deny}},
+		Rules:    []policy.Rule{{Agent: "deploy-bot", Server: "ci", Ops: []string{"triggerBuild"}, Effect: policy.Deny}},
 		Evidence: []int64{5},
-		SelfTest: &SelfTest{Deny: []Call{{Agent: "deploy-bot", Server: "jenkins", Op: "triggerBuild"}}}}
+		SelfTest: &SelfTest{Deny: []Call{{Agent: "deploy-bot", Server: "ci", Op: "triggerBuild"}}}}
 }
 
 func widen() Patch {
 	return Patch{Type: Type, Class: Widen, Issued: ts(0),
-		Rules: []policy.Rule{{Agent: "deploy-bot", Server: "jenkins", Ops: []string{policy.Any}, Effect: policy.Allow}}}
+		Rules: []policy.Rule{{Agent: "deploy-bot", Server: "ci", Ops: []string{policy.Any}, Effect: policy.Allow}}}
 }
 
 func TestParseRefuses(t *testing.T) {

@@ -39,7 +39,7 @@ const usage = `usage: doorward <command> [flags]
   patch propose --config F [patch.json]    store an unsigned patch for review
   patch list    --config F                 list proposals: digest, status, proposer
   patch show    --config F DIGEST          print a proposal's patch, ready to sign
-  catalog draft  --config F --server S --profile profiles/jenkins.json
+  catalog draft  --config F --server S --profile profiles/ci.json
                                            draft the confirmations of a server's tools
   baseline draft --config F --server S [--since 168h]
                                            draft a grant of what agents were seen using

@@ -43,9 +43,9 @@ func TestApply(t *testing.T) {
 	if len(s3.Rules) != 1 || s3.Rules[0].Patch == dw {
 		t.Fatal("revoke")
 	}
-	s4 := Apply(s3, Patch{Type: Type, Class: Settings, Issued: ts(0), Modes: []Mode{{"jenkins", policy.Enforce}},
-		Catalog: []catalog.Confirmation{{Server: "jenkins", Op: "triggerBuild", Digest: strings.Repeat("e", 64), Tier: catalog.Write}}}, strings.Repeat("f", 64))
-	if s4.Mode("jenkins") != policy.Enforce || s4.Confirmation("jenkins", "triggerBuild") == nil || s3.Mode("jenkins") != policy.Observe {
+	s4 := Apply(s3, Patch{Type: Type, Class: Settings, Issued: ts(0), Modes: []Mode{{"ci", policy.Enforce}},
+		Catalog: []catalog.Confirmation{{Server: "ci", Op: "triggerBuild", Digest: strings.Repeat("e", 64), Tier: catalog.Write}}}, strings.Repeat("f", 64))
+	if s4.Mode("ci") != policy.Enforce || s4.Confirmation("ci", "triggerBuild") == nil || s3.Mode("ci") != policy.Observe {
 		t.Fatal("settings")
 	}
 }
@@ -56,7 +56,7 @@ func ctx() Context {
 		State:    Apply(g, widen(), strings.Repeat("1", 64)),
 		Accepted: map[string]string{strings.Repeat("1", 64): Widen, strings.Repeat("2", 64): Settings},
 		Revoked:  map[string]bool{},
-		Servers:  map[string]bool{"jenkins": true},
+		Servers:  map[string]bool{"ci": true},
 		Evidence: func(seq int64) (record.Decision, bool) {
 			if seq == 5 {
 				return record.Decision{Actor: record.Actor{Agent: "deploy-bot"}}, true
@@ -87,8 +87,8 @@ func TestCheckCodes(t *testing.T) {
 	}{
 		{"guardian key widens (R-7)", widen(), guardian, CodeGuardianWidens},
 		{"proposal widens (R-7)", widen(), nil, CodeGuardianWidens},
-		{"guardian settings (R-7)", Patch{Type: Type, Class: Settings, Issued: ts(0), Modes: []Mode{{"jenkins", "observe"}}}, guardian, CodeGuardianWidens},
-		{"class not listed for key", Patch{Type: Type, Class: ObserveC, Issued: ts(0), Rules: []policy.Rule{{Agent: "a", Server: "jenkins", Ops: []string{"x"}, Effect: policy.Watch}}}, human, CodeClassNotAllowed},
+		{"guardian settings (R-7)", Patch{Type: Type, Class: Settings, Issued: ts(0), Modes: []Mode{{"ci", "observe"}}}, guardian, CodeGuardianWidens},
+		{"class not listed for key", Patch{Type: Type, Class: ObserveC, Issued: ts(0), Rules: []policy.Rule{{Agent: "a", Server: "ci", Ops: []string{"x"}, Effect: policy.Watch}}}, human, CodeClassNotAllowed},
 		{"no expiry (R-8)", edit(func(p *Patch) { p.Expires = "" }), nil, CodeExpiryRequired},
 		{"too long (R-8)", edit(func(p *Patch) { p.Expires = ts(3 * time.Hour) }), guardian, CodeTTLTooLong},
 		{"expired", edit(func(p *Patch) { p.Expires = ts(-time.Minute) }), nil, CodeExpired},
@@ -98,7 +98,7 @@ func TestCheckCodes(t *testing.T) {
 		{"wildcard agent (R-9)", edit(func(p *Patch) { p.Rules[0].Agent = policy.Any }), nil, CodeWildcardAgent},
 		{"no self-test", edit(func(p *Patch) { p.SelfTest = nil }), nil, CodeSelfTestRequired},
 		{"self-test fails", edit(func(p *Patch) {
-			p.SelfTest.Allow = []Call{{Agent: "deploy-bot", Server: "jenkins", Op: "triggerBuild"}}
+			p.SelfTest.Allow = []Call{{Agent: "deploy-bot", Server: "ci", Op: "triggerBuild"}}
 		}), nil, CodeSelfTestFailed},
 		{"unknown server", edit(func(p *Patch) { p.Rules[0].Server = "crm" }), nil, CodeUnknownServer},
 		{"revoke unknown", Patch{Type: Type, Class: Revoke, Issued: ts(0), Revoke: strings.Repeat("3", 64)}, human, CodeRevokeUnknown},
@@ -166,9 +166,9 @@ func TestReplay(t *testing.T) {
 	s1 := Apply(g, widen(), strings.Repeat("1", 64))
 	s2 := Apply(s1, narrow(), strings.Repeat("2", 64))
 	recs := []record.Decision{
-		{Head: record.Head{Seq: 1, TS: "2026-11-26T12:10:00.000Z"}, Server: "jenkins", Op: "triggerBuild", Readable: true, Actor: record.Actor{Agent: "deploy-bot"}},
-		{Head: record.Head{Seq: 2, TS: "2026-11-26T12:10:00.000Z"}, Server: "jenkins", Op: "getJobs", Readable: true, Actor: record.Actor{Agent: "deploy-bot"}},
-		{Head: record.Head{Seq: 3, TS: "2026-11-26T14:00:00.000Z"}, Server: "jenkins", Op: "triggerBuild", Readable: true, Actor: record.Actor{Agent: "deploy-bot"}},
+		{Head: record.Head{Seq: 1, TS: "2026-11-26T12:10:00.000Z"}, Server: "ci", Op: "triggerBuild", Readable: true, Actor: record.Actor{Agent: "deploy-bot"}},
+		{Head: record.Head{Seq: 2, TS: "2026-11-26T12:10:00.000Z"}, Server: "ci", Op: "getJobs", Readable: true, Actor: record.Actor{Agent: "deploy-bot"}},
+		{Head: record.Head{Seq: 3, TS: "2026-11-26T14:00:00.000Z"}, Server: "ci", Op: "triggerBuild", Readable: true, Actor: record.Actor{Agent: "deploy-bot"}},
 	}
 	tier := func(*policy.State, string, string) string { return catalog.Write }
 	changes := Replay(s1, s2, recs, tier)

@@ -7,10 +7,10 @@
 | Grade | How the actor was proven: `unknown`, `asserted` (read from an unverified token), `verified` (signature, issuer, audience and time checked). |
 | Server | One upstream tool server doorward fronts, by a configured name. |
 | Operation | What a call does on a server: a tool name for `tools/call`, `rpc:<method>` for other methods. |
-| Object | The one argument value that names what an operation acts on, such as a Jenkins job. Named per operation in the catalog. |
+| Object | The one argument value that names what an operation acts on, such as a build job. Named per operation in the catalog. |
 | Tier | Risk of an operation: `read`, `write`, `critical`; `protocol` for session plumbing; `unconfirmed` until a human confirms. |
 | Catalog | What servers say they offer (observed) plus what humans confirmed about it (tier, object argument). |
-| Profile | A reusable, reviewed description of one kind of service's operations, such as Jenkins. |
+| Profile | A reusable, reviewed description of one kind of service's operations, such as a CI server. |
 | Rule | Agent, server, operations, optional objects, effect. |
 | Rule set | Every rule of every accepted, unrevoked patch, with the modes and catalog confirmations. |
 | Rule set version | A hash over the accepted patches in order. Stamped on every decision. |

@@ -150,9 +150,9 @@ cmd/doorward/        composition root: wires adapters to use cases
 internal/domain/     pure types and functions: canonical, record, message, identity, catalog, policy, patch, detect
 internal/app/        use cases and the ports they need: gateway, journal, rules, catalog, guardian, audit
 internal/adapter/    one package per technology: httpgw, pg, jwks, webui, toolserver, mcpclient, llm
-cmd/demo-idp/, cmd/demo-jenkins/  servers for the demo only; not part of the product
+cmd/demo-idp/, cmd/demo-ci/  servers for the demo only; not part of the product
 verify/              the independent verifier, its own module
-profiles/            reviewed service profiles, such as jenkins.json
+profiles/            reviewed service profiles, such as ci.json
 spec/                invariants, glossary, fail modes, threat model, and a spec per trusted-core package
 docs/                roadmap, architecture, releases
 scripts/             check-dco.sh, fuzz.sh, hooks/, demo.sh

@@ -5,7 +5,7 @@
 
 **Doorward is an open-source, self-hosted MCP gateway that authorizes
 every tool call an AI agent makes.** Agents reach your tool servers
-(Jenkins, GitLab, any MCP server) only through doorward. Each call is
+(your CI, GitLab, any MCP server) only through doorward. Each call is
 checked against rules that people signed, recorded in a tamper-evident
 journal, and only then forwarded.
 
@@ -39,7 +39,7 @@ sequenceDiagram
     participant D as doorward
     participant I as Identity provider
     participant J as Journal
-    participant S as Jenkins
+    participant S as Tool server
     A->>D: tools/call triggerBuild {job: "run-tests"}<br/>Authorization: Bearer token
     D->>I: keys (JWKS, cached)
     D->>D: verify token → agent "deploy-bot"
@@ -65,7 +65,7 @@ are checked, recorded, and then take effect.
 
 | Step | Who | What |
 |---|---|---|
-| 1. Catalog | A person | Confirms each operation's risk tier (`read`, `write`, `critical`). A shipped profile drafts it; for Jenkins, `profiles/jenkins.json` |
+| 1. Catalog | A person | Confirms each operation's risk tier (`read`, `write`, `critical`). A shipped profile drafts it: `profiles/ci.json` for a CI server |
 | 2. Grant | A person | `doorward baseline draft` turns observed use into a draft grant; review, sign, submit |
 | 3. Enforce | A person | Switches a server from observe to enforce mode |
 | 4. React | Guardian, then a person | The guardian spots bursts, probing and critical attempts, proposes a deny that expires; a person signs it |
@@ -95,16 +95,16 @@ git clone https://github.com/vladmsnk/doorward && cd doorward
 make demo
 ```
 
-It starts PostgreSQL, a demo identity provider, a demo Jenkins MCP server
+It starts PostgreSQL, a demo identity provider, a demo CI server
 and doorward, then runs seven checks:
 
 | # | Attempt | Result |
 |---|---|---|
 | 1 | An expired token | `401` |
-| 2 | An agent without a Jenkins grant | Refused |
+| 2 | An agent without a grant on the server | Refused |
 | 3 | An operation not granted (create pipeline) | Refused |
 | 4 | A job not granted (`deploy-prod`) | Refused |
-| 5 | Calling Jenkins directly, around doorward | Jenkins refuses the agent's token |
+| 5 | Calling the CI server directly, around doorward | The server refuses the agent's token |
 | 6 | A burst of 40 builds | The guardian proposes a deny; once signed it stops the next build, and it expires a minute later |
 | 7 | Other agents' normal work during all this | Goes on |
 
@@ -124,8 +124,8 @@ catalog, rules, proposals, verification, export.
      "listen": ":8080",
      "public_url": "https://doorward.example.com",
      "identity": {"issuer": "https://login.example.com", "jwks_url": "https://login.example.com/keys"},
-     "servers": [{"name": "jenkins", "upstream": "https://jenkins.internal/mcp-server/mcp",
-                  "credential_env": "JENKINS_TOKEN", "credential_prefix": "Bearer "}],
+     "servers": [{"name": "ci", "upstream": "https://ci.internal/mcp",
+                  "credential_env": "CI_TOKEN", "credential_prefix": "Bearer "}],
      "keys": [{"kid": "you", "role": "human", "classes": ["widen", "narrow", "observe", "revoke", "settings"], "public_key": "…"},
               {"kid": "guardian", "role": "guardian", "classes": ["observe"], "public_key": "…", "max_ttl": "1h"}]
    }
@@ -134,19 +134,19 @@ catalog, rules, proposals, verification, export.
    Set `DOORWARD_DATABASE_URL` (PostgreSQL 16), the credential variable,
    and `DOORWARD_UI_PASSWORD` if the pages listen beyond loopback.
 4. **Run** `doorward serve --config doorward.json` and point each agent's
-   MCP client at `https://doorward.example.com/mcp/jenkins`.
-5. **Close the direct path.** Only doorward gets the Jenkins credential, and the network lets only doorward reach Jenkins.
+   MCP client at `https://doorward.example.com/mcp/ci`.
+5. **Close the direct path.** Only doorward gets the server's credential, and the network lets only doorward reach the server.
 6. **Grant, then enforce:**
 
    ```sh
-   doorward catalog draft --config doorward.json --server jenkins --profile profiles/jenkins.json > catalog.json
-   doorward baseline draft --config doorward.json --server jenkins > grant.json
+   doorward catalog draft --config doorward.json --server ci --profile profiles/ci.json > catalog.json
+   doorward baseline draft --config doorward.json --server ci > grant.json
    # review both, then for each:
    doorward patch sign --key you.jwk catalog.json | doorward patch submit --config doorward.json
    ```
 
    Enforce with a signed settings patch:
-   `{"type":"doorward.patch.v1","class":"settings","issued":"…","modes":[{"server":"jenkins","mode":"enforce"}]}`.
+   `{"type":"doorward.patch.v1","class":"settings","issued":"…","modes":[{"server":"ci","mode":"enforce"}]}`.
 7. **Optionally run the guardian:** `doorward guardian --gateway https://doorward.example.com --token-env GUARDIAN_TOKEN`,
    after granting its agent the four tools of doorward's own `doorward` server.
 
@@ -179,7 +179,7 @@ role, network, keys and their retirement, backups.
 
 | Kind of tool | What it decides | What doorward does instead |
 |---|---|---|
-| An MCP gateway that signs users in and routes | Who may connect to which server or tool | Decides each call by agent, server, operation and object, such as one Jenkins job |
+| An MCP gateway that signs users in and routes | Who may connect to which server or tool | Decides each call by agent, server, operation and object, such as one build job |
 | A policy engine (OPA, Cedar) | Whatever your code asks it, by policies you write | Is also the enforcement point: it reads the MCP request, holds the server's credential and records the call. Rule semantics are Cedar's: default deny, a deny wins |
 | LLM guardrails | Whether a prompt or an answer looks harmful, judged by a model | Decides without a model, from signed rules, the same way every time |
 | The tool server's own token scopes | Everything the token allows, for whoever holds it | Keeps the token away from agents and narrows it per agent |
@@ -190,9 +190,9 @@ role, network, keys and their retirement, backups.
 
 Any MCP client that speaks Streamable HTTP, in front of any MCP server
 reachable over Streamable HTTP. Doorward reads the MCP revisions
-2025-06-18, 2025-11-25 and 2026-07-28. One service profile ships, for the
-Jenkins MCP server; a server without a profile works once a person
-confirms its operations' tiers.
+2025-06-18, 2025-11-25 and 2026-07-28. A reviewed service profile can
+draft the risk tiers of a server's operations; a server without one works
+once a person confirms them.
 
 ### Which identity providers work with doorward?
 

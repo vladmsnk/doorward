@@ -19,7 +19,7 @@ key and a mechanical check are.
 
 | Question | Decision |
 |---|---|
-| First service | Jenkins behind an MCP server |
+| First service | A CI server behind an MCP server |
 | Order | The guardian is tried in shadow before enforcement is built |
 | Guardian rights | Proposes; a person signs. A guardian key may sign only `observe` patches unless the operator lists more classes for it |
 | Guardian engine | Built-in deterministic detectors; a model is optional and only explains |
@@ -44,9 +44,9 @@ demonstration runs from a clean checkout.
 | 5 | Outcome records | done |
 | 6 | Independent verifier | done |
 | 7 | Catalog of operations | done |
-| 8 | Jenkins profile | done |
+| 8 | CI profile | done |
 
-**Milestone 1, inventory.** Three agents use Jenkins through doorward; the
+**Milestone 1, inventory.** Three agents use the CI server through doorward; the
 pages show who calls what, on which jobs, at what tier; the export
 verifies independently. Nothing is blocked.
 
@@ -64,7 +64,7 @@ verifies independently. Nothing is blocked.
 | 16 | Baseline draft | done |
 | 17 | Signing page | done |
 
-**Milestone 2, baseline in shadow.** The Jenkins owner signed a baseline;
+**Milestone 2, baseline in shadow.** The CI server's owner signed a baseline;
 the journal shows what would be denied; legitimate work is not in that list.
 
 ### Stage 3: guardian in shadow
