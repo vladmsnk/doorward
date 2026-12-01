@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MCP authorization: what the spec covers | Doorward</title>
+<meta name="description" content="MCP authorization says how a client gets an OAuth token for a server. It does not say which tools an agent may call or how calls are recorded.">
+<link rel="canonical" href="https://vladmsnk.github.io/doorward/guides/mcp-authorization/">
+<link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../assets/site.css">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Doorward">
+<meta property="og:title" content="MCP authorization: what the spec covers | Doorward">
+<meta property="og:description" content="MCP authorization says how a client gets an OAuth token for a server. It does not say which tools an agent may call or how calls are recorded.">
+<meta property="og:url" content="https://vladmsnk.github.io/doorward/guides/mcp-authorization/">
+<meta property="og:image" content="https://vladmsnk.github.io/doorward/assets/social.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Doorward: an open-source MCP gateway that authorizes every AI agent tool call">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://vladmsnk.github.io/doorward/guides/mcp-authorization/#article",
+      "headline": "MCP authorization: what the specification covers and what it leaves to you",
+      "description": "MCP authorization says how a client gets an OAuth token for a server. It does not say which tools an agent may call or how calls are recorded.",
+      "url": "https://vladmsnk.github.io/doorward/guides/mcp-authorization/",
+      "mainEntityOfPage": "https://vladmsnk.github.io/doorward/guides/mcp-authorization/",
+      "datePublished": "2026-12-01",
+      "dateModified": "2026-12-01",
+      "author": {
+        "@type": "Person",
+        "name": "vladmsnk",
+        "url": "https://github.com/vladmsnk"
+      },
+      "publisher": {
+        "@type": "Person",
+        "name": "vladmsnk",
+        "url": "https://github.com/vladmsnk"
+      },
+      "image": "https://vladmsnk.github.io/doorward/assets/social.png",
+      "about": {
+        "@id": "https://vladmsnk.github.io/doorward/#software"
+      },
+      "inLanguage": "en"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Doorward",
+          "item": "https://vladmsnk.github.io/doorward/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Guides",
+          "item": "https://vladmsnk.github.io/doorward/#guides"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "MCP authorization: what the specification covers and what it leaves to you",
+          "item": "https://vladmsnk.github.io/doorward/guides/mcp-authorization/"
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="site"><nav aria-label="Site">
+  <a class="brand" href="../../">Doorward</a>
+  <a href="../../#guides">Guides</a>
+  <a href="../../#questions">Questions</a>
+  <a href="https://github.com/vladmsnk/doorward">GitHub</a>
+</nav></header>
+<main>
+<p class="crumbs"><a href="../../">Doorward</a> › <a href="../../#guides">Guides</a></p>
+<h1>MCP authorization: what the specification covers and what it leaves to you</h1>
+<p class="lead">The MCP authorization specification says how a client obtains an OAuth access token for an MCP server and how the server checks it. It does not say which tools a given agent may call, on which objects, or how calls are recorded. Those decisions belong to the server, or to a gateway in front of it.</p>
+<h2>What the specification covers</h2>
+<p>Authorization in MCP is optional and applies to HTTP transports. Since revision 2025-06-18 an MCP server is an OAuth resource server:</p><ul><li>It publishes OAuth 2.0 Protected Resource Metadata (RFC 9728), so a client learns which authorization server to ask.</li><li>It answers a request without a valid token with <code>401</code> and a <code>WWW-Authenticate</code> header that points at that metadata.</li><li>Clients name the server they want a token for with a resource indicator (RFC 8707), and the server accepts only tokens issued for itself.</li></ul><p>This settles who is calling. A valid token opens every tool the server offers, unless the server itself looks at scopes.</p>
+<h2>What it leaves to you</h2>
+<div class="scroll"><table>
+<tr><th>Question</th><th>MCP specification</th><th>Doorward</th></tr>
+<tr><td>Which tools may this agent call?</td><td>Not defined</td><td>Rules by agent, server, operation and object; what no rule allows is denied</td></tr>
+<tr><td>On which objects?</td><td>Not defined</td><td>A confirmed argument names the object, such as a Jenkins job, and rules can list objects</td></tr>
+<tr><td>Can tool annotations be trusted?</td><td>Only from a server you trust: <code>readOnlyHint</code> and <code>destructiveHint</code> are hints</td><td>They only suggest a risk tier; a person confirms it in a signed patch</td></tr>
+<tr><td>What if a tool's description changes?</td><td>Not defined</td><td>Its confirmation lapses and it counts as critical until a person confirms again</td></tr>
+<tr><td>Who changed the rules, and when?</td><td>Not defined</td><td>Rules change only through signed patches recorded in the journal</td></tr>
+<tr><td>Is each call recorded?</td><td>Not defined</td><td>A decision record before the answer, an outcome record after</td></tr>
+<tr><td>Who is the agent, and for whom does it act?</td><td>Not defined</td><td>Agent from <code>act.sub</code> (RFC 8693), else <code>client_id</code>, else <code>azp</code>; the person from <code>sub</code></td></tr>
+</table></div>
+<h2>How doorward implements the token side</h2>
+<p>Doorward is the resource server your agents see. It serves <code>/.well-known/oauth-protected-resource</code> with the resource, the authorization server and the bearer method, and answers a request without a valid token with <code>401</code>. A token passes only when all of this holds:</p><div class="scroll"><table>
+<tr><th>Check</th><th>Refused when</th></tr>
+<tr><td>Algorithm</td><td>Not RS256, PS256, ES256 or EdDSA, so <code>none</code> and HMAC are refused</td></tr>
+<tr><td>Key</td><td><code>kid</code> missing or not in the issuer's JWKS, or the key type does not match the algorithm</td></tr>
+<tr><td>Issuer</td><td>Not the configured issuer exactly</td></tr>
+<tr><td>Audience</td><td>Does not contain the gateway's URL for that server, so a token for one server fails on another</td></tr>
+<tr><td>Time</td><td><code>exp</code> missing or passed; <code>nbf</code> or <code>iat</code> in the future, with 60 seconds of tolerance</td></tr>
+</table></div><p>Doorward is not an authorization server: it issues no tokens and verifies the ones your identity provider issues.</p>
+<h2>The agent's token never reaches the tool server</h2>
+<p>In enforce mode doorward removes the agent's <code>Authorization</code> header and sends its own configured credential upstream. The agent's token is good for doorward only, and the tool server's credential never reaches an agent. In observe mode, before enforcement is switched on, the agent's header is forwarded unchanged.</p>
+<h2>Related</h2>
+<ul><li><a href="https://github.com/vladmsnk/doorward/blob/main/spec/identity.md">Identity specification</a>: claims, checks, discovery</li><li><a href="https://github.com/vladmsnk/doorward/blob/main/docs/validation.md">Validation</a>: each standard and the test that checks it</li><li><a href="https://github.com/vladmsnk/doorward/blob/main/spec/rules.md">Rules specification</a>: the decision, step by step</li><li><a href="../limit-ai-agent-tool-access/">How to limit which tools an AI agent can call</a></li><li><a href="../audit-ai-agent-tool-calls/">How to audit AI agent tool calls</a></li><li><a href="../stop-runaway-ai-agent/">How to stop a runaway AI agent without revoking its token</a></li></ul>
+<footer>Doorward is developed at <a href="https://github.com/vladmsnk/doorward">github.com/vladmsnk/doorward</a> by <a href="https://github.com/vladmsnk">vladmsnk</a> under the Apache License 2.0. Page updated <time datetime="2026-12-01">1 December 2026</time>.</footer>
+</main>
+</body>
+</html>

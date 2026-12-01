@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to limit which tools an AI agent can call | Doorward</title>
+<meta name="description" content="Let an AI agent call one operation on one object and nothing else: keep the tool server&#x27;s token at a gateway and grant access per agent in signed rules.">
+<link rel="canonical" href="https://vladmsnk.github.io/doorward/guides/limit-ai-agent-tool-access/">
+<link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../assets/site.css">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Doorward">
+<meta property="og:title" content="How to limit which tools an AI agent can call | Doorward">
+<meta property="og:description" content="Let an AI agent call one operation on one object and nothing else: keep the tool server&#x27;s token at a gateway and grant access per agent in signed rules.">
+<meta property="og:url" content="https://vladmsnk.github.io/doorward/guides/limit-ai-agent-tool-access/">
+<meta property="og:image" content="https://vladmsnk.github.io/doorward/assets/social.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Doorward: an open-source MCP gateway that authorizes every AI agent tool call">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://vladmsnk.github.io/doorward/guides/limit-ai-agent-tool-access/#article",
+      "headline": "How to limit which tools an AI agent can call",
+      "description": "Let an AI agent call one operation on one object and nothing else: keep the tool server's token at a gateway and grant access per agent in signed rules.",
+      "url": "https://vladmsnk.github.io/doorward/guides/limit-ai-agent-tool-access/",
+      "mainEntityOfPage": "https://vladmsnk.github.io/doorward/guides/limit-ai-agent-tool-access/",
+      "datePublished": "2026-12-01",
+      "dateModified": "2026-12-01",
+      "author": {
+        "@type": "Person",
+        "name": "vladmsnk",
+        "url": "https://github.com/vladmsnk"
+      },
+      "publisher": {
+        "@type": "Person",
+        "name": "vladmsnk",
+        "url": "https://github.com/vladmsnk"
+      },
+      "image": "https://vladmsnk.github.io/doorward/assets/social.png",
+      "about": {
+        "@id": "https://vladmsnk.github.io/doorward/#software"
+      },
+      "inLanguage": "en"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Doorward",
+          "item": "https://vladmsnk.github.io/doorward/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Guides",
+          "item": "https://vladmsnk.github.io/doorward/#guides"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "How to limit which tools an AI agent can call",
+          "item": "https://vladmsnk.github.io/doorward/guides/limit-ai-agent-tool-access/"
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="site"><nav aria-label="Site">
+  <a class="brand" href="../../">Doorward</a>
+  <a href="../../#guides">Guides</a>
+  <a href="../../#questions">Questions</a>
+  <a href="https://github.com/vladmsnk/doorward">GitHub</a>
+</nav></header>
+<main>
+<p class="crumbs"><a href="../../">Doorward</a> › <a href="../../#guides">Guides</a></p>
+<h1>How to limit which tools an AI agent can call</h1>
+<p class="lead">Put a gateway between the agent and the MCP server, keep the server's credential at the gateway, and grant each agent the operations and objects it needs in signed rules. With doorward an agent can be allowed to start one build job and nothing else: no other job, no new pipeline, no system log.</p>
+<h2>Why the server's token is not enough</h2>
+<p>A tool server's API token carries the permissions of the account behind it. Every agent that holds the token can do everything that account can, and when agents share a token the server cannot tell them apart. An agent that was asked to run the tests can equally start a production deploy or create a pipeline that runs any shell command.</p><p>Doorward moves the decision in front of the server. The agent proves who it is with its own token from your identity provider; only doorward holds the server's credential, and the network lets only doorward reach the server.</p>
+<h2>Classify operations by risk</h2>
+<p>Every operation a server offers gets one of three tiers, and where an operation acts on something, the argument that names that object.</p><div class="scroll"><table>
+<tr><th>Tier</th><th>Examples on a build server</th></tr>
+<tr><td><code>read</code></td><td>List jobs, read a build log, read test results</td></tr>
+<tr><td><code>write</code></td><td>Start, rebuild or cancel a build</td></tr>
+<tr><td><code>critical</code></td><td>Create a pipeline, replay a build with an edited script, read the system log</td></tr>
+</table></div><p>A person confirms each tier in a signed patch. The server's own annotations only suggest one, and a reviewed service profile can draft the whole list. A critical operation is never opened by a wildcard: a rule must name it. An operation nobody confirmed, or whose description changed since it was confirmed, counts as critical.</p>
+<h2>Grant one agent one object</h2>
+<p>A grant is a small JSON patch that a person signs. This one lets <code>deploy-bot</code> build two jobs and read job and build status, and lets <code>report-bot</code> only read:</p><pre><code>{"type":"doorward.patch.v1","class":"widen","issued":"2026-12-01T10:00:00Z","rules":[
+ {"agent":"deploy-bot","server":"ci","ops":["triggerBuild"],"objects":["run-tests","deploy-staging"],"effect":"allow"},
+ {"agent":"deploy-bot","server":"ci","ops":["getJobs","getBuild"],"effect":"allow"},
+ {"agent":"report-bot","server":"ci","ops":["getJobs","getBuild"],"effect":"allow"}]}</code></pre><p>Sign and submit it:</p><pre><code>doorward patch sign --key you.jwk grant.json | doorward patch submit --config doorward.json</code></pre><p>You do not have to write the first grant by hand. In observe mode doorward records what each agent calls without blocking anything, and <code>doorward baseline draft --config doorward.json --server ci</code> turns a week of that record into a draft grant to review.</p>
+<h2>What the agent gets when it steps outside</h2>
+<div class="scroll"><table>
+<tr><th>Attempt by <code>deploy-bot</code></th><th>Result</th></tr>
+<tr><td><code>triggerBuild</code> on <code>run-tests</code></td><td>Forwarded to the server with doorward's credential</td></tr>
+<tr><td><code>triggerBuild</code> on <code>deploy-prod</code></td><td>Refused: <code>doorward: denied (not_allowed), record 412</code></td></tr>
+<tr><td><code>createPipeline</code></td><td>Refused: no rule names this critical operation</td></tr>
+<tr><td>Calling the server directly, around doorward</td><td>The server refuses: the agent's token is not its credential</td></tr>
+</table></div><p>The refusal is an ordinary MCP tool result with <code>isError</code> set, so the agent reads why it was refused and which journal record says so. <code>make demo</code> runs these four cases among its checks.</p>
+<h2>Steps</h2>
+<ol><li>Add the tool server to <code>doorward.json</code> with its MCP URL and the name of the environment variable that holds its token.</li><li>Point each agent's MCP client at <code>https://doorward.example.com/mcp/ci</code> and give each agent its own client at your identity provider.</li><li>Confirm the catalog: draft the confirmations with <code>doorward catalog draft</code>, review, sign, submit.</li><li>Let the agents work in observe mode, then draft, review and sign the baseline grant.</li><li>Take the server's token away from the agents and let only doorward reach the server on the network.</li><li>Switch the server to enforce mode with a signed settings patch.</li></ol>
+<h2>Related</h2>
+<ul><li><a href="https://github.com/vladmsnk/doorward#deploy">Deployment steps in the README</a></li><li><a href="https://github.com/vladmsnk/doorward/blob/main/docs/deploy.md">Production checklist</a></li><li><a href="https://github.com/vladmsnk/doorward/blob/main/spec/catalog.md">Catalog specification</a>: tiers, confirmations, profiles</li><li><a href="../audit-ai-agent-tool-calls/">How to audit AI agent tool calls</a></li><li><a href="../stop-runaway-ai-agent/">How to stop a runaway AI agent without revoking its token</a></li><li><a href="../mcp-authorization/">MCP authorization: what the specification covers and what it leaves to you</a></li></ul>
+<footer>Doorward is developed at <a href="https://github.com/vladmsnk/doorward">github.com/vladmsnk/doorward</a> by <a href="https://github.com/vladmsnk">vladmsnk</a> under the Apache License 2.0. Page updated <time datetime="2026-12-01">1 December 2026</time>.</footer>
+</main>
+</body>
+</html>

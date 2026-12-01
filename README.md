@@ -227,6 +227,7 @@ RFC 9728), to the Shirudo pattern it borrows, and to its tests.
 
 | Document | Contents |
 |---|---|
+| [Website](https://vladmsnk.github.io/doorward/) | Guides: limiting an agent's tool access, auditing tool calls, stopping a runaway agent, MCP authorization |
 | [Roadmap](docs/ROADMAP.md) | Steps, milestones, what comes after the MVP |
 | [Specifications](spec/README.md) | Invariants, threat model, every format |
 | [Architecture](docs/architecture.md) | Layers and packages |
