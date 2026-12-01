@@ -14,21 +14,7 @@ builds:
       - -trimpath
     ldflags:
       - -s -w -X main.version={{ .Version }} -X main.commit={{ .FullCommit }}
-    # Reproducible   - id: doorward-verify
-    dir: verify
-    main: .
-    binary: doorward-verify
-    env:
-      - CGO_ENABLED=0
-    goos: [linux, darwin]
-    goarch: [amd64, arm64]
-    flags:
-      - -trimpath
-    ldflags:
-      - -s -w
-    mod_timestamp: "{{ .CommitTimestamp }}"
-
-archives: file times come from the commit, not the runner.
+    # Reproducible archives: file times come from the commit, not the runner.
     mod_timestamp: "{{ .CommitTimestamp }}"
 
   - id: doorward-verify
