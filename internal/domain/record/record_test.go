@@ -17,13 +17,13 @@ var t0 = time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)
 func sample() []Record {
 	return []Record{
 		&Trust{Keys: []TrustKey{{KID: "anna", Role: "human", Classes: []string{"widen", "narrow", "observe", "revoke", "settings"}, PublicKey: "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}}},
-		&Catalog{Server: "jenkins", Tools: []Tool{{Name: "getJobs", Digest: HashOf([]byte("getJobs")), ReadOnly: true}}},
-		&Decision{Attempt: "00112233445566aa", Server: "jenkins", Method: "tools/call", Op: "triggerBuild", Object: "run-tests", Tier: "unconfirmed", Readable: true,
+		&Catalog{Server: "ci", Tools: []Tool{{Name: "getJobs", Digest: HashOf([]byte("getJobs")), ReadOnly: true}}},
+		&Decision{Attempt: "00112233445566aa", Server: "ci", Method: "tools/call", Op: "triggerBuild", Object: "run-tests", Tier: "unconfirmed", Readable: true,
 			Actor: Actor{Agent: "deploy-bot", Principal: "anna@example.com", Client: "claude-code", Grade: "asserted"},
 			Args:  &Args{Shape: map[string]any{"jobFullName": "string"}, SHA256: HashOf([]byte(`{}`))},
 			Rules: HashOf([]byte("v0")), Effect: "deny", Reason: "not_allowed", Forwarded: true},
 		&Outcome{Attempt: "00112233445566aa", Status: "ok", HTTP: 200, MS: 12},
-		&Decision{Attempt: "00112233445566ab", Server: "jenkins", Method: "", Readable: false, Unreadable: "invalid_json", Tier: "unconfirmed",
+		&Decision{Attempt: "00112233445566ab", Server: "ci", Method: "", Readable: false, Unreadable: "invalid_json", Tier: "unconfirmed",
 			Actor: Actor{Grade: "unknown"}, Rules: HashOf([]byte("v0")), Effect: "deny", Reason: "unreadable", Forwarded: true},
 		&Gap{Missed: 3, From: Time(t0), To: Time(t0.Add(time.Second))},
 		&Patch{Digest: HashOf([]byte("p")), JWS: "a.b.c", KID: "anna", Class: "widen", RulesBefore: HashOf([]byte("v0")), RulesAfter: HashOf([]byte("v1"))},

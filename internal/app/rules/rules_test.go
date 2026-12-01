@@ -82,7 +82,7 @@ func setup(t *testing.T) rig {
 			{KID: "anna", Role: patch.RoleHuman, Classes: []string{patch.Widen, patch.Narrow, patch.Revoke, patch.Settings}, PublicKey: annaPub},
 			{KID: "guardian", Role: patch.RoleGuardian, Classes: []string{patch.ObserveC}, PublicKey: guardPub, MaxTTLS: 3600},
 		},
-		Servers: []string{"jenkins"}, ProposalTTL: time.Hour,
+		Servers: []string{"ci"}, ProposalTTL: time.Hour,
 	}
 	props := &memProps{m: map[string]Proposal{}}
 	r, err := Load(context.Background(), j, cat, props, cfg, func() time.Time { return t0 })
@@ -103,7 +103,7 @@ func signed(t *testing.T, p patch.Patch, kid string, k ed25519.PrivateKey) strin
 
 func widen() patch.Patch {
 	return patch.Patch{Type: patch.Type, Class: patch.Widen, Issued: t0.Format(time.RFC3339),
-		Rules: []policy.Rule{{Agent: "deploy-bot", Server: "jenkins", Ops: []string{"getJobs"}, Effect: policy.Allow}}}
+		Rules: []policy.Rule{{Agent: "deploy-bot", Server: "ci", Ops: []string{"getJobs"}, Effect: policy.Allow}}}
 }
 
 func TestSubmitRecordsBeforeApplying(t *testing.T) {
@@ -202,15 +202,15 @@ func TestProposeAndReplay(t *testing.T) {
 	g := setup(t)
 	ctx := context.Background()
 	_, _ = g.r.Submit(ctx, signed(t, widen(), "anna", g.anna))
-	d := &record.Decision{Attempt: "a", Server: "jenkins", Method: "tools/call", Op: "getJobs", Tier: "write", Readable: true,
+	d := &record.Decision{Attempt: "a", Server: "ci", Method: "tools/call", Op: "getJobs", Tier: "write", Readable: true,
 		Actor: record.Actor{Agent: "deploy-bot", Grade: "asserted"}, Rules: g.r.Current().Version, Effect: "allow", Reason: "allowed", Forwarded: true}
 	if err := g.j.Append(ctx, d); err != nil {
 		t.Fatal(err)
 	}
 	p := patch.Patch{Type: patch.Type, Class: patch.Narrow, Issued: t0.Format(time.RFC3339), Expires: t0.Add(time.Hour).Format(time.RFC3339),
-		Rules:    []policy.Rule{{Agent: "deploy-bot", Server: "jenkins", Ops: []string{"getJobs"}, Effect: policy.Deny}},
+		Rules:    []policy.Rule{{Agent: "deploy-bot", Server: "ci", Ops: []string{"getJobs"}, Effect: policy.Deny}},
 		Evidence: []int64{d.Seq},
-		SelfTest: &patch.SelfTest{Deny: []patch.Call{{Agent: "deploy-bot", Server: "jenkins", Op: "getJobs"}}}}
+		SelfTest: &patch.SelfTest{Deny: []patch.Call{{Agent: "deploy-bot", Server: "ci", Op: "getJobs"}}}}
 	payload, _ := patch.Encode(p)
 	res, err := g.r.Propose(ctx, payload, "guardian")
 	if err != nil || res.Status != StatusPending {
@@ -228,7 +228,7 @@ func TestProposeAndReplay(t *testing.T) {
 		t.Fatalf("proposal status %q", got.Status)
 	}
 	bad := p
-	bad.Rules = []policy.Rule{{Agent: "report-bot", Server: "jenkins", Ops: []string{"getJobs"}, Effect: policy.Deny}}
+	bad.Rules = []policy.Rule{{Agent: "report-bot", Server: "ci", Ops: []string{"getJobs"}, Effect: policy.Deny}}
 	bp, _ := patch.Encode(bad)
 	if res, _ := g.r.Propose(ctx, bp, "guardian"); res.Status != StatusRefused || !slices.Contains(res.Problems, patch.CodeAgentNotEvidenced) {
 		t.Fatalf("%+v", res)
@@ -247,7 +247,7 @@ func TestTrustComesFromConfigurationOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	everything := patch.Patch{Type: patch.Type, Class: patch.Widen, Issued: t0.Format(time.RFC3339),
-		Rules: []policy.Rule{{Agent: policy.Any, Server: "jenkins", Ops: []string{policy.Any}, Effect: policy.Allow}}}
+		Rules: []policy.Rule{{Agent: policy.Any, Server: "ci", Ops: []string{policy.Any}, Effect: policy.Allow}}}
 	if res, _ := other.Submit(ctx, signed(t, everything, "mallory", mallory)); res.Status != StatusAccepted {
 		t.Fatalf("setup: %+v", res)
 	}
@@ -285,7 +285,7 @@ func inject(t *testing.T, g rig, p patch.Patch, kid string, k ed25519.PrivateKey
 
 func evidenceOf(t *testing.T, g rig, agent string) int64 {
 	t.Helper()
-	d := &record.Decision{Attempt: "a1", Server: "jenkins", Method: "tools/call", Op: "getJobs", Tier: "read", Readable: true,
+	d := &record.Decision{Attempt: "a1", Server: "ci", Method: "tools/call", Op: "getJobs", Tier: "read", Readable: true,
 		Actor: record.Actor{Agent: agent, Grade: "asserted"}, Rules: g.r.Current().Version, Effect: policy.Deny, Reason: "no_rule"}
 	if err := g.j.Append(context.Background(), d); err != nil {
 		t.Fatal(err)
@@ -296,7 +296,7 @@ func evidenceOf(t *testing.T, g rig, agent string) int64 {
 func watch(agent string, evidence ...int64) patch.Patch {
 	return patch.Patch{Type: patch.Type, Class: patch.ObserveC, Issued: t0.Format(time.RFC3339),
 		Expires:  t0.Add(time.Hour).Format(time.RFC3339),
-		Rules:    []policy.Rule{{Agent: agent, Server: "jenkins", Ops: []string{"getJobs"}, Effect: policy.Watch}},
+		Rules:    []policy.Rule{{Agent: agent, Server: "ci", Ops: []string{"getJobs"}, Effect: policy.Watch}},
 		Evidence: evidence}
 }
 

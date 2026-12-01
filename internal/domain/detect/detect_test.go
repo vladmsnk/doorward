@@ -21,14 +21,14 @@ type log struct {
 func (l *log) add(n int, ago time.Duration, agent, op, tier, effect string) {
 	for i := 0; i < n; i++ {
 		l.seq++
-		l.recs = append(l.recs, record.Decision{Head: record.Head{Seq: l.seq, TS: record.Time(now.Add(-ago))}, Server: "jenkins", Op: op, Tier: tier,
+		l.recs = append(l.recs, record.Decision{Head: record.Head{Seq: l.seq, TS: record.Time(now.Add(-ago))}, Server: "ci", Op: op, Tier: tier,
 			Readable: true, Actor: record.Actor{Agent: agent}, Effect: effect})
 	}
 }
 
 func granted() *policy.State {
 	s := policy.Genesis()
-	s.Rules = []policy.Active{{ID: "b/0", Rule: policy.Rule{Agent: "deploy-bot", Server: "jenkins", Ops: []string{"triggerBuild", "getJobs"}, Effect: policy.Allow}}}
+	s.Rules = []policy.Active{{ID: "b/0", Rule: policy.Rule{Agent: "deploy-bot", Server: "ci", Ops: []string{"triggerBuild", "getJobs"}, Effect: policy.Allow}}}
 	return s
 }
 
@@ -93,7 +93,7 @@ func TestForgedIdentitiesAreIgnored(t *testing.T) {
 		l.recs[i].Actor.Grade = "asserted"
 	}
 	s := policy.Genesis()
-	s.Rules = []policy.Active{{ID: "b/0", Rule: policy.Rule{Agent: "victim", Server: "jenkins", Ops: []string{"getJobs"}, Effect: policy.Allow}}}
+	s.Rules = []policy.Active{{ID: "b/0", Rule: policy.Rule{Agent: "victim", Server: "ci", Ops: []string{"getJobs"}, Effect: policy.Allow}}}
 	if fs := Find(l.recs, s, now, Defaults(), nil); len(fs) != 0 {
 		t.Fatalf("calls refused for their token must not frame the agent they claim (T-7): %+v", fs)
 	}
@@ -113,11 +113,11 @@ func TestNoProposalForWhatIsCovered(t *testing.T) {
 	var l log
 	l.add(200, time.Minute, "deploy-bot", "triggerBuild", catalog.Write, policy.Allow)
 	s := granted()
-	pending := func(k string) bool { return k == "deploy-bot\x00jenkins\x00triggerBuild" }
+	pending := func(k string) bool { return k == "deploy-bot\x00ci\x00triggerBuild" }
 	if fs := Find(l.recs, s, now, Defaults(), pending); len(fs) != 0 {
 		t.Fatal("pending proposal proposed again")
 	}
-	s.Rules = append(s.Rules, policy.Active{ID: "g/0", Rule: policy.Rule{Agent: "deploy-bot", Server: "jenkins", Ops: []string{policy.Any}, Effect: policy.Deny}, Expires: now.Add(time.Minute)})
+	s.Rules = append(s.Rules, policy.Active{ID: "g/0", Rule: policy.Rule{Agent: "deploy-bot", Server: "ci", Ops: []string{policy.Any}, Effect: policy.Deny}, Expires: now.Add(time.Minute)})
 	if fs := Find(l.recs, s, now, Defaults(), nil); len(fs) != 0 {
 		t.Fatal("already denied")
 	}

@@ -74,7 +74,7 @@
           "name": "What is doorward?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Doorward is an open-source, self-hosted MCP gateway that authorizes every tool call an AI agent makes. Agents reach tool servers such as Jenkins only through doorward: each call is checked against rules that people signed, recorded in a hash-chained journal, and only then forwarded. It is written in Go, stores its journal in PostgreSQL and is licensed under Apache-2.0."
+            "text": "Doorward is an open-source, self-hosted MCP gateway that authorizes every tool call an AI agent makes. Agents reach their tool servers only through doorward: each call is checked against rules that people signed, recorded in a hash-chained journal, and only then forwarded. It is written in Go, stores its journal in PostgreSQL and is licensed under Apache-2.0."
           }
         },
         {
@@ -82,7 +82,7 @@
           "name": "Which MCP clients and servers work with doorward?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Any MCP client that speaks Streamable HTTP, in front of any MCP server reachable over Streamable HTTP. Doorward reads the MCP revisions 2025-06-18, 2025-11-25 and 2026-07-28. One service profile ships, for the Jenkins MCP server; a server without a profile works once a person confirms its operations' tiers."
+            "text": "Any MCP client that speaks Streamable HTTP, in front of any MCP server reachable over Streamable HTTP. Doorward reads the MCP revisions 2025-06-18, 2025-11-25 and 2026-07-28. A reviewed service profile can draft the risk tiers of a server's operations; a server without one works once a person confirms them."
           }
         },
         {
@@ -140,7 +140,7 @@
 </nav></header>
 <main>
 <h1>Doorward</h1>
-<p class="lead"><strong>Doorward is an open-source, self-hosted MCP gateway that authorizes every tool call an AI agent makes.</strong> Agents reach your tool servers (Jenkins, GitLab, any MCP server) only through doorward. Each call is checked against rules that people signed, recorded in a tamper-evident journal, and only then forwarded.</p>
+<p class="lead"><strong>Doorward is an open-source, self-hosted MCP gateway that authorizes every tool call an AI agent makes.</strong> Agents reach your tool servers (your CI, GitLab, any MCP server) only through doorward. Each call is checked against rules that people signed, recorded in a tamper-evident journal, and only then forwarded.</p>
 <p class="facts">Self-hosted · Go · PostgreSQL · Apache-2.0 · Status: MVP</p>
 <p class="actions">
   <a href="https://github.com/vladmsnk/doorward">Source on GitHub</a>
@@ -169,7 +169,7 @@
 </ol>
 
 <h2>Try it</h2>
-<p>Needs Docker and curl. The demo starts PostgreSQL, an identity provider, a Jenkins MCP server and doorward, then runs seven checks, from an expired token to a burst of 40 builds stopped by a signed deny.</p>
+<p>Needs Docker and curl. The demo starts PostgreSQL, an identity provider, a demo CI server and doorward, then runs seven checks, from an expired token to a burst of 40 builds stopped by a signed deny.</p>
 <pre><code>git clone https://github.com/vladmsnk/doorward &amp;&amp; cd doorward
 make demo</code></pre>
 
@@ -184,7 +184,7 @@ make demo</code></pre>
 <h2>How it compares</h2>
 <div class="scroll"><table>
 <tr><th>Kind of tool</th><th>What it decides</th><th>What doorward does instead</th></tr>
-<tr><td>An MCP gateway that signs users in and routes</td><td>Who may connect to which server or tool</td><td>Decides each call by agent, server, operation and object, such as one Jenkins job</td></tr>
+<tr><td>An MCP gateway that signs users in and routes</td><td>Who may connect to which server or tool</td><td>Decides each call by agent, server, operation and object, such as one build job</td></tr>
 <tr><td>A policy engine (OPA, Cedar)</td><td>Whatever your code asks it, by policies you write</td><td>Is also the enforcement point: it reads the MCP request, holds the server's credential and records the call</td></tr>
 <tr><td>LLM guardrails</td><td>Whether a prompt or an answer looks harmful, judged by a model</td><td>Decides without a model, from signed rules, the same way every time</td></tr>
 <tr><td>The tool server's own token scopes</td><td>Everything the token allows, for whoever holds it</td><td>Keeps the token away from agents and narrows it per agent</td></tr>
@@ -192,9 +192,9 @@ make demo</code></pre>
 
 <h2 id="questions">Questions</h2>
 <h3>What is doorward?</h3>
-<p>Doorward is an open-source, self-hosted MCP gateway that authorizes every tool call an AI agent makes. Agents reach tool servers such as Jenkins only through doorward: each call is checked against rules that people signed, recorded in a hash-chained journal, and only then forwarded. It is written in Go, stores its journal in PostgreSQL and is licensed under Apache-2.0.</p>
+<p>Doorward is an open-source, self-hosted MCP gateway that authorizes every tool call an AI agent makes. Agents reach their tool servers only through doorward: each call is checked against rules that people signed, recorded in a hash-chained journal, and only then forwarded. It is written in Go, stores its journal in PostgreSQL and is licensed under Apache-2.0.</p>
 <h3>Which MCP clients and servers work with doorward?</h3>
-<p>Any MCP client that speaks Streamable HTTP, in front of any MCP server reachable over Streamable HTTP. Doorward reads the MCP revisions 2025-06-18, 2025-11-25 and 2026-07-28. One service profile ships, for the Jenkins MCP server; a server without a profile works once a person confirms its operations&#x27; tiers.</p>
+<p>Any MCP client that speaks Streamable HTTP, in front of any MCP server reachable over Streamable HTTP. Doorward reads the MCP revisions 2025-06-18, 2025-11-25 and 2026-07-28. A reviewed service profile can draft the risk tiers of a server&#x27;s operations; a server without one works once a person confirms them.</p>
 <h3>Which identity providers work with doorward?</h3>
 <p>Any OAuth or OIDC provider that issues JWT access tokens and publishes its keys as a JWKS. Doorward verifies RS256, PS256, ES256 and EdDSA signatures, requires a separate audience per tool server (RFC 8707) and publishes protected resource metadata (RFC 9728).</p>
 <h3>Does doorward use an LLM to decide?</h3>

@@ -65,7 +65,7 @@ func (signer) Sign([]byte) string { return "a.b.c" }
 func burst() *fakeTools {
 	f := &fakeTools{}
 	for i := 1; i <= 40; i++ {
-		f.recs = append(f.recs, record.Decision{Head: record.Head{Seq: int64(i), TS: record.Time(now.Add(-time.Minute))}, Server: "jenkins",
+		f.recs = append(f.recs, record.Decision{Head: record.Head{Seq: int64(i), TS: record.Time(now.Add(-time.Minute))}, Server: "ci",
 			Op: "triggerBuild", Tier: catalog.Write, Readable: true, Actor: record.Actor{Agent: "deploy-bot"}, Effect: policy.Allow})
 	}
 	return f
@@ -85,7 +85,7 @@ func TestOnceProposesEachFindingOnce(t *testing.T) {
 
 func TestPendingProposalCoversAFinding(t *testing.T) {
 	f := burst()
-	f.pending = []patch.Patch{{Rules: []policy.Rule{{Agent: "deploy-bot", Server: "jenkins", Ops: []string{"triggerBuild"}, Effect: policy.Deny}}}}
+	f.pending = []patch.Patch{{Rules: []policy.Rule{{Agent: "deploy-bot", Server: "ci", Ops: []string{"triggerBuild"}, Effect: policy.Deny}}}}
 	g := New(f, nil, nil, detect.Defaults(), func() time.Time { return now })
 	if out, _ := g.Once(context.Background()); len(out) != 0 {
 		t.Fatal("a pending proposal must cover the finding")

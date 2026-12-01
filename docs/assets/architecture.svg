@@ -112,7 +112,7 @@
   <!-- tool servers -->
   <text class="h" x="885" y="150" text-anchor="middle">TOOL SERVERS</text>
   <rect class="box" x="800" y="164" width="170" height="50" rx="10"/>
-  <text class="t" x="885" y="194" text-anchor="middle">Jenkins</text>
+  <text class="t" x="885" y="194" text-anchor="middle">CI server</text>
   <rect class="box" x="800" y="226" width="170" height="50" rx="10"/>
   <text class="t" x="885" y="256" text-anchor="middle">GitLab</text>
   <rect class="box" x="800" y="288" width="170" height="50" rx="10"/>

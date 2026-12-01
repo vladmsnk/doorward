@@ -64,11 +64,11 @@ func setup(t *testing.T) rig {
 	cat, _ := catalog.Load(ctx, j)
 	pr := &props{}
 	r, err := rules.Load(ctx, j, cat, pr, rules.Config{Trust: []record.TrustKey{{KID: "anna", Role: "human", Classes: []string{"widen"}, PublicKey: pub}},
-		Servers: []string{"jenkins"}, ProposalTTL: time.Hour}, func() time.Time { return t0 })
+		Servers: []string{"ci"}, ProposalTTL: time.Hour}, func() time.Time { return t0 })
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = j.Append(ctx, &record.Decision{Attempt: "a", Server: "jenkins", Method: "tools/call", Op: "<script>alert(1)</script>", Tier: "unconfirmed", Readable: true,
+	_ = j.Append(ctx, &record.Decision{Attempt: "a", Server: "ci", Method: "tools/call", Op: "<script>alert(1)</script>", Tier: "unconfirmed", Readable: true,
 		Actor: record.Actor{Agent: `"><img src=x onerror=alert(1)>`, Grade: "asserted"}, Rules: r.Current().Version, Effect: "deny", Reason: "not_allowed", Forwarded: true})
 	h, err := New(audit.New(j, cat, r, pr, func() time.Time { return t0 }), "secret")
 	if err != nil {
@@ -153,7 +153,7 @@ func token(t *testing.T, r rig) string {
 func TestSubmitForm(t *testing.T) {
 	r := setup(t)
 	p := patch.Patch{Type: patch.Type, Class: patch.Widen, Issued: t0.Format(time.RFC3339),
-		Rules: []policy.Rule{{Agent: "deploy-bot", Server: "jenkins", Ops: []string{"getJobs"}, Effect: policy.Allow}}}
+		Rules: []policy.Rule{{Agent: "deploy-bot", Server: "ci", Ops: []string{"getJobs"}, Effect: policy.Allow}}}
 	payload, _ := patch.Encode(p)
 	jws := patch.Sign(payload, "anna", r.anna)
 	tok := token(t, r)

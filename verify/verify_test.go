@@ -81,7 +81,7 @@ func TestRewrittenJournalIsCaught(t *testing.T) {
 	}{
 		"other key named":     {2, `"kid":"anna"`, `"kid":"guardian"`, "jws header"},
 		"class changed":       {2, `"class":"widen"`, `"class":"narrow"`, "class differs"},
-		"digest changed":      {2, `"digest":"8`, `"digest":"9`, "digest"},
+		"digest changed":      {2, `"digest":"4`, `"digest":"5`, "digest"},
 		"rules_after changed": {2, `"rules_after":"`, `"rules_after":"0`, "rules_after"},
 		"patch removed":       {2, "", "", "no patch produced"},
 		"version made up":     {8, `"rules":"`, `"rules":"f`, "no patch produced"},

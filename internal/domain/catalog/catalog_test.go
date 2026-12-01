@@ -28,7 +28,7 @@ func TestToolsFromAnswer(t *testing.T) {
 func TestChangedDescriptionDropsConfirmation(t *testing.T) {
 	tools, _ := ToolsFromAnswer([]byte(answer))
 	trigger := tools[2]
-	conf := &Confirmation{Server: "jenkins", Op: "triggerBuild", Digest: trigger.Digest, Tier: Write, ObjectArg: "jobFullName"}
+	conf := &Confirmation{Server: "ci", Op: "triggerBuild", Digest: trigger.Digest, Tier: Write, ObjectArg: "jobFullName"}
 	if tier, arg := TierOf(&trigger, conf); tier != Write || arg != "jobFullName" {
 		t.Fatalf("%s %s", tier, arg)
 	}
@@ -54,12 +54,12 @@ func TestMergePages(t *testing.T) {
 }
 
 func TestProfileDraft(t *testing.T) {
-	p, err := ParseProfile([]byte(`{"profile":"jenkins","operations":[{"op":"getJobs","tier":"read"},{"op":"triggerBuild","tier":"write","object_arg":"jobFullName"}]}`))
+	p, err := ParseProfile([]byte(`{"profile":"ci","operations":[{"op":"getJobs","tier":"read"},{"op":"triggerBuild","tier":"write","object_arg":"jobFullName"}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	tools, _ := ToolsFromAnswer([]byte(answer))
-	conf, unknown := Draft("jenkins", p, tools)
+	conf, unknown := Draft("ci", p, tools)
 	if len(conf) != 2 || len(unknown) != 1 || unknown[0] != "deleteJob" || conf[1].ObjectArg != "jobFullName" {
 		t.Fatalf("%+v %v", conf, unknown)
 	}

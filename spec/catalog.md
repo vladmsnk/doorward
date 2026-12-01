@@ -52,7 +52,7 @@ A profile is a reviewed JSON file for one kind of service, under
 
 ```json
 {
-  "profile": "jenkins",
+  "profile": "ci",
   "source": "where the operation list came from",
   "operations": [
     {"op": "getJobs", "tier": "read", "permission": "Job/Read"},

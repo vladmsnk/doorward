@@ -50,7 +50,7 @@ fuzz:
 
 
 # The MVP demonstration with Docker: PostgreSQL, a demo identity
-# provider, a demo Jenkins MCP server, doorward and the seven checks.
+# provider, a demo CI server, doorward and the seven checks.
 .PHONY: demo
 demo:
 	scripts/demo.sh --clean

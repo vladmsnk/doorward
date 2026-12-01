@@ -19,13 +19,13 @@ func state(rules ...Rule) *State {
 }
 
 func call(op, tier string) Call {
-	return Call{Agent: "deploy-bot", Grade: "asserted", Server: "jenkins", Op: op, Tier: tier, Readable: true, ArgsExact: true}
+	return Call{Agent: "deploy-bot", Grade: "asserted", Server: "ci", Op: op, Tier: tier, Readable: true, ArgsExact: true}
 }
 
 func TestSteps(t *testing.T) {
-	allowBuild := Rule{Agent: "deploy-bot", Server: "jenkins", Ops: []string{"triggerBuild"}, Objects: []string{"run-tests"}, Effect: Allow}
-	allowAll := Rule{Agent: "deploy-bot", Server: "jenkins", Ops: []string{Any}, Effect: Allow}
-	denyBuild := Rule{Agent: "deploy-bot", Server: "jenkins", Ops: []string{"triggerBuild"}, Effect: Deny}
+	allowBuild := Rule{Agent: "deploy-bot", Server: "ci", Ops: []string{"triggerBuild"}, Objects: []string{"run-tests"}, Effect: Allow}
+	allowAll := Rule{Agent: "deploy-bot", Server: "ci", Ops: []string{Any}, Effect: Allow}
+	denyBuild := Rule{Agent: "deploy-bot", Server: "ci", Ops: []string{"triggerBuild"}, Effect: Deny}
 	withObj := func(c Call, o string) Call { c.Object, c.HasObject = o, true; return c }
 	unreadable := call("", catalog.Unconfirmed)
 	unreadable.Readable = false
@@ -41,7 +41,7 @@ func TestSteps(t *testing.T) {
 		{"unreadable", state(allowAll), unreadable, Deny, ReasonUnreadable},
 		{"protocol with no rules", state(), call("rpc:tools/list", catalog.Protocol), Allow, ReasonProtocol},
 		{"inexact numbers", state(allowAll), inexact, Deny, ReasonArgsInexact},
-		{"invalid object", state(allowAll), Call{Agent: "deploy-bot", Server: "jenkins", Op: "triggerBuild", Tier: catalog.Write, Readable: true, ArgsExact: true, ObjectInvalid: true}, Deny, ReasonObjectBad},
+		{"invalid object", state(allowAll), Call{Agent: "deploy-bot", Server: "ci", Op: "triggerBuild", Tier: catalog.Write, Readable: true, ArgsExact: true, ObjectInvalid: true}, Deny, ReasonObjectBad},
 		{"default deny (R-1)", state(), call("getJobs", catalog.Read), Deny, ReasonNotAllowed},
 		{"allowed", state(allowAll), call("getJobs", catalog.Read), Allow, ReasonAllowed},
 		{"deny wins (R-2)", state(allowAll, denyBuild), withObj(call("triggerBuild", catalog.Write), "run-tests"), Deny, ReasonDenied},
@@ -50,11 +50,11 @@ func TestSteps(t *testing.T) {
 		{"no object for an object rule", state(allowBuild), call("triggerBuild", catalog.Write), Deny, ReasonNotAllowed},
 		{"wildcard does not open critical", state(allowAll), call("deleteJob", catalog.Critical), Deny, ReasonNotAllowed},
 		{"wildcard does not open unconfirmed (R-10)", state(allowAll), call("newTool", catalog.Unconfirmed), Deny, ReasonNotAllowed},
-		{"named critical opens", state(Rule{Agent: "deploy-bot", Server: "jenkins", Ops: []string{"deleteJob"}, Effect: Allow}), call("deleteJob", catalog.Critical), Allow, ReasonAllowed},
-		{"other agent", state(Rule{Agent: "report-bot", Server: "jenkins", Ops: []string{Any}, Effect: Allow}), call("getJobs", catalog.Read), Deny, ReasonNotAllowed},
+		{"named critical opens", state(Rule{Agent: "deploy-bot", Server: "ci", Ops: []string{"deleteJob"}, Effect: Allow}), call("deleteJob", catalog.Critical), Allow, ReasonAllowed},
+		{"other agent", state(Rule{Agent: "report-bot", Server: "ci", Ops: []string{Any}, Effect: Allow}), call("getJobs", catalog.Read), Deny, ReasonNotAllowed},
 		{"other server", state(Rule{Agent: "deploy-bot", Server: "crm", Ops: []string{Any}, Effect: Allow}), call("getJobs", catalog.Read), Deny, ReasonNotAllowed},
-		{"any agent", state(Rule{Agent: Any, Server: "jenkins", Ops: []string{"getJobs"}, Effect: Allow}), call("getJobs", catalog.Read), Allow, ReasonAllowed},
-		{"watch decides nothing", state(Rule{Agent: Any, Server: "jenkins", Ops: []string{Any}, Effect: Watch}), call("getJobs", catalog.Read), Deny, ReasonNotAllowed},
+		{"any agent", state(Rule{Agent: Any, Server: "ci", Ops: []string{"getJobs"}, Effect: Allow}), call("getJobs", catalog.Read), Allow, ReasonAllowed},
+		{"watch decides nothing", state(Rule{Agent: Any, Server: "ci", Ops: []string{Any}, Effect: Watch}), call("getJobs", catalog.Read), Deny, ReasonNotAllowed},
 	}
 	for _, c := range cases {
 		d := Decide(c.c, c.s, now)
@@ -65,10 +65,10 @@ func TestSteps(t *testing.T) {
 }
 
 func TestWatchAndExpiry(t *testing.T) {
-	s := state(Rule{Agent: Any, Server: "jenkins", Ops: []string{Any}, Effect: Allow})
+	s := state(Rule{Agent: Any, Server: "ci", Ops: []string{Any}, Effect: Allow})
 	s.Rules = append(s.Rules,
-		Active{ID: "w/0", Rule: Rule{Agent: "deploy-bot", Server: "jenkins", Ops: []string{"getJobs"}, Effect: Watch}},
-		Active{ID: "d/0", Rule: Rule{Agent: "deploy-bot", Server: "jenkins", Ops: []string{Any}, Effect: Deny}, Expires: now.Add(time.Hour)})
+		Active{ID: "w/0", Rule: Rule{Agent: "deploy-bot", Server: "ci", Ops: []string{"getJobs"}, Effect: Watch}},
+		Active{ID: "d/0", Rule: Rule{Agent: "deploy-bot", Server: "ci", Ops: []string{Any}, Effect: Deny}, Expires: now.Add(time.Hour)})
 	d := Decide(call("getJobs", catalog.Read), s, now)
 	if d.Effect != Deny || d.Rule != "d/0" || len(d.Watch) != 1 || d.Watch[0] != "w/0" {
 		t.Fatalf("%+v", d)
@@ -79,8 +79,8 @@ func TestWatchAndExpiry(t *testing.T) {
 }
 
 func TestEnforceNeedsVerifiedIdentity(t *testing.T) {
-	s := state(Rule{Agent: "deploy-bot", Server: "jenkins", Ops: []string{"getJobs"}, Effect: Allow})
-	s.Modes["jenkins"] = Enforce
+	s := state(Rule{Agent: "deploy-bot", Server: "ci", Ops: []string{"getJobs"}, Effect: Allow})
+	s.Modes["ci"] = Enforce
 	if d := Decide(call("getJobs", catalog.Read), s, now); d.Effect != Deny || d.Reason != ReasonNotVerified || !d.Enforced {
 		t.Fatalf("%+v", d)
 	}

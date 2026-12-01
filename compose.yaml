@@ -1,4 +1,4 @@
-# The demo: doorward in front of a demo Jenkins MCP server, with a demo
+# The demo: doorward in front of a demo CI server, with a demo
 # identity provider and PostgreSQL. Not a production setup: plain HTTP,
 # and passwords written in this file. Run scripts/demo.sh.
 services:
@@ -23,12 +23,12 @@ services:
     ports:
       - "127.0.0.1:9000:9000"
 
-  jenkins:
+  ci:
     build: .
-    entrypoint: ["/usr/local/bin/demo-jenkins"]
+    entrypoint: ["/usr/local/bin/demo-ci"]
     command: ["--listen", ":9090"]
     environment:
-      DEMO_JENKINS_TOKEN: jenkins-secret
+      DEMO_CI_TOKEN: ci-secret
     ports:
       - "127.0.0.1:9090:9090"
 
@@ -37,7 +37,7 @@ services:
     command: ["serve", "--config", "/data/doorward.json"]
     environment:
       DOORWARD_DATABASE_URL: postgres://doorward:doorward@postgres:5432/doorward?sslmode=disable
-      DOORWARD_JENKINS_TOKEN: jenkins-secret
+      DOORWARD_CI_TOKEN: ci-secret
       DOORWARD_UI_PASSWORD: demo
     volumes:
       - ./demo-data:/data
@@ -49,7 +49,7 @@ services:
         condition: service_healthy
       demo-idp:
         condition: service_started
-      jenkins:
+      ci:
         condition: service_started
 
 volumes:

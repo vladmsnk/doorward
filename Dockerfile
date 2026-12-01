@@ -3,7 +3,7 @@ WORKDIR /src
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -o /out/doorward ./cmd/doorward \
  && CGO_ENABLED=0 go build -trimpath -o /out/demo-idp ./cmd/demo-idp \
- && CGO_ENABLED=0 go build -trimpath -o /out/demo-jenkins ./cmd/demo-jenkins \
+ && CGO_ENABLED=0 go build -trimpath -o /out/demo-ci ./cmd/demo-ci \
  && cd verify && CGO_ENABLED=0 go build -trimpath -o /out/doorward-verify .
 
 # No shell, no package manager, not root.

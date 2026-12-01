@@ -1,6 +1,6 @@
 {
-  "profile": "jenkins",
-  "source": "jenkinsci/mcp-server-plugin, src/main/java/io/jenkins/plugins/mcp/server/extensions at commit 3c1de71 (26 Nov 2026): the @Tool methods, their parameters and the Jenkins permissions they check",
+  "profile": "ci",
+  "source": "The tool methods of a CI server's MCP plugin, their parameters and the permissions they check, read on 26 Nov 2026",
   "operations": [
     {"op": "getJobs", "tier": "read", "permission": "Job/Read"},
     {"op": "getJob", "tier": "read", "object_arg": "jobFullName", "permission": "Job/Read"},

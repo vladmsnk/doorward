@@ -45,23 +45,23 @@ func TestVerifyFetchesCachesAndSurvivesOutage(t *testing.T) {
 		return s
 	}
 	ctx := context.Background()
-	if _, err := v.Verify(ctx, "jenkins", tok(k1, "k1", "https://gw/mcp/jenkins")); err != nil {
+	if _, err := v.Verify(ctx, "ci", tok(k1, "k1", "https://gw/mcp/ci")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := v.Verify(ctx, "crm", tok(k1, "k1", "https://gw/mcp/jenkins")); !errors.Is(err, identity.ErrAudience) {
-		t.Fatalf("a token for jenkins worked for crm: %v", err)
+	if _, err := v.Verify(ctx, "crm", tok(k1, "k1", "https://gw/mcp/ci")); !errors.Is(err, identity.ErrAudience) {
+		t.Fatalf("a token for ci worked for crm: %v", err)
 	}
-	if _, err := v.Verify(ctx, "jenkins", tok(k1, "k1", "https://gw/mcp/jenkins")); err != nil || fetches.Load() != 1 {
+	if _, err := v.Verify(ctx, "ci", tok(k1, "k1", "https://gw/mcp/ci")); err != nil || fetches.Load() != 1 {
 		t.Fatalf("not cached: %d %v", fetches.Load(), err)
 	}
 	withSecond.Store(true)
 	clock = clock.Add(time.Minute)
-	if _, err := v.Verify(ctx, "jenkins", tok(k2, "k2", "https://gw/mcp/jenkins")); err != nil {
+	if _, err := v.Verify(ctx, "ci", tok(k2, "k2", "https://gw/mcp/ci")); err != nil {
 		t.Fatalf("new key not fetched: %v", err)
 	}
 	up.Store(false)
 	clock = clock.Add(10 * time.Minute)
-	if _, err := v.Verify(ctx, "jenkins", tok(k1, "k1", "https://gw/mcp/jenkins")); err != nil {
+	if _, err := v.Verify(ctx, "ci", tok(k1, "k1", "https://gw/mcp/ci")); err != nil {
 		t.Fatalf("cached key must serve while the provider is down: %v", err)
 	}
 }
@@ -79,17 +79,17 @@ func TestCallersDuringAFetchWaitForIt(t *testing.T) {
 	defer srv.Close()
 	clock := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
 	v := New("https://idp", srv.URL, func(s string) string { return "https://gw/mcp/" + s }, srv.Client(), func() time.Time { return clock })
-	tok, _ := identity.Sign(map[string]any{"iss": "https://idp", "aud": "https://gw/mcp/jenkins", "client_id": "deploy-bot", "exp": clock.Add(time.Hour).Unix()}, "EdDSA", "k1", k1)
+	tok, _ := identity.Sign(map[string]any{"iss": "https://idp", "aud": "https://gw/mcp/ci", "client_id": "deploy-bot", "exp": clock.Add(time.Hour).Unix()}, "EdDSA", "k1", k1)
 
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := v.Verify(cancelled, "jenkins", tok); err == nil {
+	if _, err := v.Verify(cancelled, "ci", tok); err == nil {
 		t.Fatal("verified without keys")
 	}
 	errs := make(chan error, 8)
 	for range 8 {
 		go func() {
-			_, err := v.Verify(context.Background(), "jenkins", tok)
+			_, err := v.Verify(context.Background(), "ci", tok)
 			errs <- err
 		}()
 	}
