@@ -85,7 +85,7 @@ func TestProbingNeedsAGrant(t *testing.T) {
 	}
 }
 
-func TestForgedAndRevokedIdentitiesAreIgnored(t *testing.T) {
+func TestForgedIdentitiesAreIgnored(t *testing.T) {
 	for _, reason := range []string{"unauthenticated", "token_revoked"} {
 		var l log
 		l.add(40, time.Minute, "victim", "getJobs", catalog.Read, policy.Deny)
