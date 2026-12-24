@@ -139,6 +139,30 @@ func flushStops(ctx context.Context, gw *gateway.Gateway, log *slog.Logger) {
 	}
 }
 
+const (
+	refreshEvery = 2 * time.Second
+	refreshTime  = 2 * time.Second
+)
+
+// refresh reads what other instances wrote. A database connection that
+// hangs must not hold it up, for withdrawals would go unseen (W-3): it is
+// given up, with all others, and a new one asked at once.
+func (a *app) refresh(ctx context.Context, log *slog.Logger, what string, fn func(context.Context) error) {
+	var err error
+	for range 2 {
+		limited, cancel := context.WithTimeout(ctx, refreshTime)
+		err = fn(limited)
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) {
+			break
+		}
+		a.db.Reset()
+	}
+	if err != nil {
+		log.Error(what+" refresh failed", "err", err)
+	}
+}
+
 // every runs fn at each interval d until the returned function is called,
 // which waits for a run under way.
 func every(d time.Duration, fn func()) (stop func()) {
@@ -206,20 +230,16 @@ func run(ctx context.Context, log *slog.Logger, a *app, listeners []listener, re
 	if ready != nil {
 		ready(addrs)
 	}
-	tick := time.NewTicker(2 * time.Second)
-	defer tick.Stop()
+	// Both go on while the servers drain: a request that still runs can
+	// lose its right.
+	refreshing := context.WithoutCancel(ctx)
+	defer every(refreshEvery, func() { a.refresh(refreshing, log, "rule set", a.rules.Refresh) })()
+	defer every(refreshEvery, func() { a.refresh(refreshing, log, "catalog", a.cat.Refresh) })()
 	for {
 		select {
 		case err := <-errs:
 			if !errors.Is(err, http.ErrServerClosed) {
 				return err
-			}
-		case <-tick.C:
-			if err := a.rules.Refresh(ctx); err != nil {
-				log.Error("rule set refresh failed", "err", err)
-			}
-			if err := a.cat.Refresh(ctx); err != nil {
-				log.Error("catalog refresh failed", "err", err)
 			}
 		case <-ctx.Done():
 			shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)

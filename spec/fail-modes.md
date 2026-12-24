@@ -26,3 +26,4 @@ Withdrawal, proposed with W-1 to W-6:
 | F-17 | The agent does not read its answer | Nothing changes | The stop and its record do not wait for the agent; its connection is dropped after 2 s |
 | F-18 | Doorward ends after a stop and before its record is written | Nothing was stopped | The record is lost: the call has a decision and no outcome, which reads as unknown (I-6) |
 | F-19 | The rule set cannot be refreshed (F-13) while requests run | They continue | They continue, and are checked at the next good refresh |
+| F-20 | A database connection hangs | The refresh gives up after 2 s, closes every connection and tries again at once | The same. After 3 s without an end the refresh counts as failed (F-13) |

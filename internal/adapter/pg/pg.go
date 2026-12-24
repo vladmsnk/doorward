@@ -77,6 +77,10 @@ func (db *DB) migrate(ctx context.Context) error {
 
 func (db *DB) Close() { db.pool.Close() }
 
+// Reset gives up the connections made so far. When one of them hangs, as
+// after a failover, so may all the others.
+func (db *DB) Reset() { db.pool.Reset() }
+
 func (db *DB) Ping(ctx context.Context) error { return db.pool.Ping(ctx) }
 
 func (db *DB) Append(ctx context.Context, seal func(lastSeq int64, lastHash string) ([]byte, error)) error {

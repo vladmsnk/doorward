@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"io"
 	"net"
 	"net/url"
@@ -10,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/vladmsnk/doorward/internal/domain/identity"
 )
 
 func newAskedIDP(t *testing.T) *testIDP {
@@ -97,6 +100,9 @@ type gate struct {
 	mu    sync.Mutex
 	shut  bool
 	conns []net.Conn
+	// dead is cancelled when the connections of now fall silent.
+	dead  context.Context
+	still context.CancelFunc
 }
 
 func newGate(t *testing.T, to string) *gate {
@@ -105,6 +111,7 @@ func newGate(t *testing.T, to string) *gate {
 		t.Fatal(err)
 	}
 	g := &gate{ln: ln, to: to}
+	g.dead, g.still = context.WithCancel(context.Background())
 	t.Cleanup(func() { _ = ln.Close(); g.close(true) })
 	go func() {
 		for {
@@ -123,12 +130,35 @@ func newGate(t *testing.T, to string) *gate {
 				continue
 			}
 			g.conns = append(g.conns, in, out)
+			dead := g.dead
 			g.mu.Unlock()
-			go func() { _, _ = io.Copy(out, in); _ = out.Close() }()
-			go func() { _, _ = io.Copy(in, out); _ = in.Close() }()
+			go func() { _, _ = io.Copy(silent{out, dead}, in); _ = out.Close() }()
+			go func() { _, _ = io.Copy(silent{in, dead}, out); _ = in.Close() }()
 		}
 	}()
 	return g
+}
+
+// silent swallows what is written once dead is done.
+type silent struct {
+	net.Conn
+	dead context.Context
+}
+
+func (s silent) Write(b []byte) (int, error) {
+	if s.dead.Err() != nil {
+		return len(b), nil
+	}
+	return s.Conn.Write(b)
+}
+
+// freeze leaves the connections made so far open and carries nothing more
+// over them, as after a failover. New ones work.
+func (g *gate) freeze() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.still()
+	g.dead, g.still = context.WithCancel(context.Background())
 }
 
 func (g *gate) close(shut bool) {
@@ -160,6 +190,69 @@ func (e *e2e) through() (*e2e, *gate) {
 	}
 	gated := &e2e{t: e.t, idp: e.idp, dir: e.dir, config: path, dsn: e.dsn}
 	return gated.launch(), g
+}
+
+// TestDeadDatabaseConnections (W-1, F-13): a refresh that hangs must not
+// hide a withdrawal accepted elsewhere, from running or from new calls.
+func TestDeadDatabaseConnections(t *testing.T) {
+	ci := newStepCI(t, 2*time.Second)
+	e := startOn(t, newIDP(t), ci.srv)
+	e.arrange(patchJSON("widen", `"rules":[`+buildRule+`]`))
+	gated, gate := e.through()
+	token := e.token("deploy-bot", "ci", time.Hour)
+	c := gated.long(token)
+	gate.freeze()
+	time.Sleep(2200 * time.Millisecond) // a refresh has met a dead connection
+	_, at := e.acceptHere(patchJSON("narrow", denyBuild))
+	e.mustStop(ci, c, at, 5*time.Second)
+	gated.call("deploy-bot", nextBuild)
+	if d := e.decisions(); d[len(d)-1].Effect != "deny" {
+		t.Fatalf("a new call after the deny: %+v", d[len(d)-1])
+	}
+	if h := gated.health(); !strings.HasPrefix(h, "ok") {
+		t.Fatalf("healthz: %q", h)
+	}
+	e.checkJournal()
+	gate.close(true) // or pgx waits 15 s for the dead connections
+}
+
+// TestAWithdrawalWhileAnInstanceEnds: SIGTERM leaves running requests ten
+// seconds, in which they can lose their right.
+func TestAWithdrawalWhileAnInstanceEnds(t *testing.T) {
+	ci := newStepCI(t, 2*time.Second)
+	e := startOn(t, newIDP(t), ci.srv)
+	other := e.launch()
+	e.arrange(patchJSON("widen", `"rules":[`+buildRule+`]`))
+	c := e.long(e.token("deploy-bot", "ci", time.Hour))
+	e.cancel()
+	_, at := other.acceptHere(patchJSON("narrow", denyBuild))
+	other.mustStop(ci, c, at, 3*time.Second)
+	other.checkJournal()
+}
+
+// TestA8EventStopsWithTheDatabaseGone: the provider ends the account while
+// the journal can be neither read nor written.
+func TestA8EventStopsWithTheDatabaseGone(t *testing.T) {
+	ci := newStepCI(t, time.Second)
+	idp := newEventIDP(t)
+	e := startOn(t, idp, ci.srv)
+	e.arrange(patchJSON("widen", `"rules":[`+buildRule+`]`))
+	e.cancel() // only the instance behind the gate asks the provider
+	gated, gate := e.through()
+	c := gated.long(e.token("deploy-bot", "ci", time.Hour))
+	gate.close(true)
+	at := time.Now()
+	idp.send("evt-1", idp, nil, identity.AccountDisabled, idp.anna())
+	end := <-ci.ended
+	if d := end.at.Sub(at); end.finished || d > 5*time.Second {
+		t.Fatalf("not stopped within 5 s without a database: finished %v, %v", end.finished, d)
+	}
+	if text := c.wait(t); !strings.Contains(text, "stopped (revoked), record pending, attempt ") {
+		t.Fatalf("%q", text)
+	}
+	gate.close(false)
+	eventually(t, 15*time.Second, "the records are written", func() bool { return len(e.stops()) == 1 })
+	e.checkJournal()
 }
 
 // TestA8StoppedWithTheDatabaseGone: nothing can be written when the token

@@ -58,8 +58,8 @@ In this order, for each request on its own, with no lock held:
 |---|---|
 | 1. Close the connection to the tool server. Nothing more of its answer reaches the agent | At once |
 | 2. Tell the tool server, if its MCP version needs telling | 1 s |
-| 3. Append the `stop` record; when that fails, keep it and retry (F-14) | 2 s |
-| 4. Answer the agent, naming the record | |
+| 3. Append the `stop` record; when that fails, keep it and retry (F-14) | |
+| 4. Answer the agent, naming the record | 2 s after 2, also when the record is not written yet |
 
 A request that ended before step 1 is not a stop and gets no record.
 
@@ -118,6 +118,10 @@ touch streams.
 | Patch accepted by another instance or the CLI | 3 s | Read every 2 s |
 | Event at the provider | 5 s | Asked every 1 s; other instances read it every 1 s |
 | Token found inactive | 5 s | Asked every 2 s |
+
+A dead database connection adds up to 2 s for a patch accepted elsewhere
+(F-20). An instance that is told to end goes on checking while its last
+requests run.
 
 `ms` of the `stop` record holds the measured time, from `withdrawn` to
 `at`. Between instances it includes the difference of their clocks.

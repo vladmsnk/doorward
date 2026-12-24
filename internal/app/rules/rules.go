@@ -73,6 +73,8 @@ type Rules struct {
 	lastSeq   int64
 	servers   map[string]bool
 	failed    atomic.Pointer[error]
+	// asked is when a refresh under way began, 0 when none is.
+	asked atomic.Int64
 
 	// tellMu keeps the announcements in the order of the patches.
 	tellMu  sync.Mutex
@@ -144,6 +146,8 @@ func (r *Rules) Current() *policy.State { return r.state.Load() }
 // a refresh succeeds again, Err returns its error.
 func (r *Rules) Refresh(ctx context.Context) error {
 	defer r.tell()
+	r.asked.CompareAndSwap(0, r.now().UnixNano())
+	defer r.asked.Store(0)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	err := r.refresh(ctx)
@@ -161,8 +165,16 @@ func (r *Rules) Err() error {
 	if p := r.failed.Load(); p != nil {
 		return *p
 	}
+	if at := r.asked.Load(); at != 0 && r.now().Sub(time.Unix(0, at)) > tooSlow {
+		return ErrSlow
+	}
 	return nil
 }
+
+// tooSlow is when a refresh that has not ended counts as failed (F-13).
+const tooSlow = 3 * time.Second
+
+var ErrSlow = errors.New("rules: the rule set refresh takes too long")
 
 func (r *Rules) refresh(ctx context.Context) error {
 	return r.j.Scan(ctx, r.lastSeq, []string{record.KindTrust, record.KindPatch}, func(line []byte) error {
@@ -274,6 +286,9 @@ var openCodes = map[error]string{patch.ErrSignature: patch.CodeBadSignature, pat
 
 // Submit checks a signed patch and, when it passes, records and applies it.
 func (r *Rules) Submit(ctx context.Context, jws string) (Result, error) {
+	// No refresh can begin while this holds the lock.
+	ctx, cancel := context.WithTimeout(ctx, submitTime)
+	defer cancel()
 	defer r.tell()
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -291,7 +306,10 @@ func (r *Rules) Submit(ctx context.Context, jws string) (Result, error) {
 	}
 }
 
-const submitAttempts = 8
+const (
+	submitAttempts = 8
+	submitTime     = 10 * time.Second
+)
 
 // backoff waits a random time up to 10 ms doubled per attempt, so that
 // instances racing to append a patch do not retry in step.
@@ -371,8 +389,10 @@ func (r *Rules) Propose(ctx context.Context, payload []byte, proposer string) (R
 	if err != nil {
 		return refused(digest, parseCode(err)), nil
 	}
+	limited, cancel := context.WithTimeout(ctx, submitTime)
+	defer cancel()
 	r.mu.Lock()
-	codes := patch.Check(p, digest, nil, r.context(ctx))
+	codes := patch.Check(p, digest, nil, r.context(limited))
 	if _, ok := r.accepted[digest]; ok {
 		codes = append(codes, CodeAlreadyAccepted)
 	}
