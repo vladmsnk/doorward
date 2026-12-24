@@ -71,7 +71,10 @@ type e2e struct {
 func start(t *testing.T) *e2e { return startWith(t, nil) }
 
 // startWith runs the gateway, verifying tokens of idp when it is set.
-func startWith(t *testing.T, idp *testIDP) *e2e {
+func startWith(t *testing.T, idp *testIDP) *e2e { return startOn(t, idp, fakeCI(t)) }
+
+// startOn runs the gateway in front of a CI server.
+func startOn(t *testing.T, idp *testIDP, ci *httptest.Server) *e2e {
 	t.Helper()
 	dsn := os.Getenv("DOORWARD_TEST_POSTGRES_DSN")
 	if dsn == "" {
@@ -100,7 +103,6 @@ func startWith(t *testing.T, idp *testIDP) *e2e {
 	if err := dispatch(ctx, []string{"keygen", "--kid", "anna", "--out", filepath.Join(dir, "anna.jwk")}, nil, &keyLine, slog.Default()); err != nil {
 		t.Fatal(err)
 	}
-	ci := fakeCI(t)
 	identity := ""
 	if idp != nil {
 		identity = fmt.Sprintf(`"identity":{"issuer":%q,"jwks_url":%q},`, idp.srv.URL, idp.srv.URL+"/jwks")
