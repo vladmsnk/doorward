@@ -3,6 +3,7 @@ package httpgw
 import (
 	"bytes"
 
+	"github.com/vladmsnk/doorward/internal/app/gateway"
 	"github.com/vladmsnk/doorward/internal/domain/message"
 )
 
@@ -13,6 +14,12 @@ type events struct {
 	id       []byte
 	messages int64
 	answered bool
+	// huge: a message was too long to read. It is taken for the answer, as
+	// nothing else is that long.
+	huge bool
+	// given takes the event ids, unless nil. each gets every message.
+	given *gateway.EventIDs
+	each  func(data []byte)
 
 	line, data []byte
 	name       string
@@ -64,17 +71,36 @@ func (e *events) endLine() {
 			e.data = append(append(e.data, value...), '\n')
 		case "event":
 			e.name = string(value)
+		case "id":
+			e.give(value)
 		}
 		return
 	}
 	data := bytes.TrimSuffix(e.data, []byte("\n"))
 	if len(data) > 0 && (e.name == "" || e.name == "message") {
 		e.messages++
+		e.huge = e.huge || e.tooLong
 		if e.id != nil && !e.answered && !e.tooLong {
 			_, _, e.answered = message.Answer(data, false, e.id)
 		}
+		if e.each != nil && !e.tooLong {
+			e.each(data)
+		}
 	}
 	e.data, e.name, e.tooLong, e.begun = e.data[:0], "", false, false
+}
+
+func (e *events) give(id []byte) {
+	if e.given != nil && len(id) > 0 {
+		e.given.Add(string(id))
+	}
+}
+
+// cut notes an event id whose line is under way: the agent may have it.
+func (e *events) cut() {
+	if id, ok := bytes.CutPrefix(e.line, []byte("id:")); ok {
+		e.give(bytes.TrimPrefix(id, []byte(" ")))
+	}
 }
 
 // end is what to write so that a new event can follow. An event cut in

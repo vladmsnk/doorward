@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vladmsnk/doorward/internal/domain/message"
 	"github.com/vladmsnk/doorward/internal/domain/record"
 )
 
@@ -116,7 +117,7 @@ func TestCancelFollowsNoRedirect(t *testing.T) {
 	defer up.Close()
 	req, _ := http.NewRequest("POST", up.URL, nil)
 	req.Header.Set("X-Api-Key", "secret")
-	if got := cancelMessage(context.Background(), http.DefaultClient, req, read(buildCall)); got != record.CancelFailed || leaked != nil {
+	if got := cancelMessage(context.Background(), http.DefaultClient, req, message.Cancelled(read(buildCall))); got != record.CancelFailed || leaked != nil {
 		t.Errorf("%s, another server got %v", got, leaked)
 	}
 }

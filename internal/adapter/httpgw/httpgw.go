@@ -9,8 +9,10 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/vladmsnk/doorward/internal/app/gateway"
@@ -121,7 +123,9 @@ func (h *Handler) mcp(w http.ResponseWriter, r *http.Request) {
 		Headers:       headersOf(r.Header),
 		Authorization: r.Header.Get("Authorization"), UserAgent: r.UserAgent(),
 		SessionID: r.Header.Get("Mcp-Session-Id"),
-		Resume:    len(r.Header.Values("Last-Event-Id")) > 0,
+		Resume:    r.Method == http.MethodGet && len(r.Header.Values("Last-Event-Id")) > 0,
+		// Joined, several match no event that was given.
+		LastEvent: strings.Join(r.Header.Values("Last-Event-Id"), ", "),
 	}
 	v := h.gw.Decide(r.Context(), req)
 	if !v.Forward {
@@ -215,37 +219,52 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, name string, s
 		up.Header.Set(InternalHeader, srv.Internal)
 		up.Header.Set(AgentHeader, v.Agent)
 	}
-	c := newCall(w, cancel)
+	c := newCall(w, cancel, v)
 	if needsCancel(v.Message, up.Header) {
-		c.tell = func(ctx context.Context) string { return cancelMessage(ctx, h.cfg.Client, up, v.Message) }
+		c.tell = canceller(h.cfg.Client, up, v.Message)
+	}
+	if c.tell != nil || r.Method == http.MethodGet {
+		// Whoever cannot read the event ids does not know the rest when
+		// it is asked for.
+		up.Header.Set("Accept-Encoding", "identity")
 	}
 	start := h.cfg.Now()
 	out := gateway.Outcome{Status: "unknown"}
 	defer func() {
+		c.detach()
 		out.Elapsed = h.cfg.Now().Sub(start)
 		h.gw.Done(context.WithoutCancel(r.Context()), name, v, out)
 	}()
+	c.attach()
 	h.gw.Track(v, c)
 	if c.send() {
 		h.exchange(w, up, c, v, &out)
 	}
 	if !c.finish() {
 		out.Status = "unknown"
-		c.answer(w, v.Message, <-c.told)
+		c.answer(w, c.why())
+	}
+	if c.waits() {
+		out.Status, out.GoesOn = "unknown", true
 	}
 }
 
 // exchange sends the request, passes the answer on and notes the outcome.
 func (h *Handler) exchange(w http.ResponseWriter, up *http.Request, c *call, v gateway.Verdict, out *gateway.Outcome) {
-	resp, err := h.cfg.Client.Do(up)
+	var arrived atomic.Bool
+	trace := &httptrace.ClientTrace{WroteRequest: func(i httptrace.WroteRequestInfo) { arrived.Store(i.Err == nil) }}
+	resp, err := h.cfg.Client.Do(up.WithContext(httptrace.WithClientTrace(up.Context(), trace)))
 	if err != nil {
+		if arrived.Load() {
+			c.breaks()
+		}
 		if c.finish() {
 			http.Error(w, "doorward: upstream unreachable", http.StatusBadGateway)
 		}
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()
-	c.begin(resp, v.Message.ID)
+	c.begin(resp)
 	seen := &bounded{}
 	complete := c.relay(w, resp, seen)
 	out.HTTP, out.SessionID = resp.StatusCode, resp.Header.Get("Mcp-Session-Id")

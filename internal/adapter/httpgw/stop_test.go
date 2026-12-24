@@ -60,6 +60,8 @@ type stopRig struct {
 	// not at all when that is 0.
 	cancels      chan sent
 	cancelStatus int
+	// serve, if set, is the tool server but for the cancels.
+	serve func(w http.ResponseWriter, r *http.Request, body string)
 }
 
 type sent struct {
@@ -75,7 +77,7 @@ func read(body string) message.Message {
 // sends answer and then works until its connection closes.
 func stopSetup(t *testing.T, answer func(w http.ResponseWriter, r *http.Request)) *stopRig {
 	t.Helper()
-	g := &stopRig{store: &memstore.Store{}, rules: &changing{}, reached: make(chan struct{}, 8), left: make(chan struct{}, 8), cancels: make(chan sent, 8), cancelStatus: 202}
+	g := &stopRig{store: &memstore.Store{}, rules: &changing{}, reached: make(chan struct{}, 8), left: make(chan struct{}, 8), cancels: make(chan sent, 64), cancelStatus: 202}
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		if strings.Contains(string(body), "notifications/cancelled") {
@@ -88,6 +90,10 @@ func stopSetup(t *testing.T, answer func(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		g.calls.Add(1)
+		if g.serve != nil {
+			g.serve(w, r, string(body))
+			return
+		}
 		if answer != nil {
 			answer(w, r)
 			_ = http.NewResponseController(w).Flush()
@@ -144,6 +150,7 @@ const (
 	buildCall  = `{"jsonrpc":"2.0","id":"a-1","method":"tools/call","params":{"name":"build","arguments":{}}}`
 	promptCall = `{"jsonrpc":"2.0","id":12345678901234567890,"method":"prompts/get","params":{"name":"p"}}`
 	step       = "event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\n"
+	asks       = "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":\"a-1\",\"method\":\"sampling/createMessage\",\"params\":{}}\n\n"
 	final      = "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":\"a-1\",\"result\":{\"content\":[]}}\n\n"
 )
 
@@ -173,6 +180,7 @@ func TestStoppedAnswers(t *testing.T) {
 		{"another request before its answer", promptCall, nil, `{"error":{"code":-32001,"message":"` + why + `"},"id":12345678901234567890,"jsonrpc":"2.0"}`, false, record.AnswerNone, 0},
 		{"between two events", buildCall, sends("text/event-stream", "", step+step), step + step + "event: message\ndata: " + toolStop + "\n\n", false, record.AnswerPartial, 2},
 		{"in the middle of an event", buildCall, sends("text/event-stream", "", step+"data: {\"json"), step + "data: {\"json\nevent: cut\n\nevent: message\ndata: " + toolStop + "\n\n", false, record.AnswerPartial, 1},
+		{"after a request of the server's own with the same id", buildCall, sends("text/event-stream", "", asks), asks + "event: message\ndata: " + toolStop + "\n\n", false, record.AnswerPartial, 1},
 		{"after the answer, before the stream ends", buildCall, sends("text/event-stream", "", step+final), step + final, false, record.AnswerComplete, 2},
 		{"in a JSON answer", buildCall, sends("application/json", "", `{"jsonrpc":"2.0","id":"a-1","res`), `{"jsonrpc":"2.0","id":"a-1","res`, true, record.AnswerPartial, 0},
 		{"in a compressed event stream", buildCall, sends("text/event-stream", "gzip", "\x1f\x8bnot readable"), "\x1f\x8bnot readable", true, record.AnswerPartial, 0},
