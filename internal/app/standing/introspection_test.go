@@ -29,6 +29,8 @@ func (c *clock) pass(d time.Duration) {
 	c.t = c.t.Add(d)
 }
 
+var errDown = errors.New("down")
+
 type provider struct {
 	asked  atomic.Int64
 	answer atomic.Value // "yes", "no" or "down"
@@ -50,7 +52,7 @@ func (p *provider) Active(ctx context.Context, _ string) (bool, error) {
 	case "no":
 		return false, nil
 	}
-	return false, errors.New("down")
+	return false, errDown
 }
 
 func told(err error) string {
@@ -179,17 +181,20 @@ func TestOldAnswersAreForgotten(t *testing.T) {
 	}
 }
 
-func TestAProviderThatKnowsNoToken(t *testing.T) {
+func TestTrouble(t *testing.T) {
 	c, p := &clock{t: time.Unix(1_800_000_000, 0)}, &provider{}
 	i := NewIntrospection(p, c.now)
+	if err := i.Trouble(); err != nil {
+		t.Errorf("before any question: %v", err)
+	}
 	for _, x := range []struct {
 		says string
-		want bool
-	}{{"down", false}, {"no", true}, {"yes", false}, {"no", false}} {
+		want error
+	}{{"down", errDown}, {"no", ErrNeverActive}, {"yes", nil}, {"no", nil}, {"down", errDown}, {"yes", nil}} {
 		p.answer.Store(x.says)
 		_ = i.Standing(context.Background(), "t", identity.Claims{})
-		if got := i.NeverActive(); got != x.want {
-			t.Errorf("after %q: %v", x.says, got)
+		if err := i.Trouble(); !errors.Is(err, x.want) {
+			t.Errorf("after %q: %v", x.says, err)
 		}
 		c.pass(3 * time.Second)
 	}

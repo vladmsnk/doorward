@@ -5,6 +5,7 @@ package standing
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"sync"
 	"time"
 
@@ -35,16 +36,24 @@ type Introspection struct {
 	known  map[[32]byte]*answer
 	failed time.Time
 	purged time.Time
+	// trouble is why the last question got no answer.
+	trouble error
 	// yes and no count the answers.
 	yes, no int
 }
 
-// NeverActive reports that the provider called every token inactive so
-// far. Providers also say so to a client that may not ask about a token.
-func (i *Introspection) NeverActive() bool {
+// ErrNeverActive: providers also call a token inactive when the client
+// that asks may not know about it.
+var ErrNeverActive = errors.New("the provider called every token inactive so far; if they are not revoked, its client for doorward may not ask about them (Keycloak: it must be in the token's audience)")
+
+// Trouble is what an operator should know about the last answers.
+func (i *Introspection) Trouble() error {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	return i.yes == 0 && i.no > 0
+	if i.trouble == nil && i.yes == 0 && i.no > 0 {
+		return ErrNeverActive
+	}
+	return i.trouble
 }
 
 type answer struct {
@@ -121,6 +130,7 @@ func (i *Introspection) question(ctx context.Context, token string, a *answer) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	now := i.now()
+	i.trouble = err
 	if err != nil {
 		i.failed = now
 	} else {

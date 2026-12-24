@@ -1,8 +1,8 @@
 package main
 
 import (
+	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -51,11 +51,7 @@ func (a *app) askProvider(ctx context.Context, gw *gateway.Gateway, keys *jwks.V
 	if p.Tokens != nil {
 		failing := outage{log: log, what: "token checks"}
 		stop = every(askEvery, func() {
-			err := gw.CheckTokens(ctx)
-			if err == nil && p.Tokens.NeverActive() {
-				err = errNeverActive
-			}
-			failing.report(err)
+			failing.report(cmp.Or(gw.CheckTokens(ctx), p.Tokens.Trouble()))
 		})
 	}
 	if p.Events != nil {
@@ -65,8 +61,6 @@ func (a *app) askProvider(ctx context.Context, gw *gateway.Gateway, keys *jwks.V
 	}
 	return stop, nil
 }
-
-var errNeverActive = errors.New("the provider called every token inactive so far; if they are not revoked, its client for doorward may not ask about them (Keycloak: it must be in the token's audience)")
 
 func secretFrom(what, env string) (string, error) {
 	secret := os.Getenv(env)

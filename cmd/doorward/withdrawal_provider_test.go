@@ -77,6 +77,19 @@ func TestProviderDownLetsRunningCallsFinish(t *testing.T) {
 	}
 }
 
+// TestFailingTokenChecksAreLogged: with nothing running, a call that was
+// refused is the only sign of a wrong address or secret.
+func TestFailingTokenChecksAreLogged(t *testing.T) {
+	idp := newAskedIDP(t)
+	e := startOn(t, idp, fakeCI(t))
+	idp.down.Store(true)
+	e.call("deploy-bot", nextBuild)
+	eventually(t, 5*time.Second, "a line in the log", func() bool { return strings.Contains(e.log.String(), "token checks fail") })
+	idp.down.Store(false)
+	e.call("support-bot", nextBuild)
+	eventually(t, 5*time.Second, "its end in the log", func() bool { return strings.Contains(e.log.String(), "token checks: work again") })
+}
+
 // gate is a way to the database that a test can close.
 type gate struct {
 	ln    net.Listener
