@@ -35,6 +35,10 @@ type Verifier interface {
 // not be refreshed, so a patch may be missing (F-13).
 const ReasonRulesStale = "rules_stale"
 
+// ReasonResume: the agent asked for the rest of a stream (Last-Event-ID)
+// after a request of its session was stopped.
+const ReasonResume = "resume_after_stop"
+
 const (
 	appendDeadline = 2 * time.Second
 	maxSessions    = 10000
@@ -64,7 +68,7 @@ type Gateway struct {
 // verified.
 func New(j *journal.Journal, cat *catalog.Catalog, rules Rules, verifier Verifier, now func() time.Time, newID func() string) *Gateway {
 	return &Gateway{j: j, cat: cat, rules: rules, verifier: verifier, now: now, newID: newID, sessions: map[string]string{},
-		running: running{calls: map[string]*tracked{}}}
+		running: running{calls: map[string]*tracked{}, stopped: map[string]bool{}}}
 }
 
 // AlwaysEnforce puts servers in enforce mode whatever the rule set says,
@@ -85,6 +89,8 @@ type Request struct {
 	Authorization string
 	UserAgent     string
 	SessionID     string
+	// Resume is set on a GET that names the last event it has.
+	Resume bool
 }
 
 // Verdict says what the adapter does next.
@@ -121,6 +127,10 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 	} else {
 		d = policy.Decide(call, state, now)
 	}
+	session := sessionKey(r, actor.Agent)
+	if d.Enforced && d.Effect == policy.Allow && r.Resume && g.running.hadStop(session) {
+		d = policy.Decision{Effect: policy.Deny, Reason: ReasonResume, Enforced: true}
+	}
 	stale := authErr == nil && d.Enforced && g.rules.Err() != nil
 	if stale {
 		d = policy.Decision{Effect: policy.Deny, Reason: ReasonRulesStale, Enforced: true}
@@ -132,7 +142,7 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 		Effect: d.Effect, Rule: d.Rule, Reason: d.Reason, Enforced: d.Enforced, Forwarded: forward, Watch: d.Watch,
 	}
 	v := Verdict{Attempt: rec.Attempt, Message: m, Agent: actor.Agent,
-		tracked: tracked{call: call, attempt: rec.Attempt, started: now, allowed: d.Effect == policy.Allow, seen: seen}}
+		tracked: tracked{call: call, attempt: rec.Attempt, started: now, allowed: d.Effect == policy.Allow, seen: seen, session: session}}
 	if err := g.append(ctx, rec); err != nil {
 		if d.Enforced {
 			return Verdict{Status: 503, Body: []byte("doorward: journal unavailable\n"), Attempt: rec.Attempt, Message: m}
@@ -153,6 +163,15 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 		v.Status, v.Body = message.Refusal(m, d.Reason, v.Seq)
 	}
 	return v
+}
+
+// sessionKey is where a stopped answer could be resumed: the session, or
+// all of the agent's requests to the server when it names none.
+func sessionKey(r Request, agent string) string {
+	if r.SessionID != "" {
+		return r.Server + "\x00" + r.SessionID
+	}
+	return r.Server + "\x00\x00" + agent
 }
 
 func (g *Gateway) tier(s *policy.State, server string, m message.Message) (tier, object string, has, invalid bool) {

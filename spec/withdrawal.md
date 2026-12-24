@@ -97,8 +97,11 @@ While the record cannot be written the text says `record pending, attempt
 
 Before 2026-07-28 a client may reopen a broken stream with `GET` and
 `Last-Event-ID` and receive what it missed. After a stop, the gateway
-refuses such a `GET` in the same session with `403`. Without a session
-the refusal covers the agent on that server.
+refuses such a `GET` in the same session with `403`, reason
+`resume_after_stop`, for as long as the server is in enforce mode and
+this instance remembers the stop (the last 10,000 sessions). Without a
+session the refusal covers the agent on that server. Opening a new
+stream and sending a new request are not affected.
 
 ## Streams
 

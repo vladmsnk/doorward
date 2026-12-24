@@ -61,7 +61,7 @@ func StoppedInStream(m Message, why, attempt string, seq int64) []byte {
 		return nil
 	}
 	text := stoppedText(why, attempt, seq)
-	if m.Method != "subscriptions/listen" {
+	if m.Op != OpListen {
 		return answer(m, text)
 	}
 	return cancelled(m, text)

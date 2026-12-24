@@ -116,9 +116,12 @@ func stopSetup(t *testing.T, answer func(w http.ResponseWriter, r *http.Request)
 }
 
 // withdraw takes every grant away.
-func (g *stopRig) withdraw() {
+func (g *stopRig) withdraw() { g.change() }
+
+// change replaces the rules in force.
+func (g *stopRig) change(rules ...policy.Active) {
 	next := *g.rules.p.Load()
-	next.Rules, next.Version = nil, record.HashOf([]byte("withdrawn"))
+	next.Rules, next.Version = rules, record.HashOf([]byte("withdrawn"))
 	g.rules.p.Store(&next)
 	g.gw.RulesChanged([]policy.Change{{State: &next, Patch: record.HashOf([]byte("patch")), At: time.Now()}})
 }
@@ -208,6 +211,64 @@ func TestStoppedAnswers(t *testing.T) {
 				t.Errorf("%+v", s)
 			}
 			waitOutcome(t, g.store, s.Attempt, "unknown")
+		})
+	}
+}
+
+// TestA12DenyOfEverythingEndsStreams: the two kinds of open stream end,
+// each in its own way, and new ones are refused.
+func TestA12DenyOfEverythingEndsStreams(t *testing.T) {
+	const listen = `{"jsonrpc":"2.0","id":"l-1","method":"subscriptions/listen","params":{}}`
+	everything := policy.Active{ID: "d/0", Rule: policy.Rule{Agent: "deploy-bot", Server: "ci", Ops: []string{policy.Any}, Effect: policy.Deny}}
+	cases := []struct {
+		name, method, request, last string
+		status                      int
+		refusal                     string
+	}{
+		{"GET stream", "GET", "", "", 403, ""},
+		{"subscriptions/listen", "POST", listen,
+			"event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"reason\":\"doorward: stopped (insufficient_authorization), record %d\",\"requestId\":\"l-1\"}}\n\n",
+			200, "denied (denied_by_rule)"},
+	}
+	for _, x := range cases {
+		t.Run(x.name, func(t *testing.T) {
+			g := stopSetup(t, sends("text/event-stream", "", step))
+			ask := func() (*http.Response, string) {
+				req, _ := http.NewRequest(x.method, g.front.URL+"/mcp/ci", strings.NewReader(x.request))
+				req.Header.Set("Authorization", "Bearer t")
+				req.Header.Set("MCP-Protocol-Version", "2026-07-28")
+				resp, err := http.DefaultClient.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = resp.Body.Close() }()
+				b, err := io.ReadAll(resp.Body)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return resp, string(b)
+			}
+			go func() {
+				<-g.reached
+				time.Sleep(30 * time.Millisecond)
+				g.change(everything)
+			}()
+			_, got := ask()
+			<-g.left
+			s := g.stop(t)
+			want := step + x.last
+			if strings.Contains(want, "%d") {
+				want = fmt.Sprintf(want, s.Seq)
+			}
+			if got != want {
+				t.Errorf(" got %q\nwant %q", got, want)
+			}
+			if s.Rule != "d/0" || s.Messages != 1 || s.Cancel != record.CancelNotNeeded {
+				t.Errorf("%+v", s)
+			}
+			if resp, body := ask(); resp.StatusCode != x.status || !strings.Contains(body, x.refusal) || g.calls.Load() != 1 {
+				t.Errorf("a new stream: %d %s, the tool server saw %d", resp.StatusCode, body, g.calls.Load())
+			}
 		})
 	}
 }

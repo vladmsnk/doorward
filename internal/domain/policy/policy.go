@@ -11,6 +11,7 @@ import (
 
 	"github.com/vladmsnk/doorward/internal/domain/catalog"
 	"github.com/vladmsnk/doorward/internal/domain/identity"
+	"github.com/vladmsnk/doorward/internal/domain/message"
 )
 
 const (
@@ -143,6 +144,14 @@ func Decide(c Call, s *State, now time.Time) Decision {
 	return d
 }
 
+// endsStreams: a deny of everything on a server also denies the streams
+// on which it goes on sending what the agent may no longer read. Other
+// protocol calls carry no data of a tool and stay allowed.
+func (r Rule) endsStreams(c Call) bool {
+	return (c.Op == message.OpStream || c.Op == message.OpListen) &&
+		r.Effect == Deny && slices.Contains(r.Ops, Any) && len(r.Objects) == 0 && r.matches(c)
+}
+
 func decideIn(c Call, s *State, allowsAt, deniesAt time.Time) Decision {
 	d := decide(c, s, allowsAt, deniesAt)
 	d.Enforced = s.Mode(c.Server) == Enforce
@@ -157,6 +166,11 @@ func decide(c Call, s *State, allowsAt, deniesAt time.Time) Decision {
 	case !c.Readable:
 		return Decision{Effect: Deny, Reason: ReasonUnreadable}
 	case c.Tier == catalog.Protocol:
+		for _, a := range s.Rules {
+			if a.live(deniesAt) && a.Rule.endsStreams(c) {
+				return Decision{Effect: Deny, Rule: a.ID, Reason: ReasonDenied}
+			}
+		}
 		return Decision{Effect: Allow, Reason: ReasonProtocol}
 	case !c.ArgsExact:
 		return Decision{Effect: Deny, Reason: ReasonArgsInexact}

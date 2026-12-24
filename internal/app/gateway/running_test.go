@@ -444,6 +444,40 @@ func TestA7UnrelatedPatchesStopNothing(t *testing.T) {
 	}
 }
 
+// TestAStoppedAnswerCannotBeResumed (T-17): the agent asks for what it
+// missed, in the session the stop was in.
+func TestAStoppedAnswerCannotBeResumed(t *testing.T) {
+	f := liveSetup(t, policy.Enforce)
+	ask := func(session string, resume bool) Verdict {
+		return f.g.Decide(context.Background(), Request{Server: "ci", HTTPMethod: "GET", SessionID: session, Resume: resume, Authorization: "Bearer good"})
+	}
+	if v := ask("s-1", true); !v.Forward {
+		t.Fatal("a resume in a session without a stop was refused")
+	}
+	v := f.g.Decide(context.Background(), Request{Server: "ci", HTTPMethod: "POST", Body: []byte(build("run-tests")), SessionID: "s-1", Authorization: "Bearer good"})
+	c := newConn()
+	f.g.Track(v, c)
+	f.apply(f.with(f.state, policy.Rule{}))
+	c.wait(t)
+	if v := ask("s-1", true); v.Forward || v.Status != 403 {
+		t.Fatalf("resumed: %+v", v)
+	}
+	if d := lastDecision(t, f.store); d.Reason != ReasonResume || d.Effect != policy.Deny || d.Forwarded {
+		t.Fatalf("%+v", d)
+	}
+	for name, v := range map[string]Verdict{"a new stream": ask("s-1", false), "another session": ask("s-2", true), "no session": ask("", true)} {
+		if !v.Forward {
+			t.Errorf("%s was refused", name)
+		}
+	}
+	observe := *f.live.Current()
+	observe.Modes = map[string]string{"ci": policy.Observe}
+	f.live.p.Store(&observe)
+	if v := ask("s-1", true); !v.Forward {
+		t.Error("observe mode refused a call")
+	}
+}
+
 // TestA14CheckingAThousandRequests: with 200 rules in force, a patch is
 // checked against 1,000 running requests within 100 ms, and tracking a
 // request beside them costs far less than the millisecond allowed.

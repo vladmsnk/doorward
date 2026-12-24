@@ -58,7 +58,8 @@ type tracked struct {
 	// seen counts the rule changes known before the rule set was read.
 	seen int64
 	// seq is the decision record, 0 when none was written.
-	seq int64
+	seq     int64
+	session string
 
 	conn            Connection
 	stopped, warned bool
@@ -76,6 +77,15 @@ type running struct {
 	calls   map[string]*tracked
 	changes []policy.Change
 	seen    int64
+	// stopped holds the last sessions that had a stop.
+	stopped map[string]bool
+	order   []string
+}
+
+func (r *running) hadStop(session string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.stopped[session]
 }
 
 func (r *running) mark() int64 {
@@ -128,6 +138,14 @@ func (r *running) once(t *tracked, stop bool) bool {
 	}
 	if stop {
 		t.stopped = true
+		if !r.stopped[t.session] {
+			r.stopped[t.session] = true
+			r.order = append(r.order, t.session)
+		}
+		if len(r.order) > maxSessions {
+			delete(r.stopped, r.order[0])
+			r.order = r.order[1:]
+		}
 	} else {
 		t.warned = true
 	}

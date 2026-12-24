@@ -150,6 +150,55 @@ func TestProperties(t *testing.T) {
 	}
 }
 
+// TestDenyOfEverythingEndsStreams (A12): only such a deny, and only the
+// two calls that hold a stream open.
+func TestDenyOfEverythingEndsStreams(t *testing.T) {
+	all := Rule{Agent: "deploy-bot", Server: "ci", Ops: []string{Any}, Effect: Deny}
+	with := func(f func(*Rule)) Rule {
+		r := all
+		f(&r)
+		return r
+	}
+	cases := []struct {
+		name   string
+		rule   Rule
+		denied bool
+	}{
+		{"everything on the server", all, true},
+		{"everything, for every agent", with(func(r *Rule) { r.Agent = Any }), true},
+		{"everything among named operations", with(func(r *Rule) { r.Ops = []string{"getJobs", Any} }), true},
+		{"everything on one object", with(func(r *Rule) { r.Objects = []string{"run-tests"} }), false},
+		{"named operations", with(func(r *Rule) { r.Ops = []string{"getJobs", "rpc:stream", "rpc:subscriptions/listen"} }), false},
+		{"another agent", with(func(r *Rule) { r.Agent = "support-bot" }), false},
+		{"another server", with(func(r *Rule) { r.Server = "crm" }), false},
+		{"everything watched", with(func(r *Rule) { r.Effect = Watch }), false},
+		{"everything allowed", with(func(r *Rule) { r.Effect = Allow }), false},
+	}
+	for _, x := range cases {
+		s := Genesis()
+		s.Modes["ci"], s.Rules = Enforce, []Active{{ID: "d/0", Rule: x.rule}}
+		for op, stream := range map[string]bool{"rpc:stream": true, "rpc:subscriptions/listen": true, "rpc:tools/list": false,
+			"rpc:initialize": false, "rpc:ping": false, "rpc:session_end": false, "rpc:response": false, "rpc:notifications/cancelled": false} {
+			c := call(op, catalog.Protocol)
+			want := Decision{Effect: Allow, Reason: ReasonProtocol}
+			if x.denied && stream {
+				want = Decision{Effect: Deny, Rule: "d/0", Reason: ReasonDenied}
+			}
+			if d := Decide(c, s, now); d.Effect != want.Effect || d.Rule != want.Rule || d.Reason != want.Reason {
+				t.Errorf("%s, %s: %+v", x.name, op, d)
+			}
+			if _, stop := Withdrawn(c, s, now, now); stop != (x.denied && stream) {
+				t.Errorf("%s, %s: running, stopped %v", x.name, op, stop)
+			}
+		}
+	}
+	expired := Genesis()
+	expired.Rules = []Active{{ID: "d/0", Rule: all, Expires: now.Add(-time.Second)}}
+	if d := Decide(call("rpc:stream", catalog.Protocol), expired, now); d.Effect != Allow {
+		t.Errorf("a deny that has run out: %+v", d)
+	}
+}
+
 func TestWithdrawn(t *testing.T) {
 	started := now.Add(-time.Hour)
 	allow := Rule{Agent: "deploy-bot", Server: "ci", Ops: []string{"triggerBuild"}, Effect: Allow}

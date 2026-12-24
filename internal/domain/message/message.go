@@ -20,6 +20,7 @@ const (
 	OpResponse   = "rpc:response"
 	OpStream     = "rpc:stream"
 	OpSessionEnd = "rpc:session_end"
+	OpListen     = "rpc:subscriptions/listen"
 )
 
 type Kind int

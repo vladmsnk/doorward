@@ -121,6 +121,7 @@ func (h *Handler) mcp(w http.ResponseWriter, r *http.Request) {
 		Headers:       headersOf(r.Header),
 		Authorization: r.Header.Get("Authorization"), UserAgent: r.UserAgent(),
 		SessionID: r.Header.Get("Mcp-Session-Id"),
+		Resume:    len(r.Header.Values("Last-Event-Id")) > 0,
 	}
 	v := h.gw.Decide(r.Context(), req)
 	if !v.Forward {

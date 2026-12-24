@@ -211,3 +211,73 @@ func TestA14AThousandCallsStopTogether(t *testing.T) {
 	}
 	e.checkJournal()
 }
+
+// TestA12DenyOfEverythingEndsOpenStreams: a signed patch that denies an
+// agent everything on a server also ends what the agent listens to there.
+func TestA12DenyOfEverythingEndsOpenStreams(t *testing.T) {
+	left := make(chan time.Time, 2)
+	plain := fakeCI(t)
+	ci := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if r.Method != "GET" && !strings.Contains(string(body), "subscriptions/listen") {
+			r.Body = io.NopCloser(strings.NewReader(string(body)))
+			plain.Config.Handler.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/resources/updated\"}\n\n")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+		left <- time.Now()
+	}))
+	t.Cleanup(ci.Close)
+	e := startOn(t, newIDP(t), ci)
+	e.arrange(patchJSON("widen", `"rules":[`+buildRule+`]`))
+	token := e.token("deploy-bot", "ci", time.Hour)
+	ask := func(method, body string) *http.Response {
+		req, _ := http.NewRequest(method, e.front+"/mcp/ci", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("MCP-Protocol-Version", "2026-07-28")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = resp.Body.Close() })
+		return resp
+	}
+	const listen = `{"jsonrpc":"2.0","id":4,"method":"subscriptions/listen","params":{}}`
+	get, sub := ask("GET", ""), ask("POST", listen)
+	e.acceptHere(unrelated())
+	select {
+	case <-left:
+		t.Fatal("a patch about another agent ended a stream (W-2)")
+	case <-time.After(300 * time.Millisecond):
+	}
+	_, at := e.acceptHere(patchJSON("narrow", `"rules":[{"agent":"deploy-bot","server":"ci","ops":["*"],"effect":"deny"}]`))
+	for range 2 {
+		select {
+		case x := <-left:
+			if x.Sub(at) > time.Second {
+				t.Errorf("a stream ended %v after the patch", x.Sub(at))
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("a stream stayed open")
+		}
+	}
+	if b, err := io.ReadAll(get.Body); err != nil || strings.Contains(string(b), "cancelled") {
+		t.Errorf("GET stream: %v %s", err, b)
+	}
+	if b, err := io.ReadAll(sub.Body); err != nil || !strings.Contains(string(b), `"method":"notifications/cancelled"`) || !strings.Contains(string(b), `"requestId":4`) {
+		t.Errorf("listen: %v %s", err, b)
+	}
+	if resp := ask("GET", ""); resp.StatusCode != 403 {
+		t.Errorf("a new GET stream: %d", resp.StatusCode)
+	}
+	if b, _ := io.ReadAll(ask("POST", listen).Body); !strings.Contains(string(b), "denied_by_rule") {
+		t.Errorf("a new listen: %s", b)
+	}
+	if _, b := e.call("deploy-bot", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`); !strings.Contains(b, "getJobs") {
+		t.Errorf("tools/list is no stream and stays allowed: %s", b)
+	}
+	e.checkJournal()
+}
