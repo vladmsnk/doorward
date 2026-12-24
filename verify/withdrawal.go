@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -116,6 +118,11 @@ func (h *history) stop(n *node, versions map[string]bool) error {
 // consistent checks a stop record against itself.
 func consistent(n *node) error {
 	connection, answer, messages := n.get("connection").text(), n.get("answer").text(), n.get("messages").int()
+	for _, name := range []string{"messages", "ms"} {
+		if v := n.get(name); v == nil || v.kind != 'n' || strconv.FormatInt(v.int(), 10) != v.s {
+			return fmt.Errorf("stop whose %s is not a whole number", name)
+		}
+	}
 	observed := n.get("action").text() == "would_stop"
 	if observed != (connection == "left_open") || (observed && n.get("cancel").text() != "not_needed") {
 		return errors.New("stop whose action and connection differ")
@@ -142,10 +149,7 @@ func (h *history) cause(n *node) error {
 		if !ok || n.get("rules").text() != p.rules || n.get("withdrawn").text() != p.ts {
 			return errors.New("stop whose cause is not an earlier patch with its version and time")
 		}
-		if reason == "" || reason == "token_revoked" {
-			return errors.New("stop by a patch without the reason of a decision")
-		}
-		return nil
+		return h.decided(reason, n.get("rule").text())
 	case "event":
 		if !h.signals[source] {
 			return errors.New("stop whose cause is not an earlier signal")
@@ -159,6 +163,27 @@ func (h *history) cause(n *node) error {
 		return errors.New("stop by the identity provider with a rule or another reason")
 	}
 	return nil
+}
+
+// decided checks why a rule set denies a request that one before allowed.
+func (h *history) decided(reason, rule string) error {
+	switch reason {
+	case "not_allowed", "identity_not_verified":
+		if rule != "" {
+			return errors.New("stop with a rule although none denied the request")
+		}
+		return nil
+	case "denied_by_rule":
+		of, _, ok := strings.Cut(rule, "/")
+		for digest := range h.patches {
+			if ok && len(of) == 12 && strings.HasPrefix(digest, of) {
+				return nil
+			}
+		}
+		return errors.New("stop by a rule of no earlier patch")
+	default:
+		return errors.New("stop by a patch without the reason of a decision")
+	}
 }
 
 func (h *history) signal(n *node) error {
