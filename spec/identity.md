@@ -47,8 +47,8 @@ every check above (W-6).
 
 "Not active" may also mean that the provider does not answer this client
 about this token; Keycloak wants the client in the token's audience.
-While a provider has called every token inactive, doorward says so in its
-log.
+While the provider has called every token inactive, or does not answer,
+doorward says so in its log.
 
 After `exp` an inactive answer no longer says whether access was
 withdrawn, so a running request is not asked about any more. The 5 s
@@ -62,7 +62,9 @@ new calls the last answer counts for 30 s (F-15).
 A Shared Signals receiver that polls (RFC 8936), so doorward needs no
 open port. It reads the transmitter's metadata, uses the event stream its
 client has or creates one, and asks every second. Credentials are sent to
-the configured addresses and to the metadata's host only. An event is a signed token (RFC 8417) and is accepted when:
+the configured addresses and to the metadata's host only.
+
+An event is a signed token (RFC 8417). It is refused when:
 
 | Check | Refused when |
 |---|---|
@@ -78,8 +80,8 @@ the configured addresses and to the metadata's host only. An event is a signed t
 
 A refused event stops nothing. It is logged, reported to the transmitter
 (one signed with an unknown `kid` only after 2 min, so that a key change
-loses none), and not written to the journal, which holds nothing an unproven sender
-chose. Event types other than these are acknowledged and ignored:
+loses none), and not written to the journal, which holds nothing an
+unproven sender chose. Event types other than these are acknowledged and ignored:
 
 | Event | Covers |
 |---|---|
