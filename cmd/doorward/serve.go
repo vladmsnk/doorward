@@ -82,6 +82,8 @@ func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[st
 	}
 	gw := gateway.New(a.j, a.cat, a.rules, verifier, now, newID)
 	gw.AlwaysEnforce(ToolServer)
+	a.rules.OnChange(gw.RulesChanged)
+	defer keepFlushing(ctx, gw, log)()
 	servers := map[string]httpgw.Server{}
 	for _, s := range cfg.Servers {
 		u, _ := url.Parse(s.Upstream)
@@ -116,6 +118,35 @@ func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[st
 		Version: func() string { return a.rules.Current().Version }})
 	return run(ctx, log, a, []listener{{name: "gateway", addr: cfg.Listen, handler: front}, {name: "ui", addr: cfg.UIListen, handler: pages},
 		{name: "tools", ln: toolsLn, handler: tools}}, ready)
+}
+
+// keepFlushing writes the stop records the journal did not take (F-14)
+// every 2 s, and once more when the returned function is called: they are
+// lost with the process.
+func keepFlushing(ctx context.Context, gw *gateway.Gateway, log *slog.Logger) (stop func()) {
+	flush := func() {
+		c, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		if err := gw.Flush(c); err != nil {
+			log.Error("stop records wait for the journal", "count", gw.Unwritten(), "err", err)
+		}
+	}
+	quit, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		tick := time.NewTicker(2 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-tick.C:
+				flush()
+			case <-quit:
+				flush()
+				return
+			}
+		}
+	}()
+	return func() { close(quit); <-done }
 }
 
 // uiHandler serves the pages. Without DOORWARD_UI_PASSWORD they are
