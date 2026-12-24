@@ -110,12 +110,14 @@ func TestCheckCodes(t *testing.T) {
 			t.Errorf("%s: got %v, want %s", c.name, codes, c.want)
 		}
 	}
-	forged := ctx()
-	forged.Evidence = func(int64) (record.Decision, bool) {
-		return record.Decision{Actor: record.Actor{Agent: "deploy-bot", Grade: "asserted"}, Reason: "unauthenticated"}, true
-	}
-	if codes := Check(narrow(), strings.Repeat("9", 64), nil, forged); !slices.Contains(codes, CodeEvidenceUnproven) {
-		t.Errorf("unauthenticated evidence: %v", codes)
+	for _, reason := range []string{"unauthenticated", "token_revoked"} {
+		forged := ctx()
+		forged.Evidence = func(int64) (record.Decision, bool) {
+			return record.Decision{Actor: record.Actor{Agent: "deploy-bot", Grade: "asserted"}, Reason: reason}, true
+		}
+		if codes := Check(narrow(), strings.Repeat("9", 64), nil, forged); !slices.Contains(codes, CodeEvidenceUnproven) {
+			t.Errorf("%s evidence: %v", reason, codes)
+		}
 	}
 	strict := ctx()
 	strict.RequireVerified = true

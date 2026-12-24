@@ -15,7 +15,7 @@ reads an exported journal (one record per line) and checks:
 | Rule set versions | A `patch` record's `rules_before` is not the version before it, or `rules_after` not the recomputed one |
 | Decisions | A `decision` names a rule set version that the patches before it never produced |
 | Schema | A record's `schema` is not the one of its kind: `2` for `stop` and `signal`, else `1` |
-| Stops (proposed) | The `attempt` is not of an earlier decision that was `allow` and forwarded, unless an earlier `gap` admits to a missing record; the attempt was already `stopped`, or already `would_stop`; a value is outside its list; `would_stop` without `left_open`, or `stopped` with it; `ms` is not the time from `withdrawn` to `at`; `never_opened` with an answer or a cancel; messages with `answer` `none` |
+| Stops (proposed) | The `attempt` is not of an earlier decision that was forwarded, and `allow` when the cause is a patch, unless an earlier `gap` admits to a missing record; the attempt was already `stopped`, or already `would_stop`; a value is outside its list; `would_stop` without `left_open`, or `stopped` with it; `ms` is not the time from `withdrawn` to `at`; `never_opened` with an answer or a cancel; messages with `answer` `none` |
 | Causes (proposed) | A `patch` cause whose `source` is not the digest of an earlier patch, or whose `rules` and `withdrawn` are not that patch's version and `ts`; an `event` cause whose `source` is not the `jti` of an earlier `signal`; a `token` cause with a `source`; a `reason` that does not fit the cause |
 | Signals (proposed) | A `jti` accepted twice; neither session nor person named; a person without `before` |
 

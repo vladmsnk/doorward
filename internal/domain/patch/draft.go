@@ -20,7 +20,7 @@ func Baseline(server string, recs []record.Decision, tier func(op string) (strin
 	objects := map[key]map[string]bool{}
 	var leftOut []string
 	for _, d := range recs {
-		if d.Server != server || !d.Readable || d.Tier == catalog.Protocol || d.Actor.Agent == "" || d.Reason == "unauthenticated" {
+		if d.Server != server || !d.Readable || d.Tier == catalog.Protocol || d.Actor.Agent == "" || !d.Authenticated() {
 			continue
 		}
 		t, hasObject := tier(d.Op)

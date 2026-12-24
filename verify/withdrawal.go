@@ -20,8 +20,8 @@ type acceptedPatch struct{ rules, ts string }
 // history is what a stop or signal record is held against: the records
 // before it.
 type history struct {
-	// attempts tells of each decision whether it was allowed and forwarded.
-	attempts map[string]bool
+	// attempts holds the best of each attempt's decisions.
+	attempts map[string]int
 	// missed is how many records gaps admit to; a stop may belong to a
 	// decision among them.
 	missed  int64
@@ -31,15 +31,25 @@ type history struct {
 }
 
 func newHistory() *history {
-	return &history{attempts: map[string]bool{}, patches: map[string]acceptedPatch{}, signals: map[string]bool{}, stopped: map[string]bool{}}
+	return &history{attempts: map[string]int{}, patches: map[string]acceptedPatch{}, signals: map[string]bool{}, stopped: map[string]bool{}}
 }
 
+const (
+	refused = iota
+	forwarded
+	allowedToo // forwarded because the rules allowed it
+)
+
 func (h *history) decision(n *node) {
-	if n.get("effect").text() == "allow" && n.get("forwarded").isTrue() {
-		h.attempts[n.get("attempt").text()] = true
-	} else if a := n.get("attempt").text(); !h.attempts[a] {
-		h.attempts[a] = false
+	got := refused
+	if n.get("forwarded").isTrue() {
+		got = forwarded
+		if n.get("effect").text() == "allow" {
+			got = allowedToo
+		}
 	}
+	attempt := n.get("attempt").text()
+	h.attempts[attempt] = max(h.attempts[attempt], got)
 }
 
 func (h *history) patch(n *node) {
@@ -62,15 +72,16 @@ func (h *history) stop(n *node, versions map[string]bool) error {
 		}
 	}
 	attempt, action := n.get("attempt").text(), n.get("action").text()
-	ran, known := h.attempts[attempt]
+	got, known := h.attempts[attempt]
 	switch {
-	case known && !ran:
+	// A patch takes back only what the rules had given.
+	case known && (got == refused || (got == forwarded && n.get("cause").text() == "patch")):
 		return errors.New("stop of a request that was not allowed and forwarded")
 	case !known && h.missed == 0:
 		return errors.New("stop of a request without an earlier decision")
 	case !known:
 		h.missed--
-		h.attempts[attempt] = true
+		h.attempts[attempt] = allowedToo
 	}
 	if h.stopped[attempt+action] {
 		return errors.New("the same request stopped twice")

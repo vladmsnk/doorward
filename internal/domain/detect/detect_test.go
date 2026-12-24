@@ -85,17 +85,19 @@ func TestProbingNeedsAGrant(t *testing.T) {
 	}
 }
 
-func TestForgedIdentitiesAreIgnored(t *testing.T) {
-	var l log
-	l.add(40, time.Minute, "victim", "getJobs", catalog.Read, policy.Deny)
-	for i := range l.recs {
-		l.recs[i].Reason = "unauthenticated"
-		l.recs[i].Actor.Grade = "asserted"
-	}
-	s := policy.Genesis()
-	s.Rules = []policy.Active{{ID: "b/0", Rule: policy.Rule{Agent: "victim", Server: "ci", Ops: []string{"getJobs"}, Effect: policy.Allow}}}
-	if fs := Find(l.recs, s, now, Defaults(), nil); len(fs) != 0 {
-		t.Fatalf("calls refused for their token must not frame the agent they claim (T-7): %+v", fs)
+func TestForgedAndRevokedIdentitiesAreIgnored(t *testing.T) {
+	for _, reason := range []string{"unauthenticated", "token_revoked"} {
+		var l log
+		l.add(40, time.Minute, "victim", "getJobs", catalog.Read, policy.Deny)
+		for i := range l.recs {
+			l.recs[i].Reason = reason
+			l.recs[i].Actor.Grade = "asserted"
+		}
+		s := policy.Genesis()
+		s.Rules = []policy.Active{{ID: "b/0", Rule: policy.Rule{Agent: "victim", Server: "ci", Ops: []string{"getJobs"}, Effect: policy.Allow}}}
+		if fs := Find(l.recs, s, now, Defaults(), nil); len(fs) != 0 {
+			t.Errorf("%s: calls refused for their token must not frame the agent they claim (T-7, T-19): %+v", reason, fs)
+		}
 	}
 }
 

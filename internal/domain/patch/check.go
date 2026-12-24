@@ -169,7 +169,7 @@ func checkGuardian(p Patch, maxTTL time.Duration, now time.Time, evidence func(i
 			add(CodeEvidenceUnknown)
 			continue
 		}
-		if d.Reason == "unauthenticated" || d.Actor.Grade == identity.GradeUnknown || (requireVerified && d.Actor.Grade != identity.GradeVerified) {
+		if !d.Authenticated() || d.Actor.Grade == identity.GradeUnknown || (requireVerified && d.Actor.Grade != identity.GradeVerified) {
 			add(CodeEvidenceUnproven)
 			continue
 		}
@@ -223,7 +223,7 @@ type Change struct {
 func Replay(before, after *policy.State, recs []record.Decision, tier func(s *policy.State, server, op string) string) []Change {
 	var out []Change
 	for _, d := range recs {
-		if !d.Readable || d.Reason == "unauthenticated" {
+		if !d.Readable || !d.Authenticated() {
 			continue
 		}
 		at, err := time.Parse(record.TimeLayout, d.TS)

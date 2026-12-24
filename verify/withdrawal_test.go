@@ -122,3 +122,20 @@ func seqOf(line string) string {
 	n, _, _ := strings.Cut(rest, ",")
 	return n
 }
+
+// TestStopOfARequestForwardedAgainstTheRules: observe mode forwards what
+// the rules refuse. After a change to enforce mode a revoked token stops
+// such a request; a patch cannot, having given it nothing to take back.
+func TestStopOfARequestForwardedAgainstTheRules(t *testing.T) {
+	for _, x := range []struct {
+		attempt, cause string
+		ok             bool
+	}{{"0000000000000004", "token", true}, {"0000000000000001", "patch", false}} {
+		lines := golden(t, withdrawals)
+		i := lineWith(t, lines, `"attempt":"`+x.attempt+`"`)
+		lines[i] = strings.Replace(lines[i], `"effect":"allow"`, `"effect":"deny"`, 1)
+		if _, err := run(reseal(t, lines, 0)); (err == nil) != x.ok {
+			t.Errorf("%s: %v", x.cause, err)
+		}
+	}
+}

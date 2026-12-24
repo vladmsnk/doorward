@@ -88,6 +88,18 @@ type Decision struct {
 	Watch      []string `json:"watch,omitempty"`
 }
 
+// Reasons of a decision about the token alone, before any rule.
+const (
+	ReasonUnauthenticated = "unauthenticated"
+	ReasonTokenRevoked    = "token_revoked"
+)
+
+// Authenticated is false for a call refused for its token: it may name an
+// agent that did not send it, and is evidence against nobody (T-7, T-19).
+func (d *Decision) Authenticated() bool {
+	return d.Reason != ReasonUnauthenticated && d.Reason != ReasonTokenRevoked
+}
+
 type Outcome struct {
 	Head
 	Attempt string `json:"attempt"`

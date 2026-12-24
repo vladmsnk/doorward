@@ -229,11 +229,13 @@ func TestPinnedKeys(t *testing.T) {
 }
 
 func TestGuardianEvidenceMustBeAttributable(t *testing.T) {
-	lines := golden(t, "journal-patches.jsonl")
-	lines[1] = strings.Replace(lines[1], `"reason":"not_allowed"`, `"reason":"unauthenticated"`, 1)
-	lines = reseal(t, lines, 1)
-	if _, err := run(lines); err == nil || !strings.Contains(err.Error(), "line 7: guardian evidence 2") {
-		t.Fatalf("a guardian patch citing an unauthenticated call: %v", err)
+	for _, reason := range []string{"unauthenticated", "token_revoked"} {
+		lines := golden(t, "journal-patches.jsonl")
+		lines[1] = strings.Replace(lines[1], `"reason":"not_allowed"`, `"reason":"`+reason+`"`, 1)
+		lines = reseal(t, lines, 1)
+		if _, err := run(lines); err == nil || !strings.Contains(err.Error(), "line 7: guardian evidence 2") {
+			t.Fatalf("a guardian patch citing a call refused as %s: %v", reason, err)
+		}
 	}
 }
 

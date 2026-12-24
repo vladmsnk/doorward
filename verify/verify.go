@@ -166,7 +166,7 @@ func verify(r io.Reader, pinned map[string]key) (report, error) {
 				return fail("decision under a rule set version no patch produced")
 			}
 			actor := n.get("actor")
-			if n.get("reason").text() != "unauthenticated" && actor.get("grade").text() != "unknown" {
+			if r := n.get("reason").text(); r != "unauthenticated" && r != "token_revoked" && actor.get("grade").text() != "unknown" {
 				attributable[seq] = actor.get("agent").text()
 			}
 			past.decision(n)
