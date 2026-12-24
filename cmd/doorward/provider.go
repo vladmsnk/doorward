@@ -71,7 +71,7 @@ func (a *app) provider(gw *gateway.Gateway, keys *jwks.Verifier, client *http.Cl
 			return p, err
 		}
 		src := ssf.New(ssf.Config{Issuer: a.cfg.Identity.Issuer, MetadataURL: c.MetadataURL, TokenURL: c.TokenURL, ClientID: c.ClientID, Secret: secret}, client, log)
-		p.Events = standing.NewEvents(a.cfg.Identity.Issuer, src, keys, gw, a.j, now)
+		p.Events = standing.NewEvents(a.cfg.Identity.Issuer, src, keys, gw, a.urgent, now)
 	}
 	return p, nil
 }

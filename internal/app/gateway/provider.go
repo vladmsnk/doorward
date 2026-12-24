@@ -1,8 +1,11 @@
 package gateway
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -67,8 +70,9 @@ func (g *Gateway) standing(ctx context.Context, token string, c identity.Claims)
 // inactive cannot be kept.
 var ErrChecksTakeLong = errors.New("asking about the token of every running request takes too long, so revoked ones are noticed late")
 
-// roundLimit leaves time to notice, stop and record within 5 s.
-const roundLimit = 3 * time.Second
+// roundLimit leaves time to notice, stop and record within 5 s, with an
+// answer that was remembered until just before the round.
+const roundLimit = 2 * time.Second
 
 // maxAsking bounds the questions to the provider under way at once.
 const maxAsking = 64
@@ -76,7 +80,8 @@ const maxAsking = 64
 // CheckTokens asks about the token of every running request and stops the
 // requests of those withdrawn. It returns ErrProviderUnreachable when an
 // answer is missing; such requests go on. ErrChecksTakeLong tells of too
-// many tokens for the time the provider takes.
+// many tokens for the time the provider takes: the next round begins with
+// those left out.
 func (g *Gateway) CheckTokens(ctx context.Context) error {
 	if g.provider == nil {
 		return nil
@@ -86,8 +91,14 @@ func (g *Gateway) CheckTokens(ctx context.Context) error {
 	var failed error
 	began := time.Now()
 	slots := make(chan struct{}, maxAsking)
-	for token, calls := range g.running.byToken(g.now()) {
+	running := g.running.byToken(g.now())
+	for _, token := range g.inTurns(running) {
 		slots <- struct{}{}
+		if time.Since(began) > roundLimit {
+			break
+		}
+		g.asked[token] = began
+		calls := running[token]
 		wg.Go(func() {
 			defer func() { <-slots }()
 			err := g.checkToken(ctx, token, calls)
@@ -104,6 +115,44 @@ func (g *Gateway) CheckTokens(ctx context.Context) error {
 		return ErrChecksTakeLong
 	}
 	return nil
+}
+
+// inTurns orders tokens so that no agent and no person with many of them
+// holds up another's: a turn for each agent, in which each of its people
+// has a turn, with the token asked about longest ago.
+func (g *Gateway) inTurns(tokens map[string][]*tracked) []string {
+	maps.DeleteFunc(g.asked, func(token string, _ time.Time) bool { return tokens[token] == nil })
+	agents := map[string]map[string][][]string{}
+	for token, calls := range tokens {
+		who := calls[0].actor
+		if agents[who.Agent] == nil {
+			agents[who.Agent] = map[string][][]string{}
+		}
+		agents[who.Agent][who.Principal] = append(agents[who.Agent][who.Principal], []string{token})
+	}
+	var all [][]string
+	for _, people := range agents {
+		var each [][]string
+		for _, list := range people {
+			each = append(each, g.turns(list))
+		}
+		all = append(all, g.turns(each))
+	}
+	return g.turns(all)
+}
+
+// turns takes one of each list after the other.
+func (g *Gateway) turns(lists [][]string) (out []string) {
+	slices.SortFunc(lists, func(a, b []string) int {
+		return cmp.Or(g.asked[a[0]].Compare(g.asked[b[0]]), cmp.Compare(a[0], b[0]))
+	})
+	for i := 0; len(lists) > 0; i++ {
+		for _, l := range lists {
+			out = append(out, l[i])
+		}
+		lists = slices.DeleteFunc(lists, func(l []string) bool { return len(l) == i+1 })
+	}
+	return out
 }
 
 func (g *Gateway) checkToken(ctx context.Context, token string, calls []*tracked) error {
@@ -151,7 +200,7 @@ func (g *Gateway) RecordSignal(sig *record.Signal, after int64) bool {
 	return g.inTurn(sig, after, func() error {
 		ctx, cancel := context.WithTimeout(context.Background(), appendDeadline)
 		defer cancel()
-		if err := g.flushGap(ctx); err != nil {
+		if err := g.flushGap(ctx, g.stops); err != nil {
 			return err
 		}
 		return g.writeOnce(ctx, sig, &onceWritten{last: after, keys: map[string]bool{}})

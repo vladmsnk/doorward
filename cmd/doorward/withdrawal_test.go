@@ -182,6 +182,23 @@ var (
 func (e *e2e) acceptHere(patchJSON string) (string, time.Time) {
 	e.t.Helper()
 	jws := e.cmd(patchJSON, "patch", "sign", "--key", filepath.Join(e.dir, "anna.jwk"))
+	resp, err := http.DefaultClient.Do(e.submitForm(jws))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	at := time.Now()
+	page, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != 200 || !strings.Contains(string(page), "accepted") {
+		e.t.Fatalf("not accepted here: %d %s", resp.StatusCode, page)
+	}
+	payload, _ := base64.RawURLEncoding.DecodeString(strings.Split(jws, ".")[1])
+	return record.HashOf(payload), at
+}
+
+// submitForm fills in the form of the pages for a signed patch.
+func (e *e2e) submitForm(jws string) *http.Request {
+	e.t.Helper()
 	resp, err := http.Get(e.ui + "/proposals")
 	if err != nil {
 		e.t.Fatal(err)
@@ -195,18 +212,7 @@ func (e *e2e) acceptHere(patchJSON string) (string, time.Time) {
 	req, _ := http.NewRequest("POST", e.ui+"/proposals/submit", strings.NewReader(url.Values{"token": {tok[1]}, "jws": {jws}}.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Origin", e.ui)
-	resp, err = http.DefaultClient.Do(req)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	at := time.Now()
-	page, _ = io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-	if resp.StatusCode != 200 || !strings.Contains(string(page), "accepted") {
-		e.t.Fatalf("not accepted here: %d %s", resp.StatusCode, page)
-	}
-	payload, _ := base64.RawURLEncoding.DecodeString(strings.Split(jws, ".")[1])
-	return record.HashOf(payload), at
+	return req
 }
 
 // journalLine returns the members of one record of the exported journal.

@@ -567,3 +567,29 @@ func TestUnreadEvidenceIsNoVerdict(t *testing.T) {
 		t.Fatalf("once it can be read: %v", err)
 	}
 }
+
+// stuck is a proposal table that does not answer.
+type stuck struct{ *memProps }
+
+func (stuck) Get(ctx context.Context, _ string) (Proposal, error) {
+	<-ctx.Done()
+	return Proposal{}, ctx.Err()
+}
+
+// TestTheProposalDelaysNoStop (W-3): requests run on until the accepted
+// patch is told.
+func TestTheProposalDelaysNoStop(t *testing.T) {
+	g := setup(t)
+	g.r.props = stuck{g.props}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	told := false
+	g.r.OnChange(func([]policy.Change) {
+		told = ctx.Err() == nil
+		cancel()
+	})
+	res, err := g.r.Submit(ctx, signed(t, deny("deploy-bot"), "anna", g.anna))
+	if err != nil || res.Status != StatusAccepted || !told {
+		t.Fatalf("%+v %v, told in time: %v", res, err, told)
+	}
+}

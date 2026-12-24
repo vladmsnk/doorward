@@ -54,6 +54,9 @@ type Config struct {
 	ProposalTTL time.Duration
 	// RequireVerified: an issuer is configured; evidence must be verified.
 	RequireVerified bool
+	// Decisions is where past decisions are read, which may take long. Nil
+	// means where the patches are.
+	Decisions *journal.Journal
 }
 
 type Rules struct {
@@ -89,6 +92,9 @@ var ErrJournal = errors.New("rules: a patch record does not verify")
 func Load(ctx context.Context, j *journal.Journal, cat *catalog.Catalog, props Proposals, cfg Config, now func() time.Time) (*Rules, error) {
 	r := &Rules{j: j, cat: cat, props: props, now: now, cfg: cfg,
 		keys: map[string]patch.Key{}, accepted: map[string]string{}, revoked: map[string]bool{}, servers: map[string]bool{}}
+	if cfg.Decisions == nil {
+		r.cfg.Decisions = j
+	}
 	for _, s := range cfg.Servers {
 		r.servers[s] = true
 	}
@@ -220,7 +226,7 @@ func (r *Rules) replayRecord(ctx context.Context, pr record.Patch) error {
 	if err != nil {
 		return errors.New("ts is not a record time")
 	}
-	found, err := r.evidence(ctx, p, r.keys[kid].Role)
+	found, err := evidence(ctx, r.j, p, r.keys[kid].Role)
 	if err != nil {
 		return fmt.Errorf("%w: %w", errUnread, err)
 	}
@@ -270,7 +276,7 @@ var errUnread = errors.New("rules: the evidence of a patch could not be read")
 
 // evidence reads the decisions a patch names, once each, if the role of
 // its key needs them.
-func (r *Rules) evidence(ctx context.Context, p patch.Patch, role string) (map[int64]record.Decision, error) {
+func evidence(ctx context.Context, j *journal.Journal, p patch.Patch, role string) (map[int64]record.Decision, error) {
 	found := map[int64]record.Decision{}
 	if role != patch.RoleGuardian {
 		return found, nil
@@ -281,7 +287,7 @@ func (r *Rules) evidence(ctx context.Context, p patch.Patch, role string) (map[i
 			continue
 		}
 		asked[seq] = true
-		line, err := r.j.Get(ctx, seq)
+		line, err := j.Get(ctx, seq)
 		if errors.Is(err, journal.ErrNotFound) {
 			continue
 		}
@@ -308,7 +314,7 @@ func (r *Rules) evidenceOf(ctx context.Context, jws string) (map[int64]record.De
 	if err != nil || len(p.Evidence) > patch.MaxEvidence {
 		return nil, nil //nolint:nilerr // as above
 	}
-	return r.evidence(ctx, p, r.keys[kid].Role)
+	return evidence(ctx, r.cfg.Decisions, p, r.keys[kid].Role)
 }
 
 type Result struct {
@@ -333,7 +339,18 @@ func (r *Rules) Submit(ctx context.Context, jws string) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	defer r.tell()
+	res, err := r.accepting(ctx, jws, found)
+	// The proposal waits: requests run on until this was told (W-3).
+	r.tell()
+	if err == nil && res.Status == StatusAccepted && r.props != nil {
+		if _, err := r.props.Get(ctx, res.Digest); err == nil {
+			_ = r.props.SetStatus(ctx, res.Digest, StatusAccepted)
+		}
+	}
+	return res, err
+}
+
+func (r *Rules) accepting(ctx context.Context, jws string, found map[int64]record.Decision) (Result, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for attempt := 0; ; attempt++ {
@@ -403,11 +420,6 @@ func (r *Rules) submit(ctx context.Context, jws string, found map[int64]record.D
 	at, _ := time.Parse(record.TimeLayout, rec.TS)
 	r.accept(p, digest, next, at)
 	r.lastSeq = rec.Seq
-	if r.props != nil {
-		if _, err := r.props.Get(ctx, digest); err == nil {
-			_ = r.props.SetStatus(ctx, digest, StatusAccepted)
-		}
-	}
 	return Result{Status: StatusAccepted, Digest: digest, Seq: rec.Seq}, nil
 }
 
@@ -437,7 +449,7 @@ func (r *Rules) Propose(ctx context.Context, payload []byte, proposer string) (R
 	if len(p.Evidence) <= patch.MaxEvidence {
 		limited, cancel := context.WithTimeout(ctx, submitTime)
 		defer cancel()
-		if found, err = r.evidence(limited, p, patch.RoleGuardian); err != nil {
+		if found, err = evidence(limited, r.cfg.Decisions, p, patch.RoleGuardian); err != nil {
 			return Result{}, err
 		}
 	}
@@ -471,7 +483,7 @@ func (r *Rules) Replay(ctx context.Context, payload []byte, since time.Time) ([]
 	before := r.Current()
 	after := patch.Apply(before, p, patch.Digest(payload))
 	var recs []record.Decision
-	err = r.j.Scan(ctx, 0, []string{record.KindDecision}, func(line []byte) error {
+	err = r.cfg.Decisions.Scan(ctx, 0, []string{record.KindDecision}, func(line []byte) error {
 		var d record.Decision
 		if err := record.DecodeAs(line, &d); err != nil {
 			return err

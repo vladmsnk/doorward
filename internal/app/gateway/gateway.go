@@ -38,6 +38,7 @@ const (
 
 type Gateway struct {
 	j        *journal.Journal
+	stops    *journal.Journal
 	cat      *catalog.Catalog
 	rules    Rules
 	verifier Verifier
@@ -50,7 +51,8 @@ type Gateway struct {
 	mu        sync.Mutex
 	gapMu     sync.Mutex
 	stopMu    sync.Mutex
-	known     *onceWritten // under stopMu
+	known     *onceWritten         // under stopMu
+	asked     map[string]time.Time // by token, used by CheckTokens alone
 	enforced  map[string]bool
 	sessions  map[string]string
 	order     []string
@@ -61,9 +63,13 @@ type Gateway struct {
 // New builds a gateway. verifier may be nil: tokens are then read, not
 // verified.
 func New(j *journal.Journal, cat *catalog.Catalog, rules Rules, verifier Verifier, now func() time.Time, newID func() string) *Gateway {
-	return &Gateway{j: j, cat: cat, rules: rules, verifier: verifier, now: now, newID: newID, sessions: map[string]string{},
+	return &Gateway{j: j, stops: j, cat: cat, rules: rules, verifier: verifier, now: now, newID: newID, sessions: map[string]string{}, asked: map[string]time.Time{},
 		running: running{calls: map[string]*tracked{}, ids: map[requestID]*tracked{}, waiting: map[string]held{}}}
 }
+
+// RecordStopsIn sets the journal, the same one, for stops and signals: it
+// must not wait behind the records of calls (W-3).
+func (g *Gateway) RecordStopsIn(j *journal.Journal) { g.stops = j }
 
 // AlwaysEnforce puts servers in enforce mode whatever the rule set says,
 // as for doorward's own tool server, which shows the whole journal.
@@ -171,7 +177,7 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 	for _, o := range t.rest {
 		v.Rest = append(v.Rest, o.conn)
 	}
-	if err := g.append(ctx, rec); err != nil {
+	if err := g.append(ctx, g.j, rec); err != nil {
 		if d.Enforced {
 			g.running.remove(t)
 			return Verdict{Status: 503, Body: []byte("doorward: journal unavailable\n"), Attempt: rec.Attempt, Message: m}
@@ -265,20 +271,20 @@ func (g *Gateway) client(r Request, m message.Message) string {
 	return product
 }
 
-func (g *Gateway) append(ctx context.Context, r record.Record) error {
+func (g *Gateway) append(ctx context.Context, j *journal.Journal, r record.Record) error {
 	ctx, cancel := context.WithTimeout(ctx, appendDeadline)
 	defer cancel()
 	if g.Missed() > 0 {
-		if err := g.flushGap(ctx); err != nil {
+		if err := g.flushGap(ctx, j); err != nil {
 			return err
 		}
 	}
-	return g.j.Append(ctx, r)
+	return j.Append(ctx, r)
 }
 
 // flushGap writes the pending gap once: gapMu keeps two appends from both
 // writing it (I-5).
-func (g *Gateway) flushGap(ctx context.Context) error {
+func (g *Gateway) flushGap(ctx context.Context, j *journal.Journal) error {
 	g.gapMu.Lock()
 	defer g.gapMu.Unlock()
 	g.mu.Lock()
@@ -287,7 +293,7 @@ func (g *Gateway) flushGap(ctx context.Context) error {
 	if pending.Missed == 0 {
 		return nil
 	}
-	if err := g.j.Append(ctx, &record.Gap{Missed: pending.Missed, From: pending.From, To: pending.To}); err != nil {
+	if err := j.Append(ctx, &record.Gap{Missed: pending.Missed, From: pending.From, To: pending.To}); err != nil {
 		return err
 	}
 	g.mu.Lock()
@@ -342,7 +348,7 @@ func (g *Gateway) Done(ctx context.Context, server string, v Verdict, o Outcome)
 		}
 	}
 	rec := &record.Outcome{Attempt: v.Attempt, Status: o.Status, HTTP: o.HTTP, MS: o.Elapsed.Milliseconds()}
-	if err := g.append(ctx, rec); err != nil {
+	if err := g.append(ctx, g.j, rec); err != nil {
 		g.missed()
 	}
 }

@@ -3,6 +3,7 @@ package standing
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -231,3 +232,43 @@ func TestAFailingTokenDelaysNoOther(t *testing.T) {
 	}
 	t.Fatal("revoked, and still good after 4 s")
 }
+
+// TestAProviderInTroubleIsSpared: remembered answers do for most tokens.
+func TestAProviderInTroubleIsSpared(t *testing.T) {
+	var under, most atomic.Int64
+	down := false
+	c := &clock{t: time.Unix(1_000_000, 0)}
+	i := NewIntrospection(askFunc(func(ctx context.Context, _ string) (bool, error) {
+		if !down {
+			return true, nil
+		}
+		if n := under.Add(1); n > most.Load() {
+			most.Store(n)
+		}
+		<-ctx.Done()
+		under.Add(-1)
+		return false, ctx.Err()
+	}), c.now)
+	const tokens = 10 * maxAsking
+	for n := range tokens {
+		if err := i.Standing(context.Background(), fmt.Sprint(n), identity.Claims{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.pass(fresh)
+	down = true
+	i.failed = c.now()
+	for n := range tokens {
+		if err := i.Standing(context.Background(), fmt.Sprint(n), identity.Claims{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(50 * time.Millisecond)
+	if n := most.Load(); n != maxAsking {
+		t.Errorf("%d questions at once", n)
+	}
+}
+
+type askFunc func(context.Context, string) (bool, error)
+
+func (f askFunc) Active(ctx context.Context, token string) (bool, error) { return f(ctx, token) }

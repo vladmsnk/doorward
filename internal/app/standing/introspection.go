@@ -25,6 +25,9 @@ const (
 	usable = 30 * time.Second
 	// patience is how long a call waits for an answer.
 	patience = 2 * time.Second
+	// maxAsking bounds the questions to a provider in trouble, but for
+	// those that no remembered answer can do without.
+	maxAsking = 64
 )
 
 // Introspection remembers the provider's answers by the token's hash.
@@ -39,8 +42,8 @@ type Introspection struct {
 	purged time.Time
 	// trouble is why the last question got no answer.
 	trouble error
-	// yes and no count the answers.
-	yes, no int
+	// yes and no count the answers, asking the questions under way.
+	yes, no, asking int
 }
 
 // ErrNeverActive: providers also call a token inactive when the client
@@ -93,18 +96,19 @@ func (i *Introspection) Standing(ctx context.Context, token string, c identity.C
 		i.mu.Unlock()
 		return err
 	}
-	if a.asking == nil {
+	remembered, err := a.verdict(now, usable)
+	trouble := now.Sub(i.failed) < fresh && remembered
+	if a.asking == nil && (!trouble || i.asking < maxAsking) {
 		a.asking = make(chan struct{})
+		i.asking++
 		go i.question(context.WithoutCancel(ctx), token, a)
 	}
 	asking := a.asking
 	// With a provider in trouble a call does not wait for the answer. The
 	// question goes on, so that trouble with one token delays no other.
-	if now.Sub(i.failed) < fresh {
-		if known, err := a.verdict(now, usable); known {
-			i.mu.Unlock()
-			return err
-		}
+	if trouble {
+		i.mu.Unlock()
+		return err
 	}
 	i.mu.Unlock()
 	select {
@@ -156,6 +160,7 @@ func (i *Introspection) question(ctx context.Context, token string, a *answer) {
 	}
 	close(a.asking)
 	a.asking = nil
+	i.asking--
 }
 
 // purge forgets, now and then, answers that no longer count.

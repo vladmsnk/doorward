@@ -199,3 +199,48 @@ func TestOpenWhileAppendingRunsNoDDL(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestWithdrawalsHaveTheirOwnConnections (W-3): calls that wait to be
+// recorded hold every other connection.
+func TestWithdrawalsHaveTheirOwnConnections(t *testing.T) {
+	db, _ := open(t)
+	j, urgent := journal.New(db, time.Now), journal.New(db.Urgent(), time.Now)
+	ctx := context.Background()
+	if err := j.Append(ctx, gap(1)); err != nil {
+		t.Fatal(err)
+	}
+	goOn, held := make(chan struct{}), make(chan struct{}, 1)
+	var wg sync.WaitGroup
+	for range 4 * db.pool.Config().MaxConns {
+		wg.Go(func() {
+			_ = db.Append(ctx, func(seq int64, hash string) ([]byte, error) {
+				select {
+				case held <- struct{}{}:
+				default:
+				}
+				<-goOn
+				return record.Seal(gap(1), seq, hash, time.Now())
+			})
+		})
+	}
+	<-held
+	for end := time.Now().Add(5 * time.Second); db.pool.Stat().AcquiredConns() < db.pool.Config().MaxConns && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+	}
+	limited, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
+	if err := j.Scan(limited, 0, nil, func([]byte) error { return nil }); err == nil {
+		t.Error("the test does not hold every connection")
+	}
+	limited, cancel = context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
+	n := 0
+	if err := urgent.Scan(limited, 0, nil, func([]byte) error { n++; return nil }); err != nil || n != 1 {
+		t.Errorf("%d records, %v", n, err)
+	}
+	close(goOn)
+	wg.Wait()
+	if n, err := urgent.Verify(ctx); err != nil || n != int64(4*db.pool.Config().MaxConns)+1 {
+		t.Errorf("%d records, %v", n, err)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -199,6 +200,55 @@ func TestTooManyTokensForTheProvider(t *testing.T) {
 	f.g.WithProvider(slowProvider{p, roundLimit/2 + 50*time.Millisecond})
 	if err := f.g.CheckTokens(context.Background()); !errors.Is(err, ErrChecksTakeLong) {
 		t.Fatal(err)
+	}
+}
+
+// TestTokensAreAskedAboutInTurns (W-3): an agent or a person with many
+// tokens delays only their own.
+func TestTokensAreAskedAboutInTurns(t *testing.T) {
+	g := New(nil, nil, nil, nil, time.Now, nil)
+	tokens := map[string][]*tracked{}
+	hold := func(agent, person string, names ...string) {
+		for _, n := range names {
+			tokens[n] = []*tracked{{actor: record.Actor{Agent: agent, Principal: person}}}
+		}
+	}
+	hold("a", "anna", "a1", "a2", "a3", "a4")
+	hold("a", "boris", "b1")
+	hold("c", "carl", "c1", "c2")
+	g.asked = map[string]time.Time{"a1": t0, "c1": t0.Add(-1), "gone": t0}
+	if got := fmt.Sprint(g.inTurns(tokens)); got != "[a2 c2 b1 c1 a3 a4 a1]" {
+		t.Error(got)
+	}
+	if len(g.asked) != 2 {
+		t.Errorf("%v", g.asked)
+	}
+}
+
+// TestARoundEndsInTime: what is left out comes first in the next one.
+func TestARoundEndsInTime(t *testing.T) {
+	f, p := providerSetup(t, policy.Enforce, time.Hour)
+	const rounds = 7
+	for i := range maxAsking * rounds {
+		f.g.Track(f.call(fmt.Sprintf("good-%d", i)), newConn())
+	}
+	p.asked = nil
+	f.g.WithProvider(slowProvider{p, roundLimit / 4})
+	began := time.Now()
+	if err := f.g.CheckTokens(context.Background()); !errors.Is(err, ErrChecksTakeLong) || time.Since(began) > roundLimit*3/2 {
+		t.Fatalf("%v after %v", err, time.Since(began))
+	}
+	if n := len(p.asked); n == maxAsking*rounds {
+		t.Fatalf("all %d asked about", n)
+	}
+	f.g.WithProvider(p)
+	if err := f.g.CheckTokens(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	first := p.asked[:maxAsking*rounds]
+	slices.Sort(first)
+	if n := len(slices.Compact(first)); n < maxAsking*(rounds-1) {
+		t.Errorf("of the first %d questions only %d were about different tokens", len(first), n)
 	}
 }
 

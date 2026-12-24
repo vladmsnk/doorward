@@ -35,11 +35,13 @@ func now() time.Time { return time.Now().UTC() }
 
 // app is everything serve and the commands share.
 type app struct {
-	cfg   *Config
-	db    *pg.DB
-	j     *journal.Journal
-	cat   *catalog.Catalog
-	rules *rules.Rules
+	cfg *Config
+	db  *pg.DB
+	j   *journal.Journal
+	// urgent is the journal for what a withdrawal needs.
+	urgent *journal.Journal
+	cat    *catalog.Catalog
+	rules  *rules.Rules
 }
 
 func open(ctx context.Context, cfg *Config) (*app, error) {
@@ -51,18 +53,18 @@ func open(ctx context.Context, cfg *Config) (*app, error) {
 	if err != nil {
 		return nil, err
 	}
-	j := journal.New(db, now)
+	j, urgent := journal.New(db, now), journal.New(db.Urgent(), now)
 	cat, err := catalog.Load(ctx, j)
 	if err != nil {
 		db.Close()
 		return nil, err
 	}
-	r, err := rules.Load(ctx, j, cat, db.Proposals(), rules.Config{Trust: cfg.trust(), Servers: cfg.serverNames(), ProposalTTL: cfg.proposalTTL(), RequireVerified: cfg.Identity != nil}, now)
+	r, err := rules.Load(ctx, urgent, cat, db.Proposals(), rules.Config{Decisions: j, Trust: cfg.trust(), Servers: cfg.serverNames(), ProposalTTL: cfg.proposalTTL(), RequireVerified: cfg.Identity != nil}, now)
 	if err != nil {
 		db.Close()
 		return nil, err
 	}
-	return &app{cfg: cfg, db: db, j: j, cat: cat, rules: r}, nil
+	return &app{cfg: cfg, db: db, j: j, urgent: urgent, cat: cat, rules: r}, nil
 }
 
 // serve runs the gateway and the pages. ready, if set, gets the address
@@ -83,6 +85,7 @@ func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[st
 		verifier = keys
 	}
 	gw := gateway.New(a.j, a.cat, a.rules, verifier, now, newID)
+	gw.RecordStopsIn(a.urgent)
 	gw.AlwaysEnforce(ToolServer)
 	a.rules.OnChange(gw.RulesChanged)
 	flush := func() { flushStops(ctx, gw, log) }
@@ -147,7 +150,7 @@ const (
 // refresh reads what other instances wrote. A database connection that
 // hangs must not hold it up, for withdrawals would go unseen (W-3): it is
 // given up, with all others, and a new one asked at once.
-func (a *app) refresh(ctx context.Context, log *slog.Logger, what string, fn func(context.Context) error) {
+func refresh(ctx context.Context, log *slog.Logger, what string, db *pg.DB, fn func(context.Context) error) {
 	var err error
 	for range 2 {
 		limited, cancel := context.WithTimeout(ctx, refreshTime)
@@ -156,7 +159,7 @@ func (a *app) refresh(ctx context.Context, log *slog.Logger, what string, fn fun
 		if !errors.Is(err, context.DeadlineExceeded) {
 			break
 		}
-		a.db.Reset()
+		db.Reset()
 	}
 	if err != nil {
 		log.Error(what+" refresh failed", "err", err)
@@ -233,8 +236,8 @@ func run(ctx context.Context, log *slog.Logger, a *app, listeners []listener, re
 	// Both go on while the servers drain: a request that still runs can
 	// lose its right.
 	refreshing := context.WithoutCancel(ctx)
-	defer every(refreshEvery, func() { a.refresh(refreshing, log, "rule set", a.rules.Refresh) })()
-	defer every(refreshEvery, func() { a.refresh(refreshing, log, "catalog", a.cat.Refresh) })()
+	defer every(refreshEvery, func() { refresh(refreshing, log, "rule set", a.db.Urgent(), a.rules.Refresh) })()
+	defer every(refreshEvery, func() { refresh(refreshing, log, "catalog", a.db, a.cat.Refresh) })()
 	for {
 		select {
 		case err := <-errs:

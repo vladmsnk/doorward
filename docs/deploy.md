@@ -32,6 +32,9 @@ says what breaks without it.
   database administrator cannot change, and check each export with
   `doorward-verify`. A rewrite of the whole table is caught only against
   an earlier export (T-9).
+- Each instance holds up to 4 connections for withdrawals, besides one
+  per CPU, but at least 4 (`pool_max_conns` in the URL), for everything
+  else.
 - Several instances may share one database: appends take one advisory
   lock, and each instance re-reads patches every 2 s (`/healthz` shows
   the rule set version in force). Send an MCP session to the instance it

@@ -440,9 +440,9 @@ func (s *slowScan) Scan(ctx context.Context, after int64, kinds []string, fn fun
 func TestFlushGetsThroughALongJournal(t *testing.T) {
 	f := liveSetup(t, policy.Enforce)
 	store := &slowScan{Store: f.store}
-	f.g.j = journal.New(store, time.Now)
+	f.g.stops = journal.New(store, time.Now)
 	for i := range 10 {
-		if err := f.g.j.Append(context.Background(), &record.Stop{Attempt: fmt.Sprint(i), Action: record.Stopped}); err != nil {
+		if err := f.g.stops.Append(context.Background(), &record.Stop{Attempt: fmt.Sprint(i), Action: record.Stopped}); err != nil {
 			t.Fatal(err)
 		}
 	}

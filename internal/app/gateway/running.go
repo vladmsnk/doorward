@@ -366,7 +366,7 @@ func onceKey(r record.Record) string {
 // written one at a time: a thousand at once would hold every connection
 // to the journal, and calls that are allowed would be refused for it.
 func (g *Gateway) recordStop(rec *record.Stop, after int64) int64 {
-	if !g.inTurn(rec, after, func() error { return g.append(context.Background(), rec) }) {
+	if !g.inTurn(rec, after, func() error { return g.append(context.Background(), g.stops, rec) }) {
 		return 0
 	}
 	return rec.Seq
@@ -408,7 +408,7 @@ func (g *Gateway) Flush(ctx context.Context) error {
 	if len(waiting) == 0 {
 		return nil
 	}
-	if err := g.flushGap(ctx); err != nil {
+	if err := g.flushGap(ctx, g.stops); err != nil {
 		return err
 	}
 	from := waiting[0].after
@@ -457,9 +457,9 @@ func (w *onceWritten) read(line []byte) error {
 // writeOnce appends a record unless the journal has it.
 func (g *Gateway) writeOnce(ctx context.Context, r record.Record, known *onceWritten) error {
 	for {
-		err := g.j.Scan(ctx, known.last, onceKinds, known.read)
+		err := g.stops.Scan(ctx, known.last, onceKinds, known.read)
 		if err == nil && !known.keys[onceKey(r)] {
-			err = g.j.AppendUnless(ctx, onceKinds, known.last, r)
+			err = g.stops.AppendUnless(ctx, onceKinds, known.last, r)
 		}
 		if !errors.Is(err, journal.ErrConflict) {
 			return err
