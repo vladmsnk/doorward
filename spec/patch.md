@@ -81,6 +81,7 @@ The checker is pure. A patch is refused with every code that applies:
 | `key_retired` | The key has `retired_after` set |
 | `expired` | `expires` is not after now |
 | `evidence_required`, `evidence_unknown` | Guardian without evidence, or a `seq` that is not a decision record |
+| `evidence_too_long` | Guardian with more than 1,000 `evidence` entries: each is read. A patch in the journal is not held to it |
 | `evidence_unverified` | Evidence refused for its token (`unauthenticated`, `token_revoked`) or with grade `unknown`; with an issuer configured, any evidence whose grade is not `verified` (T-7) |
 | `agent_not_in_evidence`, `wildcard_agent` | A guardian rule names an agent absent from its evidence, or `"*"` (R-9) |
 | `self_test_required`, `self_test_failed` | Guardian without a self-test, or a self-test call decided otherwise once the patch applies |

@@ -94,6 +94,7 @@ func TestCheckCodes(t *testing.T) {
 		{"expired", edit(func(p *Patch) { p.Expires = ts(-time.Minute) }), nil, CodeExpired},
 		{"no evidence", edit(func(p *Patch) { p.Evidence = nil }), nil, CodeEvidenceRequired},
 		{"unknown evidence", edit(func(p *Patch) { p.Evidence = []int64{5, 6} }), nil, CodeEvidenceUnknown},
+		{"more evidence than is read", edit(func(p *Patch) { p.Evidence = slices.Repeat([]int64{5}, MaxEvidence+1) }), nil, CodeEvidenceTooLong},
 		{"agent not in evidence (R-9)", edit(func(p *Patch) { p.Rules[0].Agent = "report-bot" }), nil, CodeAgentNotEvidenced},
 		{"wildcard agent (R-9)", edit(func(p *Patch) { p.Rules[0].Agent = policy.Any }), nil, CodeWildcardAgent},
 		{"no self-test", edit(func(p *Patch) { p.SelfTest = nil }), nil, CodeSelfTestRequired},
@@ -141,6 +142,9 @@ func TestRecheck(t *testing.T) {
 	}
 	if codes := Recheck(widen(), human, 10, now, evidence); len(codes) != 0 {
 		t.Fatalf("a patch signed before retirement: %v", codes)
+	}
+	if codes := Recheck(edit(func(p *Patch) { p.Evidence = slices.Repeat([]int64{5}, MaxEvidence+1) }), guardian, 20, now, evidence); len(codes) != 0 {
+		t.Fatalf("a patch from before the limit on evidence: %v", codes)
 	}
 	cases := []struct {
 		name string

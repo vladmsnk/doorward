@@ -56,6 +56,9 @@ func (j *Journal) Scan(ctx context.Context, after int64, kinds []string, fn func
 	return j.store.Scan(ctx, after, kinds, fn)
 }
 
+// ErrNotFound: there is no record with that seq.
+var ErrNotFound = errors.New("no such record")
+
 func (j *Journal) Get(ctx context.Context, seq int64) ([]byte, error) {
 	return j.store.Get(ctx, seq)
 }

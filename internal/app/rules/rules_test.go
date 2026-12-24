@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -409,7 +410,7 @@ func TestConcurrentSubmitsKeepOneVersionChain(t *testing.T) {
 	second := widen()
 	second.Rules[0].Ops = []string{"getBuild"}
 	b.mu.Lock()
-	_, err = b.submit(ctx, signed(t, second, "anna", g.anna))
+	_, err = b.submit(ctx, signed(t, second, "anna", g.anna), nil)
 	b.mu.Unlock()
 	if !errors.Is(err, journal.ErrConflict) {
 		t.Fatalf("a submit behind another instance's patch must not append: %v", err)
@@ -451,5 +452,118 @@ func TestManyInstancesSubmittingAtOnceAllSucceed(t *testing.T) {
 	}
 	if again, err := Load(ctx, g.j, cat, g.props, g.config, func() time.Time { return t0 }); err != nil || len(again.Active()) != n {
 		t.Fatalf("restart: %v", err)
+	}
+}
+
+// slowReads is a store whose single records are read when told, or not at
+// all.
+type slowReads struct {
+	*memstore.Store
+	gets  atomic.Int64
+	fail  error
+	began chan struct{}
+	goOn  chan struct{}
+}
+
+func (s *slowReads) Get(ctx context.Context, seq int64) ([]byte, error) {
+	s.gets.Add(1)
+	if s.began != nil {
+		s.began <- struct{}{}
+		<-s.goOn
+	}
+	if s.fail != nil {
+		return nil, s.fail
+	}
+	return s.Store.Get(ctx, seq)
+}
+
+func (g rig) over(t *testing.T, s *slowReads) *Rules {
+	t.Helper()
+	s.Store = g.store
+	j := journal.New(s, func() time.Time { return t0 })
+	cat, _ := catalog.Load(context.Background(), j)
+	r, err := Load(context.Background(), j, cat, g.props, g.config, func() time.Time { return t0 })
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// TestEvidenceHoldsUpNoWithdrawal (W-3): it is as long as its author likes.
+func TestEvidenceHoldsUpNoWithdrawal(t *testing.T) {
+	g := setup(t)
+	ctx := context.Background()
+	p := watch("deploy-bot", slices.Repeat([]int64{evidenceOf(t, g, "deploy-bot")}, patch.MaxEvidence)...)
+	payload, _ := patch.Encode(p)
+	for name, begin := range map[string]func(*Rules) (Result, error){
+		"signed":   func(r *Rules) (Result, error) { return r.Submit(ctx, signed(t, p, "guardian", g.guard)) },
+		"proposed": func(r *Rules) (Result, error) { return r.Propose(ctx, payload, "guardian") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := &slowReads{}
+			r := g.over(t, s)
+			s.began, s.goOn = make(chan struct{}, 1), make(chan struct{})
+			done := make(chan Result, 1)
+			go func() {
+				res, err := begin(r)
+				if err != nil {
+					t.Error(err)
+				}
+				done <- res
+			}()
+			<-s.began
+			ended := make(chan struct{})
+			go func() {
+				defer close(ended)
+				deny := widen()
+				deny.Class, deny.Note, deny.Rules = patch.Narrow, name, slices.Clone(deny.Rules)
+				deny.Rules[0].Effect = policy.Deny
+				if res, err := r.Submit(ctx, signed(t, deny, "anna", g.anna)); err != nil || res.Status != StatusAccepted {
+					t.Errorf("%v %+v", err, res)
+				}
+			}()
+			select {
+			case <-ended:
+			case <-time.After(5 * time.Second):
+				t.Error("a withdrawal waits for the evidence of another patch")
+			}
+			close(s.goOn)
+			if res := <-done; slices.Contains(res.Problems, patch.CodeEvidenceUnknown) {
+				t.Errorf("%+v", res)
+			}
+			if n := s.gets.Load(); n != 1 {
+				t.Errorf("one record was read %d times", n)
+			}
+		})
+	}
+}
+
+// TestUnreadEvidenceIsNoVerdict on the patch: neither a new one is
+// refused for it nor the journal.
+func TestUnreadEvidenceIsNoVerdict(t *testing.T) {
+	g := setup(t)
+	ctx := context.Background()
+	p := watch("deploy-bot", evidenceOf(t, g, "deploy-bot"))
+	p.SelfTest = &patch.SelfTest{Deny: []patch.Call{{Agent: "deploy-bot", Server: "ci", Op: "getJobs"}}}
+	payload, _ := patch.Encode(p)
+	s := &slowReads{}
+	r := g.over(t, s)
+	down := errors.New("no database")
+	s.fail = down
+	if res, err := r.Submit(ctx, signed(t, p, "guardian", g.guard)); !errors.Is(err, down) {
+		t.Fatalf("%v %+v", err, res)
+	}
+	if res, err := r.Propose(ctx, payload, "guardian"); !errors.Is(err, down) || len(g.props.m) != 0 {
+		t.Fatalf("%v %+v", err, res)
+	}
+	if res, err := g.r.Submit(ctx, signed(t, p, "guardian", g.guard)); err != nil || res.Status != StatusAccepted {
+		t.Fatalf("%v %+v", err, res)
+	}
+	if err := r.Refresh(ctx); !errors.Is(err, down) || errors.Is(err, ErrJournal) {
+		t.Fatalf("another instance: %v", err)
+	}
+	s.fail = nil
+	if err := r.Refresh(ctx); err != nil || r.Current().Version != g.r.Current().Version {
+		t.Fatalf("once it can be read: %v", err)
 	}
 }

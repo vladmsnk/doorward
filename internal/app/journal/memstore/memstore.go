@@ -4,7 +4,7 @@ package memstore
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"slices"
 	"sync"
 
@@ -12,7 +12,7 @@ import (
 	"github.com/vladmsnk/doorward/internal/domain/record"
 )
 
-var ErrNotFound = errors.New("memstore: not found")
+var ErrNotFound = fmt.Errorf("memstore: %w", journal.ErrNotFound)
 
 type Store struct {
 	mu    sync.Mutex

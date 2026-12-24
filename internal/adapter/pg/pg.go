@@ -21,7 +21,7 @@ var schema string
 // across every doorward instance on one database.
 const journalLock = 0x646f6f72
 
-var ErrNotFound = errors.New("pg: not found")
+var ErrNotFound = fmt.Errorf("pg: %w", journal.ErrNotFound)
 
 type DB struct {
 	pool *pgxpool.Pool
