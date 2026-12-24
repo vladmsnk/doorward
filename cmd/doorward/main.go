@@ -38,6 +38,8 @@ const usage = `usage: doorward <command> [flags]
   patch submit  --config F [patch.jws]     accept a signed patch
   patch withdraw --config F --agent NAME [--server S]
                                            draft one patch that takes all access of an agent away
+  withdrawal    --config F [RECORD]        list withdrawals, or report one: who, when,
+                                           what stopped and how fast, what went on
   patch propose --config F [patch.json]    store an unsigned patch for review
   patch list    --config F                 list proposals: digest, status, proposer
   patch show    --config F DIGEST          print a proposal's patch, ready to sign
@@ -168,6 +170,8 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer, l
 		})
 	case "patch withdraw":
 		return withApp(func(a *app) error { return withdrawDraft(ctx, a, *agent, *server, out, os.Stderr) })
+	case "withdrawal":
+		return withApp(func(a *app) error { return withdrawal(ctx, a, fs.Arg(0), out) })
 	case "guardian":
 		gf.key = *keyFile
 		return runGuardian(ctx, gf, out, log)

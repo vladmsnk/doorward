@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -34,7 +35,7 @@ func TestWithdrawDraftSignedStopsEverything(t *testing.T) {
 		t.Fatalf("not one rule for each server: %s", draft)
 	}
 	_, at := e.acceptHere(draft)
-	e.mustStop(ci, c, at, time.Second)
+	stop := e.mustStop(ci, c, at, time.Second)
 	if p := e.page("/running"); strings.Contains(p, "triggerBuild") || !strings.Contains(p, "Nothing is running") {
 		t.Errorf("a stopped call is still listed: %s", p)
 	}
@@ -44,7 +45,28 @@ func TestWithdrawDraftSignedStopsEverything(t *testing.T) {
 	if _, b := e.callOn("doorward", "deploy-bot", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"journal_recent","arguments":{}}}`); !strings.Contains(b, "denied_by_rule") {
 		t.Errorf("a call to doorward's own tools: %s", b)
 	}
+	list := e.cmd("", "withdrawal", "--config", e.config)
+	seq := strings.Fields(strings.Split(list, "\n")[1])[0]
+	report := e.cmd("", "withdrawal", "--config", e.config, seq)
+	t.Log(report)
+	for _, want := range []string{"by anna", "Note: Withdraws all access of deploy-bot", "1 stopped, the last " + fmt.Sprint(stop["ms"]) + " ms after", "stopped after", "cancel sent", notShown} {
+		if !strings.Contains(report, want) {
+			t.Errorf("the report does not say %q", want)
+		}
+	}
+	if p := e.page("/withdrawals/" + seq); !strings.Contains(p, "stopped after") || !strings.Contains(e.page("/withdrawals"), "/withdrawals/"+seq) {
+		t.Errorf("page: %s", p)
+	}
+	if err := dispatch(context.Background(), []string{"withdrawal", "--config", e.config, "1"}, nil, io.Discard, nil); err == nil {
+		t.Error("a record that withdrew nothing got a report")
+	}
 	e.checkJournal()
+}
+
+func TestPlainKeepsTheTerminal(t *testing.T) {
+	if got := plain("a\x1b[2Jb\nc\td\u202e"); strings.ContainsAny(got, "\x1b\n\t\u202e") || !strings.HasPrefix(got, "a") {
+		t.Fatalf("%q", got)
+	}
 }
 
 func TestWithdrawDraftSaysWhatWouldSurprise(t *testing.T) {

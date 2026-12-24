@@ -71,6 +71,10 @@ func setup(t *testing.T) rig {
 	}
 	_ = j.Append(ctx, &record.Decision{Attempt: "a", Server: "ci", Method: "tools/call", Op: "<script>alert(1)</script>", Tier: "unconfirmed", Readable: true,
 		Actor: record.Actor{Agent: `"><img src=x onerror=alert(1)>`, Grade: "asserted"}, Rules: r.Current().Version, Effect: "deny", Reason: "not_allowed", Forwarded: true})
+	evil := "<script>alert(1)</script>"
+	_ = j.Append(ctx, &record.Signal{JTI: evil, Issuer: evil, Event: "session-revoked", Subject: evil, Before: record.Time(t0), SHA256: strings.Repeat("a", 64)})
+	_ = j.Append(ctx, &record.Stop{Attempt: "a", Action: record.Stopped, Cause: record.CauseEvent, Source: evil, Rules: r.Current().Version, Reason: record.ReasonTokenRevoked,
+		Withdrawn: record.Time(t0), At: record.Time(t0), MS: 42, Connection: record.ConnClosed, Cancel: record.CancelSent, Answer: record.AnswerNone})
 	running := func() []gateway.Running {
 		return []gateway.Running{
 			{Seq: 2, Actor: record.Actor{Agent: `"><img src=x onerror=alert(1)>`}, Server: "ci", Op: "<script>alert(1)</script>", Object: "<script>alert(1)</script>", Started: t0.Add(-90 * time.Second)},
@@ -110,7 +114,7 @@ func TestNeedsPassword(t *testing.T) {
 
 func TestEveryPageRendersAndEscapes(t *testing.T) {
 	r := setup(t)
-	for _, path := range []string{"/", "/running", "/calls", "/record/2", "/catalog", "/rules", "/proposals", "/verify", "/style.css"} {
+	for _, path := range []string{"/", "/running", "/withdrawals", "/withdrawals/3", "/withdrawals/4", "/calls", "/record/2", "/catalog", "/rules", "/proposals", "/verify", "/style.css"} {
 		code, body := get(t, r.srv.URL+path, true)
 		if code != 200 {
 			t.Fatalf("%s: %d %s", path, code, body)
@@ -119,16 +123,21 @@ func TestEveryPageRendersAndEscapes(t *testing.T) {
 			t.Fatalf("%s: an agent-controlled string was not escaped (P-3)", path)
 		}
 	}
-	if code, _ := get(t, r.srv.URL+"/record/999", true); code != 404 {
-		t.Fatal("missing record")
+	for _, path := range []string{"/record/999", "/withdrawals/999", "/withdrawals/2", "/withdrawals/x"} {
+		if code, _ := get(t, r.srv.URL+path, true); code != 404 {
+			t.Fatalf("%s: %d", path, code)
+		}
 	}
-	if _, body := get(t, r.srv.URL+"/verify", true); !strings.Contains(body, "All 2 records verify") {
+	if _, body := get(t, r.srv.URL+"/withdrawals/3", true); !strings.Contains(body, "stopped after 42 ms") || !strings.Contains(body, "may ignore") {
+		t.Fatal(body)
+	}
+	if _, body := get(t, r.srv.URL+"/verify", true); !strings.Contains(body, "All 4 records verify") {
 		t.Fatal(body)
 	}
 	if _, body := get(t, r.srv.URL+"/running", true); !strings.Contains(body, "1m30s") || !strings.Contains(body, "no answer yet") || !strings.Contains(body, "not written") || !strings.Contains(body, `<td class="n">7</td>`) {
 		t.Fatal(body)
 	}
-	if _, body := get(t, r.srv.URL+"/export", true); strings.Count(body, "\n") != 2 {
+	if _, body := get(t, r.srv.URL+"/export", true); strings.Count(body, "\n") != 4 {
 		t.Fatal(body)
 	}
 }

@@ -162,6 +162,7 @@ role, network, keys and their retirement, backups.
 | `patch sign --key F [patch.json]` | Canonicalize, check and sign a patch |
 | `patch submit --config F [patch.jws]` | Accept a signed patch |
 | `patch withdraw --config F --agent NAME [--server S]` | Draft one patch that takes all access of an agent away |
+| `withdrawal --config F [RECORD]` | List withdrawals, or report one: who, when, what stopped and how fast, what went on |
 | `patch propose / list / show` | Store, list and print proposals |
 | `catalog draft --config F --server S --profile P` | Draft catalog confirmations from a profile |
 | `baseline draft --config F --server S [--since 168h]` | Draft a grant from recorded use |

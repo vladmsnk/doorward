@@ -1,0 +1,20 @@
+{{define "requests"}}<table>
+<thead><tr><th class="n">Decision</th><th>Started</th><th>Agent</th><th>For</th><th>Server</th><th>Operation</th><th>Object</th><th>Result</th></tr></thead>
+<tbody>
+{{range .}}<tr>
+<td class="n">{{if .Seq}}<a href="/record/{{.Seq}}">{{.Seq}}</a>{{else}}<em>not written</em>{{end}}</td><td>{{.TS}}</td>
+<td>{{if .Actor.Agent}}{{.Actor.Agent}}{{else}}<em>unknown</em>{{end}}</td><td>{{.Actor.Principal}}</td><td>{{.Server}}</td><td><code>{{.Op}}</code></td><td>{{.Object}}</td>
+<td>{{with .Stop}}{{if eq .Action "stopped"}}stopped{{else}}would have stopped{{end}} after {{.MS}} ms, record <a href="/record/{{.Seq}}">{{.Seq}}</a>; connection {{.Connection}}, cancel {{.Cancel}}, answer {{.Answer}}{{else}}{{with .Outcome}}{{.Status}} at {{.TS}}{{else}}no end recorded{{end}}{{end}}</td>
+</tr>{{end}}
+</tbody>
+</table>{{end}}
+{{define "content"}}{{with .W}}
+<h1>Withdrawal {{.Seq}}</h1>
+<dl><dt>Accepted</dt><dd>{{.At}}, record <a href="/record/{{.Seq}}">{{.Seq}}</a></dd><dt>By</dt><dd>{{.By}}</dd><dt>What</dt><dd>{{.What}}</dd>{{if .Note}}<dt>Note</dt><dd>{{.Note}}</dd>{{end}}
+<dt>Stopped</dt><dd>{{if .Stopped}}{{len .Stopped}}, the last {{.LastMS}} ms after the withdrawal{{else}}no request was recorded as stopped by it{{end}}</dd></dl>
+{{if .WouldStop}}<h2>Would have stopped</h2><p class="note">The server only observes.</p>{{template "requests" .WouldStop}}{{end}}
+{{if .Stopped}}<h2>Stopped</h2>{{template "requests" .Stopped}}{{end}}
+{{if .WentOn}}<h2>Running then and not stopped</h2><p class="note">By the same agents or person.</p>{{template "requests" .WentOn}}{{end}}
+{{if .Finished}}<h2>Finished in the hour before</h2><p class="note">By the same agents or person.</p>{{template "requests" .Finished}}{{end}}
+<p class="note">Not shown here: whether a tool server stopped working. It may ignore a closed connection and a cancel message.</p>
+{{end}}{{end}}

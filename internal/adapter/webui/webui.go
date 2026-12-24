@@ -8,6 +8,7 @@ import (
 	"crypto/subtle"
 	"embed"
 	"encoding/hex"
+	"errors"
 	"html/template"
 	"io/fs"
 	"net/http"
@@ -29,7 +30,7 @@ type Handler struct {
 	mux      *http.ServeMux
 }
 
-var pageNames = []string{"overview", "running", "calls", "record", "catalog", "rules", "proposals", "verify", "problem"}
+var pageNames = []string{"overview", "running", "withdrawals", "withdrawal", "calls", "record", "catalog", "rules", "proposals", "verify", "problem"}
 
 func New(a *audit.Audit, password string) (*Handler, error) {
 	b := make([]byte, 16)
@@ -52,6 +53,8 @@ func New(a *audit.Audit, password string) (*Handler, error) {
 	}
 	h.mux.HandleFunc("GET /{$}", h.overview)
 	h.mux.HandleFunc("GET /running", h.running)
+	h.mux.HandleFunc("GET /withdrawals", h.withdrawals)
+	h.mux.HandleFunc("GET /withdrawals/{seq}", h.withdrawal)
 	h.mux.HandleFunc("GET /calls", h.calls)
 	h.mux.HandleFunc("GET /record/{seq}", h.record)
 	h.mux.HandleFunc("GET /catalog", h.catalog)
@@ -110,6 +113,29 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) running(w http.ResponseWriter, _ *http.Request) {
 	h.render(w, "running", map[string]any{"Running": h.a.Running()})
+}
+
+func (h *Handler) withdrawals(w http.ResponseWriter, r *http.Request) {
+	list, err := h.a.Withdrawals(r.Context())
+	if err != nil {
+		h.problem(w, 500, "The journal could not be read.")
+		return
+	}
+	h.render(w, "withdrawals", map[string]any{"Withdrawals": list})
+}
+
+func (h *Handler) withdrawal(w http.ResponseWriter, r *http.Request) {
+	seq, _ := strconv.ParseInt(r.PathValue("seq"), 10, 64)
+	x, err := h.a.Withdrawal(r.Context(), seq)
+	if errors.Is(err, audit.ErrNotWithdrawal) {
+		h.problem(w, 404, "This record withdrew nothing.")
+		return
+	}
+	if err != nil {
+		h.problem(w, 500, "The journal could not be read.")
+		return
+	}
+	h.render(w, "withdrawal", map[string]any{"W": x})
 }
 
 func (h *Handler) calls(w http.ResponseWriter, r *http.Request) {

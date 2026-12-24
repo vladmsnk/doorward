@@ -1,0 +1,11 @@
+{{define "content"}}
+<h1>Withdrawals</h1>
+<p class="note">Patches, events of the identity provider and tokens found revoked that stopped a running request, or would have on a server that only observes. Newest first.</p>
+<table>
+<thead><tr><th class="n">Record</th><th>Accepted</th><th>By</th><th>What</th><th class="n">Stopped</th><th class="n">Last after</th><th class="n">Would have stopped</th></tr></thead>
+<tbody>
+{{range .Withdrawals}}<tr><td class="n"><a href="/withdrawals/{{.Seq}}">{{.Seq}}</a></td><td>{{.At}}</td><td>{{.By}}</td><td>{{.What}}</td><td class="n">{{len .Stopped}}</td><td class="n">{{if .Stopped}}{{.LastMS}} ms{{end}}</td><td class="n">{{len .WouldStop}}</td></tr>
+{{else}}<tr><td colspan="7">None yet.</td></tr>{{end}}
+</tbody>
+</table>
+{{end}}
