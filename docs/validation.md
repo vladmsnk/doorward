@@ -103,3 +103,25 @@ findings, four of them introduced by the fixes. All are fixed:
 | A catalog refresh could put back an older tool set | low | Tools carry their record's seq | `catalog` `TestRefreshDoesNotUndoANewerToolSet` |
 | The verifier refused names differing by case folding, which older argument shapes hold | low | Exact names, each kind's member list | `verify` `TestMembersAreReadByExactName` |
 | Submit retried without delay and could fail under contention | low | Jittered doubling backoff, eight attempts | `rules` `TestManyInstancesSubmittingAtOnceAllSucceed` |
+
+## Review of withdrawal
+
+Reviewers who had only the task and the diff tried to break W-1 to W-6 on
+24 Dec 2026. The high and medium findings, all fixed:
+
+| Finding | Severity | Fix | Test |
+|---|---|---|---|
+| A database connection that hangs stopped every check of the rules, with `/healthz` ok | high | A deadline per refresh; late means stale (F-20) | e2e `TestA8StoppedWithTheDatabaseGone`, `TestDeadDatabaseConnections` |
+| A call whose answer comes in parts (`GET` with `Last-Event-ID`) outlived a withdrawal | high | It stays tracked without a connection; the rest of its answer belongs to it | e2e `TestStoppedBetweenItsConnections`, `httpgw` `TestACallGoesOnBetweenItsConnections` |
+| With the journal down, security events were not even fetched | high | Stop first, record second | `standing` `TestA8EventsStopWithoutTheJournal` |
+| Refusals during an outage counted as probing, and the guardian proposed denies | high | They are no evidence | `detect` `TestAnOutageIsNoProbing` |
+| A long `Last-Event-ID` was hashed for every remembered request under the lock each withdrawal needs | high | Hashed once, searched without the lock | `gateway` `TestALongEventIDDelaysNobody` |
+| An agent that hangs up could fill the memory, or have its own call forgotten | high | A limit per agent, then its next call is refused | `gateway` `TestTooManyUnanswered`, `TestCallsWithoutAConnectionAreBounded` |
+| Long evidence held up every other patch for 10 s, on all instances | high | Read before the lock; 1,000 records | `rules` `TestEvidenceHoldsUpNoWithdrawal`, `TestUnreadEvidenceIsNoVerdict` |
+| A second request with a running call's `id` took the cancel's place | medium | Refused while the first runs | `httpgw` `TestTheCancelFindsTheCall` |
+| `504` from a proxy, or a redirect, separated the call from its cancel | medium | Neither ends it; the cancel goes where the call went | `httpgw` `TestTheCancelFindsTheCall`, `TestTheCancelFollowsTheCall` |
+| The rest of a stopped answer could be had by way of another session or an old event | medium | An unknown event may be of any of the agent's calls | `gateway` `TestAnUnknownEventMayBeOfAnyCall` |
+| A tool server's own request, or a stream of unknown origin, passed for the answer | medium | An answer has a result or an error; what is not known counts for nothing | `message` `TestAnswer`, `httpgw` `TestAnUnknownStreamIsNotTheAnswer` |
+| A restart with many recorded events, or a server put in enforce mode after one, let covered tokens work | medium | All are read before serving, and checked at every rule change | e2e `TestARestartForgetsNoEvent`, `gateway` `TestEnforceFindsEarlierEvents` |
+| One token, one event or one provider in trouble delayed the others | medium | Each is asked, stopped and read by itself | `standing` `TestAFailingTokenDelaysNoOther`, `TestManyStopsDelayNoOtherEvent`, `TestAProviderThatHangs` |
+| The report called a call "not stopped" whose record was still waiting | medium | A group of its own | `audit` `TestReportOfAPatch` |
