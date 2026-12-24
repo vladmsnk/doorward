@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/vladmsnk/doorward/internal/app/catalog"
+	"github.com/vladmsnk/doorward/internal/app/gateway"
 	"github.com/vladmsnk/doorward/internal/app/journal"
 	"github.com/vladmsnk/doorward/internal/app/rules"
 	domcat "github.com/vladmsnk/doorward/internal/domain/catalog"
@@ -26,10 +27,26 @@ type Audit struct {
 	rules *rules.Rules
 	props rules.Proposals
 	now   func() time.Time
+	// running lists this instance's requests.
+	running func() []gateway.Running
 }
 
-func New(j *journal.Journal, cat *catalog.Catalog, r *rules.Rules, props rules.Proposals, now func() time.Time) *Audit {
-	return &Audit{j: j, cat: cat, rules: r, props: props, now: now}
+func New(j *journal.Journal, cat *catalog.Catalog, r *rules.Rules, props rules.Proposals, running func() []gateway.Running, now func() time.Time) *Audit {
+	return &Audit{j: j, cat: cat, rules: r, props: props, running: running, now: now}
+}
+
+// Running is a request being forwarded and for how long.
+type Running struct {
+	gateway.Running
+	For time.Duration
+}
+
+func (a *Audit) Running() []Running {
+	var out []Running
+	for _, r := range a.running() {
+		out = append(out, Running{r, max(0, a.now().Sub(r.Started)).Round(time.Second)})
+	}
+	return out
 }
 
 type Call struct {

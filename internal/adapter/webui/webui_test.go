@@ -17,6 +17,7 @@ import (
 
 	"github.com/vladmsnk/doorward/internal/app/audit"
 	"github.com/vladmsnk/doorward/internal/app/catalog"
+	"github.com/vladmsnk/doorward/internal/app/gateway"
 	"github.com/vladmsnk/doorward/internal/app/journal"
 	"github.com/vladmsnk/doorward/internal/app/journal/memstore"
 	"github.com/vladmsnk/doorward/internal/app/rules"
@@ -70,7 +71,13 @@ func setup(t *testing.T) rig {
 	}
 	_ = j.Append(ctx, &record.Decision{Attempt: "a", Server: "ci", Method: "tools/call", Op: "<script>alert(1)</script>", Tier: "unconfirmed", Readable: true,
 		Actor: record.Actor{Agent: `"><img src=x onerror=alert(1)>`, Grade: "asserted"}, Rules: r.Current().Version, Effect: "deny", Reason: "not_allowed", Forwarded: true})
-	h, err := New(audit.New(j, cat, r, pr, func() time.Time { return t0 }), "secret")
+	running := func() []gateway.Running {
+		return []gateway.Running{
+			{Seq: 2, Actor: record.Actor{Agent: `"><img src=x onerror=alert(1)>`}, Server: "ci", Op: "<script>alert(1)</script>", Object: "<script>alert(1)</script>", Started: t0.Add(-90 * time.Second)},
+			{Server: "ci", Op: "tail_log", Started: t0, Messages: 7, Answering: true},
+		}
+	}
+	h, err := New(audit.New(j, cat, r, pr, running, func() time.Time { return t0 }), "secret")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +110,7 @@ func TestNeedsPassword(t *testing.T) {
 
 func TestEveryPageRendersAndEscapes(t *testing.T) {
 	r := setup(t)
-	for _, path := range []string{"/", "/calls", "/record/2", "/catalog", "/rules", "/proposals", "/verify", "/style.css"} {
+	for _, path := range []string{"/", "/running", "/calls", "/record/2", "/catalog", "/rules", "/proposals", "/verify", "/style.css"} {
 		code, body := get(t, r.srv.URL+path, true)
 		if code != 200 {
 			t.Fatalf("%s: %d %s", path, code, body)
@@ -116,6 +123,9 @@ func TestEveryPageRendersAndEscapes(t *testing.T) {
 		t.Fatal("missing record")
 	}
 	if _, body := get(t, r.srv.URL+"/verify", true); !strings.Contains(body, "All 2 records verify") {
+		t.Fatal(body)
+	}
+	if _, body := get(t, r.srv.URL+"/running", true); !strings.Contains(body, "1m30s") || !strings.Contains(body, "no answer yet") || !strings.Contains(body, "not written") || !strings.Contains(body, `<td class="n">7</td>`) {
 		t.Fatal(body)
 	}
 	if _, body := get(t, r.srv.URL+"/export", true); strings.Count(body, "\n") != 2 {

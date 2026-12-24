@@ -115,7 +115,7 @@ func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[st
 	toolsURL, _ := url.Parse("http://" + toolsLn.Addr().String() + "/mcp")
 	servers[ToolServer] = httpgw.Server{Upstream: toolsURL, Internal: secret}
 	tools := toolserver.New(a.j, a.rules, a.db.Proposals(), cfg.proposalTTL(), now, secret, version)
-	pages, err := uiHandler(a, cfg.UIListen)
+	pages, err := uiHandler(a, gw, cfg.UIListen)
 	if err != nil {
 		return err
 	}
@@ -161,7 +161,7 @@ func every(d time.Duration, fn func()) (stop func()) {
 
 // uiHandler serves the pages. Without DOORWARD_UI_PASSWORD they are
 // served only on a loopback address (spec/audit-ui.md).
-func uiHandler(a *app, addr string) (http.Handler, error) {
+func uiHandler(a *app, gw *gateway.Gateway, addr string) (http.Handler, error) {
 	password := os.Getenv("DOORWARD_UI_PASSWORD")
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -170,7 +170,7 @@ func uiHandler(a *app, addr string) (http.Handler, error) {
 	if ip := net.ParseIP(host); password == "" && (ip == nil || !ip.IsLoopback()) && host != "localhost" {
 		return nil, fmt.Errorf("ui_listen %s is not a loopback address: set DOORWARD_UI_PASSWORD", addr)
 	}
-	return webui.New(audit.New(a.j, a.cat, a.rules, a.db.Proposals(), now), password)
+	return webui.New(audit.New(a.j, a.cat, a.rules, a.db.Proposals(), gw.Running, now), password)
 }
 
 type listener struct {

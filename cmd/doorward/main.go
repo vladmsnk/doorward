@@ -36,6 +36,8 @@ const usage = `usage: doorward <command> [flags]
   keygen     --kid NAME --out FILE         make an Ed25519 signing key (JWK)
   patch sign    --key FILE [patch.json]    sign a patch; prints the JWS
   patch submit  --config F [patch.jws]     accept a signed patch
+  patch withdraw --config F --agent NAME [--server S]
+                                           draft one patch that takes all access of an agent away
   patch propose --config F [patch.json]    store an unsigned patch for review
   patch list    --config F                 list proposals: digest, status, proposer
   patch show    --config F DIGEST          print a proposal's patch, ready to sign
@@ -76,6 +78,7 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer, l
 	keyOut := fs.String("out", "", "key file to write")
 	keyFile := fs.String("key", "", "signing key file")
 	server := fs.String("server", "", "server name")
+	agent := fs.String("agent", "", "agent name")
 	profilePath := fs.String("profile", "", "service profile")
 	since := fs.Duration("since", 7*24*time.Hour, "how far back to look")
 	var gf guardianFlags
@@ -163,6 +166,8 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer, l
 			_, err = out.Write(append(p.Payload, '\n'))
 			return err
 		})
+	case "patch withdraw":
+		return withApp(func(a *app) error { return withdrawDraft(ctx, a, *agent, *server, out, os.Stderr) })
 	case "guardian":
 		gf.key = *keyFile
 		return runGuardian(ctx, gf, out, log)

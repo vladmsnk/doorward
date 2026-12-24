@@ -115,6 +115,15 @@ changes, with agent, server, operation and object. It changes nothing.
 A call's object is known only when it was recorded, that is after its
 object argument was confirmed.
 
+## Drafts
+
+A draft is a payload for a person to review and sign; it changes nothing.
+`doorward patch withdraw --agent NAME` drafts one `narrow` patch without
+expiry: on every configured server, doorward's own included, a `deny` of
+`["*"]` without objects, which also ends streams (withdrawal.md). It says
+beside the draft: when no call by that name is recorded, which servers
+only observe, and which servers it covers.
+
 ## Tests
 
 One negative test per check code; a round trip sign/verify; a byte changed

@@ -161,6 +161,7 @@ role, network, keys and their retirement, backups.
 | `keygen --kid K --out F` | An Ed25519 signing key and its config line |
 | `patch sign --key F [patch.json]` | Canonicalize, check and sign a patch |
 | `patch submit --config F [patch.jws]` | Accept a signed patch |
+| `patch withdraw --config F --agent NAME [--server S]` | Draft one patch that takes all access of an agent away |
 | `patch propose / list / show` | Store, list and print proposals |
 | `catalog draft --config F --server S --profile P` | Draft catalog confirmations from a profile |
 | `baseline draft --config F --server S [--since 168h]` | Draft a grant from recorded use |

@@ -61,6 +61,7 @@ type tracked struct {
 	// seq is the decision record, 0 when none was written.
 	seq     int64
 	session string
+	actor   record.Actor
 	token   string
 	claims  identity.Claims
 
@@ -170,6 +171,34 @@ func (r *running) once(t *tracked, stop bool) bool {
 		t.warned = true
 	}
 	return true
+}
+
+// Running is one request being forwarded.
+type Running struct {
+	Seq      int64
+	Actor    record.Actor
+	Server   string
+	Op       string
+	Object   string
+	Started  time.Time
+	Messages int64
+	// Answering: the answer has begun.
+	Answering bool
+}
+
+// Running lists the requests this instance is forwarding, oldest first.
+func (g *Gateway) Running() []Running {
+	var out []Running
+	for _, t := range g.running.all() {
+		p, live := t.conn.Progress()
+		if !live {
+			continue
+		}
+		out = append(out, Running{Seq: t.seq, Actor: t.actor, Server: t.call.Server, Op: t.call.Op, Object: t.call.Object,
+			Started: t.started, Messages: p.Messages, Answering: p.Answer != record.AnswerNone})
+	}
+	slices.SortFunc(out, func(a, b Running) int { return a.Started.Compare(b.Started) })
+	return out
 }
 
 // Track adds a decided request before it is forwarded and decides it

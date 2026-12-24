@@ -173,10 +173,15 @@ func (e *e2e) launch() *e2e {
 
 func (e *e2e) call(agent, body string) (int, string) {
 	e.t.Helper()
-	req, _ := http.NewRequest("POST", e.front+"/mcp/ci", strings.NewReader(body))
+	return e.callOn("ci", agent, body)
+}
+
+func (e *e2e) callOn(server, agent, body string) (int, string) {
+	e.t.Helper()
+	req, _ := http.NewRequest("POST", e.front+"/mcp/"+server, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
-	req.Header.Set("Authorization", "Bearer "+e.token(agent, "ci", time.Hour))
+	req.Header.Set("Authorization", "Bearer "+e.token(agent, server, time.Hour))
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		e.t.Fatal(err)

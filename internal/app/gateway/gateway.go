@@ -154,7 +154,7 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 		Effect: d.Effect, Rule: d.Rule, Reason: d.Reason, Enforced: d.Enforced, Forwarded: forward, Watch: d.Watch,
 	}
 	v := Verdict{Attempt: rec.Attempt, Message: m, Agent: actor.Agent,
-		tracked: tracked{call: call, attempt: rec.Attempt, started: now, allowed: d.Effect == policy.Allow, seen: seen, session: session,
+		tracked: tracked{call: call, attempt: rec.Attempt, started: now, allowed: d.Effect == policy.Allow, seen: seen, session: session, actor: actor,
 			token: identity.FromHeader(r.Authorization), claims: claims}}
 	if err := g.append(ctx, rec); err != nil {
 		if d.Enforced {

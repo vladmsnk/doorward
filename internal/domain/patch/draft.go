@@ -89,3 +89,13 @@ func compare(a, b string) int {
 	}
 	return 0
 }
+
+// Withdraw drafts a narrow patch that denies an agent everything on each
+// server, open streams included. It does not expire.
+func Withdraw(agent string, servers []string, issued time.Time) Patch {
+	p := Patch{Type: Type, Class: Narrow, Issued: issued.UTC().Format(time.RFC3339), Note: "Withdraws all access of " + agent}
+	for _, s := range servers {
+		p.Rules = append(p.Rules, policy.Rule{Agent: agent, Server: s, Ops: []string{policy.Any}, Effect: policy.Deny})
+	}
+	return p
+}
