@@ -100,6 +100,25 @@ func (d *Decision) Authenticated() bool {
 	return d.Reason != ReasonUnauthenticated && d.Reason != ReasonTokenRevoked
 }
 
+// Reasons of an enforced refusal that says nothing about the call.
+const (
+	// ReasonRulesStale: the rule set could not be refreshed, so a patch may
+	// be missing (F-13).
+	ReasonRulesStale = "rules_stale"
+	// ReasonUnreachable: nobody could say whether the token still stands
+	// (F-15).
+	ReasonUnreachable = "provider_unreachable"
+	// ReasonResume: the agent asked for the rest of an answer
+	// (Last-Event-ID) that was stopped.
+	ReasonResume = "resume_after_stop"
+)
+
+// AboutTheCall is false for a call refused whatever it was, which any
+// agent may retry: no sign of misuse.
+func (d *Decision) AboutTheCall() bool {
+	return d.Reason != ReasonRulesStale && d.Reason != ReasonUnreachable && d.Reason != ReasonResume
+}
+
 type Outcome struct {
 	Head
 	Attempt string `json:"attempt"`

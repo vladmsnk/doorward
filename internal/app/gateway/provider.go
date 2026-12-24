@@ -35,10 +35,6 @@ func (Withdrawn) Error() string { return "gateway: the identity provider withdre
 
 var ErrProviderUnreachable = errors.New("gateway: the identity provider does not answer")
 
-// ReasonUnreachable: enforce mode refused a call because nobody could say
-// whether its token still stands (F-15).
-const ReasonUnreachable = "provider_unreachable"
-
 // WhyRevoked tells an agent that the identity provider ended its request.
 const WhyRevoked = "revoked"
 

@@ -462,7 +462,7 @@ func TestAStoppedAnswerCannotBeResumed(t *testing.T) {
 	if v := ask("s-1", true); v.Forward || v.Status != 403 {
 		t.Fatalf("resumed: %+v", v)
 	}
-	if d := lastDecision(t, f.store); d.Reason != ReasonResume || d.Effect != policy.Deny || d.Forwarded {
+	if d := lastDecision(t, f.store); d.Reason != record.ReasonResume || d.Effect != policy.Deny || d.Forwarded {
 		t.Fatalf("%+v", d)
 	}
 	for name, v := range map[string]Verdict{"a new stream": ask("s-1", false), "another session": ask("s-2", true), "no session": ask("", true)} {

@@ -66,7 +66,7 @@ func Find(recs []record.Decision, s *policy.State, now time.Time, c Config, cove
 	var es []entry
 	for _, d := range recs {
 		at, err := time.Parse(record.TimeLayout, d.TS)
-		if err != nil || d.Tier == catalog.Protocol || !d.Readable || d.Actor.Agent == "" || !Attributable(d) {
+		if err != nil || d.Tier == catalog.Protocol || !d.Readable || d.Actor.Agent == "" || !Attributable(d) || !d.AboutTheCall() {
 			continue
 		}
 		es = append(es, entry{d, at})

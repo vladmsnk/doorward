@@ -82,7 +82,7 @@ func TestNewCallsAndTheProvider(t *testing.T) {
 		{"withdrawn, observe mode", policy.Observe, "good", time.Hour, gone, 401, record.ReasonTokenRevoked, "asserted"},
 		{"withdrawn by an event at its last second", policy.Enforce, "good", time.Second, Withdrawn{Event: "e", At: t0}, 401, record.ReasonTokenRevoked, "asserted"},
 		{"not active because it expired", policy.Enforce, "good", time.Second, gone, 401, record.ReasonUnauthenticated, "asserted"},
-		{"no answer", policy.Enforce, "good", time.Hour, ErrProviderUnreachable, 503, ReasonUnreachable, "verified"},
+		{"no answer", policy.Enforce, "good", time.Hour, ErrProviderUnreachable, 503, record.ReasonUnreachable, "verified"},
 		{"no answer, observe mode", policy.Observe, "good", time.Hour, ErrProviderUnreachable, 0, policy.ReasonAllowed, "verified"},
 		{"a provider cannot vouch for a forged token (W-6)", policy.Enforce, "forged", time.Hour, nil, 401, record.ReasonUnauthenticated, "asserted"},
 	}

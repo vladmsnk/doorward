@@ -208,7 +208,7 @@ func TestStaleRulesFailClosed(t *testing.T) {
 	}
 	f.state.Modes["ci"] = policy.Enforce
 	v := f.g.Decide(context.Background(), Request{Server: "ci", HTTPMethod: "POST", Body: []byte(build("run-tests"))})
-	if v.Forward || v.Status != 503 || lastDecision(t, f.store).Reason != ReasonRulesStale {
+	if v.Forward || v.Status != 503 || lastDecision(t, f.store).Reason != record.ReasonRulesStale {
 		t.Fatalf("enforce mode must refuse while the rule set is stale (F-13): %+v", v)
 	}
 	a := setup(t, fakeVerifier{})

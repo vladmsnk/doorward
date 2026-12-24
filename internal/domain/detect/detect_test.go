@@ -101,6 +101,22 @@ func TestForgedAndRevokedIdentitiesAreIgnored(t *testing.T) {
 	}
 }
 
+// TestAnOutageIsNoProbing (W-2): an agent that retries while doorward
+// refuses everybody has done nothing a patch should answer, least of all
+// one that ends its running requests.
+func TestAnOutageIsNoProbing(t *testing.T) {
+	for _, reason := range []string{"provider_unreachable", "rules_stale", "resume_after_stop"} {
+		var l log
+		l.add(200, time.Minute, "deploy-bot", "triggerBuild", catalog.Critical, policy.Deny)
+		for i := range l.recs {
+			l.recs[i].Reason, l.recs[i].Enforced, l.recs[i].Actor.Grade = reason, true, "verified"
+		}
+		for _, f := range Find(l.recs, granted(), now, Defaults(), nil) {
+			t.Errorf("%s: %s proposes %+v", reason, f.Kind, f.Patch.Rules)
+		}
+	}
+}
+
 func TestCriticalOnlyWhenConfirmed(t *testing.T) {
 	var l log
 	l.add(1, time.Minute, "report-bot", "replayBuild", catalog.Critical, policy.Deny)

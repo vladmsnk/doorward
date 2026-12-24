@@ -31,14 +31,6 @@ type Verifier interface {
 	Verify(ctx context.Context, server, token string) (identity.Claims, error)
 }
 
-// ReasonRulesStale: enforce mode refused a call because the rule set could
-// not be refreshed, so a patch may be missing (F-13).
-const ReasonRulesStale = "rules_stale"
-
-// ReasonResume: the agent asked for the rest of a stream (Last-Event-ID)
-// after a request of its session was stopped.
-const ReasonResume = "resume_after_stop"
-
 const (
 	appendDeadline = 2 * time.Second
 	maxSessions    = 10000
@@ -137,15 +129,15 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 	}
 	session := sessionKey(r, actor.Agent)
 	if d.Enforced && d.Effect == policy.Allow && r.Resume && g.running.hadStop(session) {
-		d = policy.Decision{Effect: policy.Deny, Reason: ReasonResume, Enforced: true}
+		d = policy.Decision{Effect: policy.Deny, Reason: record.ReasonResume, Enforced: true}
 	}
 	stale := authErr == nil && d.Enforced && g.rules.Err() != nil
 	unreachable = unreachable && d.Enforced
 	switch {
 	case stale:
-		d = policy.Decision{Effect: policy.Deny, Reason: ReasonRulesStale, Enforced: true}
+		d = policy.Decision{Effect: policy.Deny, Reason: record.ReasonRulesStale, Enforced: true}
 	case unreachable:
-		d = policy.Decision{Effect: policy.Deny, Reason: ReasonUnreachable, Enforced: true}
+		d = policy.Decision{Effect: policy.Deny, Reason: record.ReasonUnreachable, Enforced: true}
 	}
 	forward := authErr == nil && (!d.Enforced || d.Effect == policy.Allow)
 	rec := &record.Decision{
