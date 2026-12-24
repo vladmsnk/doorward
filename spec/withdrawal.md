@@ -22,6 +22,38 @@ changed catalog; a rule set or a provider that cannot be reached (W-2).
 
 A request is running from before it is forwarded until its answer ended.
 
+### A request without a connection
+
+Before 2026-07-28 a closed connection is no cancel: the tool server works
+on, and the agent fetches the rest of the answer with `GET` and
+`Last-Event-ID`. So such a request runs on when its connection ended
+without its answer and either
+
+- the connection broke, or the agent hung up, or
+- the agent was given an event id.
+
+It runs until its answer was fetched, it is stopped, or an hour has passed
+since its last connection ended. At most 10,000 such requests are kept,
+the latest. A cancel the agent sends itself changes nothing, as a tool
+server may ignore it.
+
+A `GET` that names an event belongs to the request that event is of:
+
+| The event | The `GET` |
+|---|---|
+| Of a request that runs | Is forwarded, and ends with that request |
+| Of a stopped request | `403`, reason `resume_after_stop` |
+| Of an answer or stream that ended | Is forwarded |
+| Unknown, and a request of the session was stopped | `403`, reason `resume_after_stop` |
+| Unknown otherwise | Is forwarded, and ends with any running request of the session |
+
+Events are looked up in the session, then among the agent's requests to
+that server. A request without a session has all of the agent's requests
+to the server without one as its session. The refusals hold in enforce
+mode. Of each answer the last 100 event ids are kept; of ended and of
+stopped requests the last 10,000 each. A new stream and a new request are
+not affected.
+
 | Cause | Stops a running request when |
 |---|---|
 | `patch` | It was decided `allow`, its server is in enforce mode now, and the new rule set denies it |
@@ -56,7 +88,7 @@ In this order, for each request on its own, with no lock held:
 
 | Step | Limit |
 |---|---|
-| 1. Close the connection to the tool server. Nothing more of its answer reaches the agent | At once |
+| 1. Close the connections to the tool server that carry its answer. Nothing more of it reaches the agent | At once |
 | 2. Tell the tool server, if its MCP version needs telling | 1 s |
 | 3. Append the `stop` record; when that fails, keep it and retry (F-14) | |
 | 4. Answer the agent, naming the record | 2 s after 2, also when the record is not written yet |
@@ -84,6 +116,7 @@ event or a token, words shared with an MCP proposal for ended streams.
 | In an event stream | The same result or error as a last event, then the end |
 | In an event stream of `subscriptions/listen` | `notifications/cancelled` naming that request, then the end |
 | In an event stream opened with `GET` | The end |
+| In a `GET` that fetches the rest of a stopped answer | The stopped request's result or error, as a last event |
 | In any other answer | The connection is broken off, so that a cut answer cannot pass for a whole one |
 
 An event that was passed on in part is ended with the event name `cut`,
@@ -92,16 +125,6 @@ be added to and is broken off.
 
 While the record cannot be written the text says `record pending, attempt
 <attempt>` instead.
-
-### Resuming
-
-Before 2026-07-28 a client may reopen a broken stream with `GET` and
-`Last-Event-ID` and receive what it missed. After a stop, the gateway
-refuses such a `GET` in the same session with `403`, reason
-`resume_after_stop`, for as long as the server is in enforce mode and
-this instance remembers the stop (the last 10,000 sessions). Without a
-session the refusal covers the agent on that server. Opening a new
-stream and sending a new request are not affected.
 
 ## Streams
 
@@ -138,4 +161,5 @@ A1 to A15 of the task: a call stopped by a deny and by a revoke, on this
 and another instance, in the gap between deciding and forwarding, with
 the journal down; calls that must survive token expiry, grant expiry and
 1,000 unrelated patches; the cancel per MCP version; events forged,
-misaddressed and repeated; streams.
+misaddressed and repeated; streams; an answer fetched in parts, by the
+right event, an invented one and from another session.

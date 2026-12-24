@@ -61,7 +61,7 @@ type Gateway struct {
 // verified.
 func New(j *journal.Journal, cat *catalog.Catalog, rules Rules, verifier Verifier, now func() time.Time, newID func() string) *Gateway {
 	return &Gateway{j: j, cat: cat, rules: rules, verifier: verifier, now: now, newID: newID, sessions: map[string]string{},
-		running: running{calls: map[string]*tracked{}, stopped: map[string]bool{}}}
+		running: running{calls: map[string]*tracked{}}}
 }
 
 // AlwaysEnforce puts servers in enforce mode whatever the rule set says,
@@ -82,8 +82,9 @@ type Request struct {
 	Authorization string
 	UserAgent     string
 	SessionID     string
-	// Resume is set on a GET that names the last event it has.
-	Resume bool
+	// Resume is set on a GET that names the last event it has, LastEvent.
+	Resume    bool
+	LastEvent string
 }
 
 // Verdict says what the adapter does next.
@@ -100,8 +101,12 @@ type Verdict struct {
 	Seq              int64
 	// Agent is the actor's agent, passed to doorward's own tool server.
 	Agent string
+	// Events takes the ids of the events the agent is given. Rest are the
+	// requests whose answer this one may carry on.
+	Events *EventIDs
+	Rest   []Connection
 
-	tracked tracked
+	tracked *tracked
 }
 
 // Decide reads, attributes, decides and records one request.
@@ -127,9 +132,13 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 	} else {
 		d = policy.Decide(call, state, now)
 	}
-	session := sessionKey(r, actor.Agent)
-	if d.Enforced && d.Effect == policy.Allow && r.Resume && g.running.hadStop(session) {
-		d = policy.Decision{Effect: policy.Deny, Reason: record.ReasonResume, Enforced: true}
+	here := place{r.Server, r.SessionID, actor.Agent}
+	var rest []*tracked
+	if r.Resume && d.Effect == policy.Allow {
+		var stopped bool
+		if rest, stopped = g.running.restOf(here, r.LastEvent); stopped && d.Enforced {
+			d = policy.Decision{Effect: policy.Deny, Reason: record.ReasonResume, Enforced: true}
+		}
 	}
 	stale := authErr == nil && d.Enforced && g.rules.Err() != nil
 	unreachable = unreachable && d.Enforced
@@ -145,9 +154,12 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 		Readable: m.Readable, Unreadable: m.Unreadable, Actor: actor, Args: m.ArgsRecord, Rules: state.Version,
 		Effect: d.Effect, Rule: d.Rule, Reason: d.Reason, Enforced: d.Enforced, Forwarded: forward, Watch: d.Watch,
 	}
-	v := Verdict{Attempt: rec.Attempt, Message: m, Agent: actor.Agent,
-		tracked: tracked{call: call, attempt: rec.Attempt, started: now, allowed: d.Effect == policy.Allow, seen: seen, session: session, actor: actor,
-			token: identity.FromHeader(r.Authorization), claims: claims}}
+	v := Verdict{Attempt: rec.Attempt, Message: m, Agent: actor.Agent, Events: &EventIDs{}}
+	v.tracked = &tracked{call: call, attempt: rec.Attempt, started: now, allowed: d.Effect == policy.Allow, seen: seen, place: here, actor: actor,
+		token: identity.FromHeader(r.Authorization), claims: claims, answers: answers(m), events: v.Events, rest: rest}
+	for _, t := range rest {
+		v.Rest = append(v.Rest, t.conn)
+	}
 	if err := g.append(ctx, rec); err != nil {
 		if d.Enforced {
 			return Verdict{Status: 503, Body: []byte("doorward: journal unavailable\n"), Attempt: rec.Attempt, Message: m}
@@ -170,15 +182,6 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 		v.Status, v.Body = message.Refusal(m, d.Reason, v.Seq)
 	}
 	return v
-}
-
-// sessionKey is where a stopped answer could be resumed: the session, or
-// all of the agent's requests to the server when it names none.
-func sessionKey(r Request, agent string) string {
-	if r.SessionID != "" {
-		return r.Server + "\x00" + r.SessionID
-	}
-	return r.Server + "\x00\x00" + agent
 }
 
 func (g *Gateway) tier(s *policy.State, server string, m message.Message) (tier, object string, has, invalid bool) {
@@ -304,12 +307,15 @@ type Outcome struct {
 	SessionID string
 	// ToolList is the JSON-RPC answer to a tools/list request, if read.
 	ToolList []byte
+	// GoesOn: the connection ended without the answer, and the tool server
+	// may work on.
+	GoesOn bool
 }
 
 // Done records the outcome of a forwarded request and what it taught
 // about the server.
 func (g *Gateway) Done(ctx context.Context, server string, v Verdict, o Outcome) {
-	g.running.remove(v.Attempt)
+	g.running.done(v.tracked, o.GoesOn, g.now())
 	if v.Message.ClientName != "" && o.SessionID != "" {
 		g.remember(o.SessionID, v.Message.ClientName)
 	}

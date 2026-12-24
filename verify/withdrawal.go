@@ -60,7 +60,7 @@ func (h *history) patch(n *node) {
 var allowed = map[string][]string{
 	"action":     {"stopped", "would_stop"},
 	"cause":      {"patch", "event", "token"},
-	"connection": {"closed", "never_opened", "left_open"},
+	"connection": {"closed", "never_opened", "left_open", "not_open"},
 	"cancel":     {"sent", "failed", "not_needed"},
 	"answer":     {"none", "partial", "complete"},
 }

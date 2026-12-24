@@ -50,13 +50,14 @@ running requests ([withdrawal.md](withdrawal.md)).
 | Journal down | `503` |
 | No valid token, or a withdrawn one, issuer configured | `401` (identity.md) |
 | Provider not answering for 30 s, enforce mode | `503` (F-15) |
-| `GET` with `Last-Event-ID` after a stop in the session | `403` (withdrawal.md) |
+| `GET` for the rest of a stopped answer | `403` (withdrawal.md) |
 
 ## Headers
 
 | Header | Upstream gets |
 |---|---|
 | `Authorization` | Observe, or no credential configured: the agent's, unchanged (I-10). Enforce with a credential configured: removed, replaced by the configured credential |
+| `Accept-Encoding` (proposed) | `identity` on a `GET` and on a request that may need a cancel (withdrawal.md): doorward has to read their event ids. Else unchanged |
 | Every other header | Unchanged |
 | Hop-by-hop headers | Removed (RFC 9110 section 7.6.1) |
 | `X-Doorward-Internal`, `X-Doorward-Agent` | Removed from the request; set by the gateway for its own tool server only |

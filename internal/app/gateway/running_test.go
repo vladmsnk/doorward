@@ -511,7 +511,7 @@ func checkAThousand(t *testing.T) (checked, closed, added time.Duration) {
 		start := time.Now()
 		f.g.running.mark()
 		f.g.Track(v, c)
-		f.g.running.remove(v.Attempt)
+		f.g.running.remove(v.tracked)
 		costs = append(costs, time.Since(start))
 	}
 	slices.Sort(costs)

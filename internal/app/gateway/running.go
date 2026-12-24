@@ -15,10 +15,11 @@ import (
 )
 
 // Connection is one forwarded request, held by the adapter that forwards
-// it. No method may wait for the agent.
+// it, until its answer ended. No method may wait for the agent.
 type Connection interface {
-	// Close cuts the connection to the tool server, after which nothing
-	// more of the answer is passed on. False: the request had ended.
+	// Close cuts the connections to the tool server that carry the answer,
+	// after which nothing more of it is passed on. False: the request had
+	// ended.
 	Close() (Progress, bool)
 	// Cancel tells the tool server to stop, if its MCP version needs
 	// telling, and returns one of record's Cancel values.
@@ -35,6 +36,8 @@ type Progress struct {
 	Connection string
 	Answer     string
 	Messages   int64
+	// Waiting: no connection carries the answer now.
+	Waiting bool
 }
 
 // Stopped is what the agent of a stopped request is told. Seq is 0 while
@@ -59,14 +62,26 @@ type tracked struct {
 	// seen counts the rule changes known before the rule set was read.
 	seen int64
 	// seq is the decision record, 0 when none was written.
-	seq     int64
-	session string
-	actor   record.Actor
-	token   string
-	claims  identity.Claims
+	seq    int64
+	place  place
+	actor  record.Actor
+	token  string
+	claims identity.Claims
+	// answers: it gets an answer of its own, some of whose events the
+	// agent has.
+	answers bool
+	events  *EventIDs
+	// rest are the requests whose answer this one may carry on.
+	rest []*tracked
 
 	conn            Connection
 	stopped, warned bool
+	// waiting: its connection ended at left without its answer. fetching
+	// counts the requests that carry it on. lapsed: it waited too long.
+	// over: its connection was closed by a stop.
+	waiting, lapsed, over bool
+	left                  time.Time
+	fetching              int
 }
 
 // maxChanges bounds the rule changes kept for requests that were decided
@@ -81,15 +96,9 @@ type running struct {
 	calls   map[string]*tracked
 	changes []policy.Change
 	seen    int64
-	// stopped holds the last sessions that had a stop.
-	stopped map[string]bool
-	order   []string
-}
-
-func (r *running) hadStop(session string) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.stopped[session]
+	// stopped and finished are the last requests that ended so. Of the
+	// finished only those that gave event ids.
+	stopped, finished []past
 }
 
 func (r *running) mark() int64 {
@@ -103,48 +112,46 @@ func (r *running) add(t *tracked) []policy.Change {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.calls[t.attempt] = t
+	for _, o := range t.rest {
+		o.fetching++
+	}
 	missed := min(r.seen-t.seen, int64(len(r.changes)))
 	return r.changes[int64(len(r.changes))-missed:]
 }
 
-func (r *running) remove(attempt string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	delete(r.calls, attempt)
-}
-
 // changed keeps new rule changes and returns the requests running now.
-func (r *running) changed(cs []policy.Change) []*tracked {
+func (r *running) changed(cs []policy.Change, now time.Time) []*tracked {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.seen += int64(len(cs))
 	kept := append(append([]policy.Change{}, r.changes...), cs...)
 	r.changes = kept[max(0, len(kept)-maxChanges):]
-	return r.list()
+	return r.list(now)
 }
 
 // byToken groups the running requests by their token.
-func (r *running) byToken() map[string][]*tracked {
+func (r *running) byToken(now time.Time) map[string][]*tracked {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	out := map[string][]*tracked{}
-	for _, t := range r.calls {
+	for _, t := range r.list(now) {
 		out[t.token] = append(out[t.token], t)
 	}
 	return out
 }
 
-func (r *running) all() []*tracked {
+func (r *running) all(now time.Time) []*tracked {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.list()
+	return r.list(now)
 }
 
-func (r *running) list() []*tracked {
-	out := make([]*tracked, 0, len(r.calls))
-	for _, t := range r.calls {
-		out = append(out, t)
-	}
+// list is oldest first: a request comes before those that carry on its
+// answer.
+func (r *running) list(now time.Time) []*tracked {
+	r.expire(now)
+	out := slices.Collect(maps.Values(r.calls))
+	slices.SortFunc(out, func(a, b *tracked) int { return a.started.Compare(b.started) })
 	return out
 }
 
@@ -159,21 +166,13 @@ func (r *running) once(t *tracked, stop bool) bool {
 	}
 	if stop {
 		t.stopped = true
-		if !r.stopped[t.session] {
-			r.stopped[t.session] = true
-			r.order = append(r.order, t.session)
-		}
-		if len(r.order) > maxSessions {
-			delete(r.stopped, r.order[0])
-			r.order = r.order[1:]
-		}
 	} else {
 		t.warned = true
 	}
 	return true
 }
 
-// Running is one request being forwarded.
+// Running is one request that has no whole answer yet.
 type Running struct {
 	Seq      int64
 	Actor    record.Actor
@@ -182,22 +181,22 @@ type Running struct {
 	Object   string
 	Started  time.Time
 	Messages int64
-	// Answering: the answer has begun.
-	Answering bool
+	// Answering: the answer has begun. Waiting: no connection is open.
+	Answering, Waiting bool
 }
 
-// Running lists the requests this instance is forwarding, oldest first.
+// Running lists the requests this instance has forwarded and not answered
+// yet, oldest first.
 func (g *Gateway) Running() []Running {
 	var out []Running
-	for _, t := range g.running.all() {
+	for _, t := range g.running.all(g.now()) {
 		p, live := t.conn.Progress()
 		if !live {
 			continue
 		}
 		out = append(out, Running{Seq: t.seq, Actor: t.actor, Server: t.call.Server, Op: t.call.Op, Object: t.call.Object,
-			Started: t.started, Messages: p.Messages, Answering: p.Answer != record.AnswerNone})
+			Started: t.started, Messages: p.Messages, Answering: p.Answer != record.AnswerNone, Waiting: p.Waiting})
 	}
-	slices.SortFunc(out, func(a, b Running) int { return a.Started.Compare(b.Started) })
 	return out
 }
 
@@ -207,12 +206,12 @@ func (g *Gateway) Running() []Running {
 func (g *Gateway) Track(v Verdict, c Connection) {
 	t := v.tracked
 	t.conn = c
-	if missed := g.running.add(&t); len(missed) > 0 {
-		g.recheck([]*tracked{&t}, missed)
+	if missed := g.running.add(t); len(missed) > 0 {
+		g.recheck([]*tracked{t}, missed)
 	}
 	if g.provider != nil {
 		if w, ok := g.provider.Covered(t.claims); ok {
-			g.stopForToken(&t, w)
+			g.stopForToken(t, w)
 		}
 	}
 }
@@ -220,7 +219,7 @@ func (g *Gateway) Track(v Verdict, c Connection) {
 // RulesChanged decides every running request again. The changes are in
 // the order they were accepted. It does not wait for the stops.
 func (g *Gateway) RulesChanged(changes []policy.Change) {
-	g.recheck(g.running.changed(changes), changes)
+	g.recheck(g.running.changed(changes, g.now()), changes)
 }
 
 func (g *Gateway) recheck(calls []*tracked, changes []policy.Change) {
@@ -272,6 +271,9 @@ func (g *Gateway) stop(t *tracked, enforced bool, why string, rec record.Stop, w
 	}
 	if !live {
 		return
+	}
+	if enforced {
+		g.running.ended(t)
 	}
 	at := g.now()
 	rec.Attempt, rec.Action, rec.Cancel = t.attempt, record.WouldStop, record.CancelNotNeeded

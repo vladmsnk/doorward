@@ -77,7 +77,7 @@ func setup(t *testing.T) rig {
 		Withdrawn: record.Time(t0), At: record.Time(t0), MS: 42, Connection: record.ConnClosed, Cancel: record.CancelSent, Answer: record.AnswerNone})
 	running := func() []gateway.Running {
 		return []gateway.Running{
-			{Seq: 2, Actor: record.Actor{Agent: `"><img src=x onerror=alert(1)>`}, Server: "ci", Op: "<script>alert(1)</script>", Object: "<script>alert(1)</script>", Started: t0.Add(-90 * time.Second)},
+			{Seq: 2, Actor: record.Actor{Agent: `"><img src=x onerror=alert(1)>`}, Server: "ci", Op: "<script>alert(1)</script>", Object: "<script>alert(1)</script>", Started: t0.Add(-90 * time.Second), Waiting: true},
 			{Server: "ci", Op: "tail_log", Started: t0, Messages: 7, Answering: true},
 		}
 	}
@@ -134,7 +134,7 @@ func TestEveryPageRendersAndEscapes(t *testing.T) {
 	if _, body := get(t, r.srv.URL+"/verify", true); !strings.Contains(body, "All 4 records verify") {
 		t.Fatal(body)
 	}
-	if _, body := get(t, r.srv.URL+"/running", true); !strings.Contains(body, "1m30s") || !strings.Contains(body, "no answer yet") || !strings.Contains(body, "not written") || !strings.Contains(body, `<td class="n">7</td>`) {
+	if _, body := get(t, r.srv.URL+"/running", true); !strings.Contains(body, "1m30s") || !strings.Contains(body, "no answer yet, no open connection") || !strings.Contains(body, "not written") || !strings.Contains(body, `<td class="n">7</td>`) {
 		t.Fatal(body)
 	}
 	if _, body := get(t, r.srv.URL+"/export", true); strings.Count(body, "\n") != 4 {

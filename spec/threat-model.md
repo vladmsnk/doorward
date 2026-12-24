@@ -42,7 +42,7 @@
 | T-14 | Credential leaks into records or logs | Never recorded; tests search records and logs | None |
 | T-15 | Work goes on after access is withdrawn: a long call, or one that slips between the decision and forwarding | Running requests are decided again on every rule change and event, tracked before they are forwarded (W-1) | The tool server may ignore the closed connection and the cancel |
 | T-16 | A forged, misaddressed or replayed security event stops legitimate work | Fetched only from the configured provider; signature, type, issuer, audience and shape checked; each `jti` counts once (W-6) | Whoever holds the provider's signing key |
-| T-17 | A stopped agent fetches the rest of the answer with `Last-Event-ID` | Refused in a session that had a stop | Through another instance, which does not know of the stop; the tool server decides |
+| T-17 | A stopped agent fetches the rest of the answer with `Last-Event-ID` | A `GET` belongs to the request whose event it names; refused when that was stopped, ended when it is stopped | Through another instance, or after a restart, where the request is not known; an answer older than an hour; the tool server decides |
 | T-18 | A stop leaves no trace: the journal is down, or the agent stalls its connection | The record is kept and retried, `/healthz` answers 503, and nothing waits for the agent (W-4) | Killing the process before the record is written (F-18) |
 | T-19 | Calls with a revoked token are used as evidence against the agent that owned it | `token_revoked` counts like `unauthenticated`: never evidence (R-9) | None |
 | T-20 | An event token passes for an access token, or the reverse | Event tokens need `typ` `secevent+jwt` and no `exp`; access tokens need `exp`; audiences differ | None |

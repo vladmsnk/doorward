@@ -185,6 +185,7 @@ const (
 	ConnClosed      = "closed"
 	ConnNeverOpened = "never_opened"
 	ConnLeftOpen    = "left_open"
+	ConnNotOpen     = "not_open"
 
 	CancelSent      = "sent"
 	CancelFailed    = "failed"

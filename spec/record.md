@@ -107,7 +107,7 @@ Written when a `tools/list` answer differs from the server's last one.
 | `withdrawn` | string | When the withdrawal was accepted: the `ts` of the patch record; when the event was accepted; when the provider's answer arrived |
 | `at` | string | When doorward stopped the request, or would have |
 | `ms` | integer | Milliseconds from `withdrawn` to `at`, at least 0 |
-| `connection` | string | What doorward did with its connection to the tool server: `closed`; `never_opened` when the request was stopped before it was forwarded; `left_open` for `would_stop` |
+| `connection` | string | What doorward did with its connection to the tool server: `closed`; `never_opened` when the request was stopped before it was forwarded; `not_open` when the request ran on without one (withdrawal.md); `left_open` for `would_stop` |
 | `cancel` | string | `sent`: the tool server took the cancel message; `failed`: it did not; `not_needed`: none was due (withdrawal.md) |
 | `answer` | string | What the agent had of the tool server's answer: `none`, `partial`, `complete` |
 | `messages` | integer | Whole messages of an event stream passed on before the stop; 0 for any other answer |

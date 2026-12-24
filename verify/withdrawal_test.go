@@ -93,6 +93,17 @@ func TestStopRecordCannotBeChangedOrRemoved(t *testing.T) {
 	}
 }
 
+// TestStopOfARequestWithoutAConnection: it ran on after its connection
+// ended.
+func TestStopOfARequestWithoutAConnection(t *testing.T) {
+	lines := golden(t, withdrawals)
+	i := lineWith(t, lines, `"cancel":"sent"`)
+	lines[i] = strings.Replace(lines[i], `"connection":"closed"`, `"connection":"not_open"`, 1)
+	if _, err := run(reseal(t, lines, 0)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSignalThatNamesNobody(t *testing.T) {
 	lines := golden(t, withdrawals)
 	i := lineWith(t, lines, `"jti":"evt-1"`)

@@ -77,7 +77,7 @@ func (g *Gateway) CheckTokens(ctx context.Context) error {
 	var mu sync.Mutex
 	var failed error
 	slots := make(chan struct{}, maxAsking)
-	for token, calls := range g.running.byToken() {
+	for token, calls := range g.running.byToken(g.now()) {
 		slots <- struct{}{}
 		wg.Go(func() {
 			defer func() { <-slots }()
@@ -125,7 +125,7 @@ func (g *Gateway) stopForToken(t *tracked, w Withdrawn) {
 // The caller must know the event before, so that Covered finds it for a
 // request that is not tracked yet.
 func (g *Gateway) StopCovered(covers func(identity.Claims) bool, w Withdrawn) {
-	for _, t := range g.running.all() {
+	for _, t := range g.running.all(g.now()) {
 		if covers(t.claims) {
 			g.stopForToken(t, w)
 		}
