@@ -22,6 +22,9 @@ or schema exists it was used instead.
 | Delegation | RFC 8693 `act`, RFC 9068 `client_id`, OIDC `azp` | Actor order | `identity` `TestActorOrder` |
 | Audience per server | RFC 8707 resource indicators | A token for one server refused on another | `jwks` test, e2e `TestEnforceWithVerifiedIdentity` |
 | Protected resource metadata | RFC 9728 | `resource`, `authorization_servers`, `bearer_methods_supported`; `WWW-Authenticate: Bearer resource_metadata=…`, `error="invalid_token"` (RFC 6750) | `httpgw` `TestUnauthenticatedGets401AndMetadata`, e2e |
+| Cancelling a request | MCP 2025-06-18 and 2025-11-25 cancellation: `notifications/cancelled` with `requestId`, never for `initialize`; 2026-07-28: the closed stream is the signal | The cancellation and transport texts and `schema.ts` of each version | `httpgw` `TestA9CancelPerVersion` |
+| Security events | RFC 8417 (SET), RFC 8936 (poll), RFC 8935 error codes, RFC 9493 subjects, Shared Signals Framework 1.0, CAEP, RISC | The published texts; Keycloak 26.8.4 with `--features=ssf` | `identity` `TestEventsRefused`, `FuzzVerifyEvent`, `ssf` tests, e2e `TestA10…`, `TestA11…`, `TestKeycloakEvents` |
+| Token checks | RFC 7662 introspection | Keycloak 26.8.4 | `introspect` and `standing` tests, e2e `TestA10RevokedTokenStopsTheCall`, `TestKeycloakTokenChecks` |
 | Patch signature | RFC 7515 compact JWS, RFC 8037 EdDSA | Changed payload, unknown key, wrong key, non-canonical payload, `alg: none` | `patch` `TestSignatures` |
 | Signing keys | RFC 8037 OKP JWK | `doorward keygen`, `patch sign` | e2e |
 | Hop-by-hop headers | RFC 9110 section 7.6.1 | `Connection` and the fields it names are dropped | `httpgw` `TestForwardsExactBytesAndHeaders` |
@@ -63,7 +66,10 @@ What doorward adds where Shirudo has none:
 | Catalog from the CI profile; grant by job | e2e `TestEndToEndObserveThenRules` |
 | Enforcement with verified identity, credential injection, refusals | e2e `TestEnforceWithVerifiedIdentity` |
 | Guardian proposal through the gateway, signed, effective | e2e `TestGuardianProposesThroughTheGateway` |
-| The seven MVP checks in containers | `make demo` |
+| The seven MVP checks, and two withdrawals during a running build, in containers | `make demo` |
+| A running call stopped by a deny, by a revoke, by another instance's patch, by an event, by a token check; with the time from withdrawal to stop | e2e `TestA1…` to `TestA3…`, `TestA8…`, `TestA10…` |
+| Calls that must not be stopped: expired token, expired grant, unrelated patches, bad events | e2e `TestA5…`, `TestA6…`, `TestA11…`; `gateway` `TestA7UnrelatedPatchesStopNothing` |
+| A changed, removed or invented `stop` record is caught | `verify` tests |
 | A rewritten journal is caught | `verify` tests, `rules` `TestTamperedJournalStopsLoading` |
 | Concurrent writers keep one chain; the database refuses changes | `pg` tests |
 

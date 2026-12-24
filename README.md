@@ -69,9 +69,27 @@ are checked, recorded, and then take effect.
 | 2. Grant | A person | `doorward baseline draft` turns observed use into a draft grant; review, sign, submit |
 | 3. Enforce | A person | Switches a server from observe to enforce mode |
 | 4. React | Guardian, then a person | The guardian spots bursts, probing and critical attempts, proposes a deny that expires; a person signs it |
+| 5. Withdraw | A person, or the identity provider | New calls are refused and running ones stopped; each stop is a record with its cause and time |
 
 What no rule allows is denied, a deny beats an allow, and an operation
 nobody confirmed counts as critical.
+
+## When access is withdrawn
+
+On a server in enforce mode doorward stops the work that lost its right:
+it closes the connection to the tool server, sends the cancel message of
+MCP versions that need one, tells the agent, and writes a `stop` record.
+
+| Withdrawn by | Running calls stopped within |
+|---|---|
+| A signed patch, on the instance that accepted it | 1 s |
+| A signed patch, on every other instance | 3 s |
+| The identity provider: session ended, account disabled or deleted, token revoked | 5 s |
+
+- `doorward patch withdraw --agent NAME` drafts one patch for every server, ready to sign.
+- `doorward withdrawal RECORD` and the Withdrawals page report who, when, what stopped and how fast, and what was not stopped.
+- A token, grant or guardian patch that merely expires stops nothing that is running.
+- A tool server may ignore the closed connection and the cancel, and finish the work. The record says what doorward did, not what the server did.
 
 ## Guarantees
 
@@ -82,6 +100,7 @@ nobody confirmed counts as critical.
 | R-5 | The decision is recorded before the agent gets an answer; in enforce mode, no record means no call | Gateway tests with a failing journal |
 | R-6 | Rules change only through a recorded, signed patch | Rule set rebuilt and rechecked from the journal on every start |
 | R-7, R-8, R-9 | The guardian never widens access; its patches expire and name only agents in their evidence | Checker, rechecked on replay and by the verifier |
+| W-1 to W-6 (proposed) | Withdrawn access stops running work within a stated time, and only that work; every stop is recorded with its cause | Withdrawal tests, both verifiers |
 | I-7 | The journal is hash-chained; `doorward-verify`, which shares no code with doorward, checks an export | Independent module `verify/` |
 
 All invariants, formats and the threat model are in [spec/](spec/README.md).
@@ -96,7 +115,7 @@ make demo
 ```
 
 It starts PostgreSQL, a demo identity provider, a demo CI server
-and doorward, then runs seven checks:
+and doorward, then runs nine checks:
 
 | # | Attempt | Result |
 |---|---|---|
@@ -107,10 +126,13 @@ and doorward, then runs seven checks:
 | 5 | Calling the CI server directly, around doorward | The server refuses the agent's token |
 | 6 | A burst of 40 builds | The guardian proposes a deny; once signed it stops the next build, and it expires a minute later |
 | 7 | Other agents' normal work during all this | Goes on |
+| 8 | A signed withdrawal during a 20 s build | The build is aborted at the CI server; the agent's answer names the record |
+| 9 | The identity provider disables an agent during a build | The same; its token, not yet expired, is refused |
 
 It ends with the journal checked by `doorward-verify`. The pages are at
 **http://127.0.0.1:8081** (user `doorward`, password `demo`): calls,
-catalog, rules, proposals, verification, export.
+what is running, withdrawals, catalog, rules, proposals, verification,
+export.
 
 ## Deploy
 
@@ -131,6 +153,9 @@ catalog, rules, proposals, verification, export.
    }
    ```
 
+   To act on what the identity provider withdraws, add
+   `identity.events` and `identity.introspection`
+   ([docs/deploy.md](docs/deploy.md#withdrawals-at-the-identity-provider)).
    Set `DOORWARD_DATABASE_URL` (PostgreSQL 16), the credential variable,
    and `DOORWARD_UI_PASSWORD` if the pages listen beyond loopback.
 4. **Run** `doorward serve --config doorward.json` and point each agent's

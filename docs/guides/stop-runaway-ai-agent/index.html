@@ -30,7 +30,7 @@
       "url": "https://vladmsnk.github.io/doorward/guides/stop-runaway-ai-agent/",
       "mainEntityOfPage": "https://vladmsnk.github.io/doorward/guides/stop-runaway-ai-agent/",
       "datePublished": "2026-12-01",
-      "dateModified": "2026-12-01",
+      "dateModified": "2026-12-24",
       "author": {
         "@type": "Person",
         "name": "vladmsnk",
@@ -84,7 +84,7 @@
 <main>
 <p class="crumbs"><a href="../../">Doorward</a> › <a href="../../#guides">Guides</a></p>
 <h1>How to stop a runaway AI agent without revoking its token</h1>
-<p class="lead">Deny the one thing the agent is doing wrong, for a limited time, with a signed rule. In doorward a guardian reads the journal and proposes a deny that expires; a checker validates it and a person signs it. The deny takes effect within 2 seconds, and the agent's other work, and every other agent's, goes on.</p>
+<p class="lead">Deny the one thing the agent is doing wrong, for a limited time, with a signed rule. In doorward a guardian reads the journal and proposes a deny that expires; a checker validates it and a person signs it. The deny takes effect within 2 seconds, calls already running under that right are stopped within 3, and the agent's other work, and every other agent's, goes on.</p>
 <h2>Why not revoke the token</h2>
 <p>Revoking a token stops everything the agent does, including the work that was fine, and it takes a person who can reach the identity provider. A signed token that was already issued usually keeps verifying until it expires. A deny rule at the gateway is narrower and faster: it names one agent and one operation, applies within 2 seconds and removes itself.</p>
 <h2>What the guardian notices</h2>
@@ -98,11 +98,23 @@
 <ul><li><strong>An expiry.</strong> One hour by default, never longer than the limit set for the guardian's key.</li><li><strong>Evidence.</strong> The sequence numbers of the journal records behind it. The patch may name only agents that appear in them.</li><li><strong>A self-test.</strong> The offending call must be denied once the patch applies, and the agent's most frequent other allowed call must stay allowed. A patch that fails its own test is refused.</li></ul><p>A guardian key can never widen access, revoke a rule or change settings. The checker refuses such a patch with a machine-readable code, and the rule is rechecked every time the journal is replayed.</p>
 <h2>Run it</h2>
 <pre><code>doorward guardian --gateway https://doorward.example.com --token-env GUARDIAN_TOKEN</code></pre><p>The guardian is an ordinary agent: it reads the journal and proposes patches through doorward's own MCP tools, so its calls are decided and recorded like any other. A person reviews a proposal on the proposals page or with <code>doorward patch show</code>, and signs it with <code>doorward patch sign</code>.</p>
+<h2>What happens to calls that are already running</h2>
+<p>On a server in enforce mode, doorward decides every running call again when the rules change. A call that lost its right is stopped: doorward closes the connection to the tool server, sends <code>notifications/cancelled</code> to servers on MCP versions that need it, tells the agent, and writes a <code>stop</code> record that names the patch and the time it took. Calls that are still allowed are not touched, and a token or grant that merely expires stops nothing.</p>
+<div class="scroll"><table>
+<tr><th>Withdrawn by</th><th>Running calls stopped within</th></tr>
+<tr><td>A signed patch, on the instance that accepted it</td><td>1 second</td></tr>
+<tr><td>A signed patch, on another instance</td><td>3 seconds</td></tr>
+<tr><td>The identity provider: session ended, account disabled or deleted, token revoked</td><td>5 seconds</td></tr>
+</table></div><p>The record says what doorward did. It does not say that the tool server stopped: a server may ignore a closed connection and a cancel message, and finish the work.</p>
+<h2>How to withdraw everything from one agent</h2>
+<pre><code>doorward patch withdraw --config doorward.json --agent deploy-bot &gt; withdraw.json
+doorward patch sign --key you.jwk withdraw.json | doorward patch submit --config doorward.json
+doorward withdrawal --config doorward.json</code></pre><p>The first command drafts one deny for every server, the second signs and submits it, and the third lists the withdrawals with the number of calls each one stopped. With a record number it prints a report: who withdrew, when, what stopped and how fast, what was running and not stopped, and what the agent had finished in the hour before.</p>
 <h2>What it looks like</h2>
-<p>In <code>make demo</code> an agent starts 40 builds in a row. The guardian proposes to deny <code>deploy-bot</code> the operation <code>triggerBuild</code>; once signed, the next build is refused with <code>denied_by_rule</code> while the same agent still lists jobs and another agent still reads builds. The patch was issued with a one-minute lifetime, and a minute later the agent builds again without anyone lifting the deny.</p>
+<p>In <code>make demo</code> an agent starts 40 builds in a row. The guardian proposes to deny <code>deploy-bot</code> the operation <code>triggerBuild</code>; once signed, the next build is refused with <code>denied_by_rule</code> while the same agent still lists jobs and another agent still reads builds. The patch was issued with a one-minute lifetime, and a minute later the agent builds again without anyone lifting the deny. The demo then withdraws access during a 20-second build, once with a signed patch and once at the identity provider: both times the CI server aborts the build.</p>
 <h2>Related</h2>
-<ul><li><a href="https://github.com/vladmsnk/doorward/blob/main/spec/guardian.md">Guardian specification</a>: detectors and defaults</li><li><a href="https://github.com/vladmsnk/doorward/blob/main/docs/guardian-skill.md">Guardian skill</a>: a coding agent as guardian</li><li><a href="https://github.com/vladmsnk/doorward/blob/main/spec/patch.md">Patch specification</a>: classes, checks, codes</li><li><a href="../limit-ai-agent-tool-access/">How to limit which tools an AI agent can call</a></li><li><a href="../audit-ai-agent-tool-calls/">How to audit AI agent tool calls</a></li><li><a href="../mcp-authorization/">MCP authorization: what the specification covers and what it leaves to you</a></li></ul>
-<footer>Doorward is developed at <a href="https://github.com/vladmsnk/doorward">github.com/vladmsnk/doorward</a> by <a href="https://github.com/vladmsnk">vladmsnk</a> under the Apache License 2.0. Page updated <time datetime="2026-12-01">1 December 2026</time>.</footer>
+<ul><li><a href="https://github.com/vladmsnk/doorward/blob/main/spec/withdrawal.md">Withdrawal specification</a>: which calls stop, in what order, within what time</li><li><a href="https://github.com/vladmsnk/doorward/blob/main/spec/guardian.md">Guardian specification</a>: detectors and defaults</li><li><a href="https://github.com/vladmsnk/doorward/blob/main/docs/guardian-skill.md">Guardian skill</a>: a coding agent as guardian</li><li><a href="https://github.com/vladmsnk/doorward/blob/main/spec/patch.md">Patch specification</a>: classes, checks, codes</li><li><a href="../limit-ai-agent-tool-access/">How to limit which tools an AI agent can call</a></li><li><a href="../audit-ai-agent-tool-calls/">How to audit AI agent tool calls</a></li><li><a href="../mcp-authorization/">MCP authorization: what the specification covers and what it leaves to you</a></li></ul>
+<footer>Doorward is developed at <a href="https://github.com/vladmsnk/doorward">github.com/vladmsnk/doorward</a> by <a href="https://github.com/vladmsnk">vladmsnk</a> under the Apache License 2.0. Page updated <time datetime="2026-12-24">24 December 2026</time>.</footer>
 </main>
 </body>
 </html>

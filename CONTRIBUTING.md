@@ -49,7 +49,7 @@ make hooks   # once per clone
 make ci      # tidy, fmt, vet, lint, tests with the race detector
 make fuzz    # every fuzz target, 30 s each (FUZZTIME=5m for longer)
 make build   # bin/doorward and bin/doorward-verify
-make demo    # with Docker: the seven checks of the MVP
+make demo    # with Docker: the checks of the MVP and of withdrawals
 ```
 
 Run `make ci` before you push. CI runs the same, plus the fuzz targets and

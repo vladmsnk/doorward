@@ -4,6 +4,7 @@
 
 - Decision: default deny, a matching deny wins, no model takes part, the same call under the same rules gets the same answer.
 - Granularity: agent, server, operation, object (for example one build job).
+- Withdrawal: when a right is taken away by a signed patch or by the identity provider (Shared Signals, RFC 7662), running calls that lost it are stopped, cancelled and recorded; limits 1 s, 3 s on other instances, 5 s for the provider.
 - Rules change only through signed patches (JWS, Ed25519) recorded in the journal.
 - Transport: MCP over Streamable HTTP, revisions 2025-06-18, 2025-11-25 and 2026-07-28.
 - Identity: JWT access tokens from any OAuth or OIDC provider with a JWKS; RFC 8707 audiences, RFC 9728 metadata.
@@ -13,7 +14,7 @@
 
 - [How to limit which tools an AI agent can call](https://vladmsnk.github.io/doorward/guides/limit-ai-agent-tool-access/): per-agent grants by operation and object, risk tiers, what a refusal looks like
 - [How to audit AI agent tool calls](https://vladmsnk.github.io/doorward/guides/audit-ai-agent-tool-calls/): what a record holds, the hash chain, the independent verifier and its limits
-- [How to stop a runaway AI agent without revoking its token](https://vladmsnk.github.io/doorward/guides/stop-runaway-ai-agent/): guardian detectors, expiring signed denies
+- [How to stop a runaway AI agent without revoking its token](https://vladmsnk.github.io/doorward/guides/stop-runaway-ai-agent/): guardian detectors, expiring signed denies, what happens to running calls
 - [MCP authorization: what the specification covers and what it leaves to you](https://vladmsnk.github.io/doorward/guides/mcp-authorization/): RFC 9728, RFC 8707, token checks, per-call rules
 
 ## Documentation
@@ -29,6 +30,7 @@
 - [Invariants](https://raw.githubusercontent.com/vladmsnk/doorward/main/spec/invariants.md): the numbered promises
 - [Threat model](https://raw.githubusercontent.com/vladmsnk/doorward/main/spec/threat-model.md): assets, adversaries, what remains
 - [Rules](https://raw.githubusercontent.com/vladmsnk/doorward/main/spec/rules.md): rules, the decision, modes
+- [Withdrawal](https://raw.githubusercontent.com/vladmsnk/doorward/main/spec/withdrawal.md): which running calls stop, how, within what time
 - [Patches](https://raw.githubusercontent.com/vladmsnk/doorward/main/spec/patch.md): format, classes, signature, checks
 - [Journal records](https://raw.githubusercontent.com/vladmsnk/doorward/main/spec/record.md): kinds, fields, hash, chain
 - [Gateway](https://raw.githubusercontent.com/vladmsnk/doorward/main/spec/gateway.md): forwarding, refusals, credentials

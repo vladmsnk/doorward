@@ -131,12 +131,26 @@ func (k *keycloak) login() (l login, c identity.Claims) {
 	return l, c
 }
 
+func (k *keycloak) enable(id string, on bool) {
+	k.ask("PUT", k.path("/users/"+id), map[string]any{"enabled": on}, nil)
+}
+
 func (k *keycloak) logout(l login) {
 	k.form(k.openid("logout"), url.Values{"client_id": {"deploy-bot"}, "refresh_token": {l.Refresh}}, nil)
 }
 
+func (k *keycloak) logoutAll(_ login, c identity.Claims) {
+	k.ask("POST", k.path("/users/"+c.Sub+"/logout"), nil, nil)
+}
+func (k *keycloak) disable(_ login, c identity.Claims) { k.enable(c.Sub, false) }
+func (k *keycloak) remove(_ login, c identity.Claims) {
+	k.ask("DELETE", k.path("/users/"+c.Sub), nil, nil)
+}
+
 type kcCase struct {
-	name     string
+	name string
+	// again enables anna first: her tokens issued from then on count.
+	again    bool
 	withdraw func(login, identity.Claims)
 }
 
@@ -149,7 +163,13 @@ func (k *keycloak) mustStopAll(provider, cause string, cases []kcCase) {
 		issue: func() string { l, _ := k.login(); return l.Access }}
 	e := startOn(k.t, idp, ci.srv)
 	e.arrange(patchJSON("widen", `"rules":[`+buildRule+`]`))
+	_, first := k.login()
+	anna := first.Sub
 	for i, x := range cases {
+		if x.again {
+			time.Sleep(time.Second)
+			k.enable(anna, true)
+		}
 		l, claims := k.login()
 		c := e.long(l.Access)
 		at := time.Now()
@@ -176,11 +196,10 @@ func (k *keycloak) mustStopAll(provider, cause string, cases []kcCase) {
 func TestKeycloakEvents(t *testing.T) {
 	k := newKeycloak(t, "events")
 	k.mustStopAll(fmt.Sprintf(`"events":{"metadata_url":%q,"token_url":%q,WHO}`, k.issuer()+"/.well-known/ssf-configuration", k.base+k.openid("token")), "event", []kcCase{
-		{"the person logs out", func(l login, _ identity.Claims) { k.logout(l) }},
-		{"an administrator ends every session of the person", func(_ login, c identity.Claims) { k.ask("POST", k.path("/users/"+c.Sub+"/logout"), nil, nil) }},
-		{"an administrator disables the person", func(_ login, c identity.Claims) {
-			k.ask("PUT", k.path("/users/"+c.Sub), map[string]any{"enabled": false}, nil)
-		}},
+		{"the person logs out", false, func(l login, _ identity.Claims) { k.logout(l) }},
+		{"an administrator ends every session of the person", false, k.logoutAll},
+		{"an administrator disables the person", false, k.disable},
+		{"an administrator deletes the person", true, k.remove},
 	})
 }
 
@@ -188,11 +207,13 @@ func TestKeycloakEvents(t *testing.T) {
 func TestKeycloakTokenChecks(t *testing.T) {
 	k := newKeycloak(t, "checks")
 	k.mustStopAll(fmt.Sprintf(`"introspection":{"url":%q,WHO}`, k.base+k.openid("token/introspect")), "token", []kcCase{
-		{"the person logs out", func(l login, _ identity.Claims) { k.logout(l) }},
-		{"an administrator ends the session (no event)", func(_ login, c identity.Claims) { k.ask("DELETE", k.path("/sessions/"+c.Sid), nil, nil) }},
-		{"the token is revoked (no event)", func(l login, _ identity.Claims) {
+		{"the person logs out", false, func(l login, _ identity.Claims) { k.logout(l) }},
+		{"an administrator ends the session (no event)", false, func(_ login, c identity.Claims) { k.ask("DELETE", k.path("/sessions/"+c.Sid), nil, nil) }},
+		{"the token is revoked (no event)", false, func(l login, _ identity.Claims) {
 			k.form(k.openid("revoke"), url.Values{"client_id": {"deploy-bot"}, "token": {l.Access}, "token_type_hint": {"access_token"}}, nil)
 		}},
-		{"an administrator deletes the person", func(_ login, c identity.Claims) { k.ask("DELETE", k.path("/users/"+c.Sub), nil, nil) }},
+		{"an administrator ends every session of the person", false, k.logoutAll},
+		{"an administrator disables the person", false, k.disable},
+		{"an administrator deletes the person", true, k.remove},
 	})
 }

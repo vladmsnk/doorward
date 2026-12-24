@@ -55,6 +55,46 @@ says what breaks without it.
 - Verify exports with `doorward-verify --keys doorward.json export.jsonl`,
   so the check does not trust keys the journal brings itself.
 
+## Withdrawals at the identity provider
+
+Off until configured. Turn on both: each catches what the other misses.
+
+```json
+"identity": {"issuer": "https://login.example.com/realms/work", "jwks_url": "…",
+  "events": {"metadata_url": "https://login.example.com/realms/work/.well-known/ssf-configuration",
+             "token_url": "…/token", "client_id": "doorward", "client_secret_env": "IDP_SECRET"},
+  "introspection": {"url": "…/token/introspect", "client_id": "doorward", "client_secret_env": "IDP_SECRET"}}
+```
+
+| | `events` (Shared Signals, polled) | `introspection` (RFC 7662) |
+|---|---|---|
+| Asks | Every second, one request | About every running token every 2 s, and each new call's token (an answer counts for 2 s) |
+| Catches | Session ended, account disabled, account deleted | Whatever the provider answers "not active" for |
+| Needs | A provider that transmits Shared Signals; tokens with `sid` for events about one session, and with `iat` | An answer for tokens issued to other clients |
+| Provider unreachable for 30 s | Enforce mode refuses new calls; running ones go on | The same |
+| Open port | None | None |
+
+Keycloak (tested with 26.8.4):
+
+- Start it with `--features=ssf`; set the realm attribute
+  `ssf.transmitterEnabled` to `true`.
+- Client `doorward`: confidential, service account on, optional scopes
+  `ssf.read` and `ssf.manage`, attributes `ssf.enabled` = `true` and
+  `ssf.defaultSubjects` = `ALL`. With the default `NONE` it sends nothing
+  about anybody; doorward warns in its log.
+- Introspection answers "not active" for every token whose audience lacks
+  the asking client: add `doorward` to the audience of the agents' tokens.
+- One stream per client: give each doorward deployment its own client.
+  Instances that share a database share the stream.
+
+| Withdrawn in Keycloak 26.8.4 | Event | Introspection |
+|---|---|---|
+| The person logs out | Yes | Yes |
+| An administrator ends all sessions of a person | Yes | Yes |
+| An administrator disables or deletes the person | Yes | Yes |
+| An administrator ends one session | No | Yes |
+| The token is revoked | No | Yes |
+
 ## Pages
 
 - Without `DOORWARD_UI_PASSWORD` the pages listen only on loopback.
@@ -64,14 +104,26 @@ says what breaks without it.
 
 | Signal | Meaning |
 |---|---|
-| `/healthz` 503 | The journal is not accepting appends: observe mode forwards and counts a gap, enforce mode refuses calls |
+| `/healthz` 503 | The journal is not accepting appends: observe mode forwards and counts a gap, enforce mode refuses calls. Also while a `stop` or `signal` record waits to be written: restarting doorward then loses it |
 | `gap` records | Calls forwarded in observe mode while the journal was down |
 | `outcome` `unknown` | The upstream did not answer completely |
+| `stop` records | A running request lost its right; `doorward withdrawal` reports them by cause |
+| `cancel` `failed` in a `stop` record | The tool server did not take the cancel message; look there for work that went on |
+| Log: `token checks fail`, `security events fail` | The identity provider does not answer; after 30 s enforce mode refuses new calls (`503`, `provider_unreachable`) |
+| Log: `security event rejected` | An event failed a check; nothing was stopped for it |
 | Patch records signed by a guardian key | Narrowing the guardian applied itself |
 
 ## Limits to know
 
-- A patch takes effect on another instance within 2 s.
+- A patch takes effect on another instance within 2 s, and stops running
+  calls there within 3 s.
+- A signed `deny` of `["*"]` without objects also ends and refuses an
+  agent's streams (`GET`, `subscriptions/listen`). Patches signed before
+  this version gain that effect.
+- Stopping closes the connection and sends the cancel. A tool server may
+  ignore both.
+- A call whose agent hung up before the withdrawal is no longer running
+  for doorward: its connection was closed then, without a cancel.
 - Replay knows a call's object only if the object argument was confirmed
   when the call was recorded.
 - Rules match exact agent, server, operation and object strings; there
