@@ -101,8 +101,8 @@ Written when a `tools/list` answer differs from the server's last one.
 | `action` | string | `stopped`; `would_stop` on a server in observe mode, where the request ran on |
 | `cause` | string | `patch`, `event`, `token` |
 | `source` | string | What withdrew the right: the patch's `digest` or the event's `jti`; empty for a token check |
-| `rules` | hex string | Rule set version in force at the stop; for a patch, the one that patch produced |
-| `rule` | string | The denying rule's id; empty when no rule allows the request any more, and for an event or a token check |
+| `rules` | hex string | For a patch, the rule set version it produced; else the version in force |
+| `rule` | string | The denying rule's id; empty when no rule allows the request any more, and for an event or a token check. `rule` and `reason` are of the request decided under `rules` |
 | `reason` | string | The reason of the new decision, as in `decision`; `token_revoked` for an event or a token check |
 | `withdrawn` | string | When the withdrawal was accepted: the `ts` of the patch record; when the event was accepted; when the provider's answer arrived |
 | `at` | string | When doorward stopped the request, or would have |

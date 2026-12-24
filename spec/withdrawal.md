@@ -86,6 +86,10 @@ event or a token, words shared with an MCP proposal for ended streams.
 | In an event stream opened with `GET` | The end |
 | In any other answer | The connection is broken off, so that a cut answer cannot pass for a whole one |
 
+An event that was passed on in part is ended with the event name `cut`,
+which no MCP client reads as a message. A compressed event stream cannot
+be added to and is broken off.
+
 While the record cannot be written the text says `record pending, attempt
 <attempt>` instead.
 

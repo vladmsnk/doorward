@@ -20,7 +20,7 @@ Withdrawal, proposed with W-1 to W-6:
 
 | ID | Failure | Observe | Enforce |
 |---|---|---|---|
-| F-14 | Journal append of a `stop` or `signal` record fails | Keep the record, retry every 2 s and before the next append; `/healthz` 503 until written | Stop first, then the same |
+| F-14 | Journal append of a `stop` or `signal` record fails | Keep the record, retry every 2 s; `/healthz` 503 until written | Stop first, then the same |
 | F-15 | The identity provider does not answer token checks or event polls | Forward | The last answer counts for 30 s, then new calls get `503`, reason `provider_unreachable`. Running requests continue |
 | F-16 | The tool server does not take the cancel | None is sent | The connection is closed all the same; the record says `failed` |
 | F-17 | The agent does not read its answer | Nothing changes | The stop and its record do not wait for the agent; its connection is dropped after 2 s |

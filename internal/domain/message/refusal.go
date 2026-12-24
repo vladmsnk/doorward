@@ -22,13 +22,49 @@ func Refusal(m Message, reason string, seq int64) (int, []byte) {
 	if seq > 0 {
 		text += fmt.Sprintf(", record %d", seq)
 	}
+	return 200, answer(m, text)
+}
+
+func answer(m Message, text string) []byte {
 	var body any
 	if m.Method == "tools/call" {
-		body = map[string]any{"jsonrpc": "2.0", "id": json.RawMessage(m.ID), "result": map[string]any{
+		body = map[string]any{"jsonrpc": "2.0", "id": json.RawMessage(m.SentID), "result": map[string]any{
 			"content": []any{map[string]any{"type": "text", "text": text}}, "isError": true}}
 	} else {
-		body = map[string]any{"jsonrpc": "2.0", "id": json.RawMessage(m.ID), "error": map[string]any{"code": DeniedCode, "message": text}}
+		body = map[string]any{"jsonrpc": "2.0", "id": json.RawMessage(m.SentID), "error": map[string]any{"code": DeniedCode, "message": text}}
 	}
 	out, _ := json.Marshal(body)
-	return 200, out
+	return out
+}
+
+func stoppedText(why, attempt string, seq int64) string {
+	if seq == 0 {
+		return "doorward: stopped (" + why + "), record pending, attempt " + attempt
+	}
+	return fmt.Sprintf("doorward: stopped (%s), record %d", why, seq)
+}
+
+// Stopped returns the HTTP status and body for a request that was stopped
+// before its answer began (spec/withdrawal.md). seq is the stop record, 0
+// while it cannot be written.
+func Stopped(m Message, why, attempt string, seq int64) (int, []byte) {
+	if m.Kind != Request || m.ID == nil {
+		return 403, nil
+	}
+	return 200, answer(m, stoppedText(why, attempt, seq))
+}
+
+// StoppedInStream returns the last message of an event stream that was
+// stopped, nil when the stream answers no request.
+func StoppedInStream(m Message, why, attempt string, seq int64) []byte {
+	if m.Kind != Request || m.ID == nil {
+		return nil
+	}
+	text := stoppedText(why, attempt, seq)
+	if m.Method != "subscriptions/listen" {
+		return answer(m, text)
+	}
+	out, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": "notifications/cancelled",
+		"params": map[string]any{"requestId": json.RawMessage(m.SentID), "reason": text}})
+	return out
 }
