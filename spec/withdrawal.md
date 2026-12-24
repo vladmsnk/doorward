@@ -155,7 +155,7 @@ touch streams.
 | Patch accepted by this instance | 1 s | The check runs at once |
 | Patch accepted by another instance or the CLI | 3 s | Read every 2 s |
 | Event at the provider | 5 s | Asked every 1 s; other instances read it every 1 s |
-| Token found inactive | 5 s | Asked every 2 s |
+| Token found inactive | 5 s | Asked every 2 s, 64 tokens at a time. Kept while (tokens of running requests ÷ 64) × (time of one answer) stays below 3 s: 9,600 tokens at 20 ms, 640 at 300 ms. Past that the log says so |
 
 A dead database connection adds up to 2 s for a patch accepted elsewhere
 (F-20). An instance that is told to end goes on checking while its last

@@ -104,8 +104,9 @@ An event takes effect at once, also when the journal can be neither read
 nor written. All events of a poll take effect before the first record is
 written, and the next poll does not wait more than 1 s for the records.
 Then the event is written as a `signal` record, and it is acknowledged
-only after that. Every instance reads the `signal` records,
-at start and every second, so one instance that polls is enough and a
+only after that. Every instance reads the `signal` records: all of them
+before it serves its first request, new ones every second, also while the
+provider does not answer. So one instance that polls is enough and a
 restart forgets nothing.
 
 ## Discovery (RFC 9728)

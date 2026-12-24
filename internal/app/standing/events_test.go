@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -135,6 +137,9 @@ func listen(store *memstore.Store) *listener {
 
 func (l *listener) round(t *testing.T) []Rejected {
 	t.Helper()
+	if err := l.Read(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	r, err := l.Round(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -272,8 +277,11 @@ func TestA8EventsStopWithoutTheJournal(t *testing.T) {
 	l := listen(&memstore.Store{})
 	l.j, l.door.down = noJournal{}, true
 	l.src.pending["1"] = "session s-1"
-	if _, err := l.Round(context.Background()); err == nil {
+	if err := l.Read(context.Background()); err == nil {
 		t.Fatal("nobody hears that the journal cannot be read")
+	}
+	if _, err := l.Round(context.Background()); err != nil {
+		t.Fatal(err)
 	}
 	if !slices.Equal(l.door.notes, []string{"stop jti of session s-1 true", "record jti of session s-1"}) || len(l.src.done) != 0 {
 		t.Fatalf("%q, answered %v", l.door.notes, l.src.done)
@@ -325,11 +333,124 @@ func TestAnotherInstanceAndARestart(t *testing.T) {
 		}
 	}
 	foreign := NewEvents("https://new.example", a.src, words{a.clock.now}, a.door, a.door.j, a.clock.now)
-	if err := foreign.readJournal(context.Background()); err != nil {
+	if err := foreign.Read(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := foreign.Covered(annaToken); ok {
 		t.Error("an event of another issuer covers a person of this one")
+	}
+}
+
+// TestAProviderThatHangs keeps no event of another instance from working
+// here (W-3).
+func TestAProviderThatHangs(t *testing.T) {
+	store := &memstore.Store{}
+	a, b := listen(store), listen(store)
+	polls := make(chan struct{})
+	b.Events.src = hanging{polls}
+	ctx, cancel := context.WithCancel(context.Background())
+	ended := make(chan struct{})
+	go func() { defer close(ended); _, _ = b.Round(ctx) }()
+	<-polls
+	a.src.pending["1"] = "person anna"
+	a.round(t)
+	if err := b.Read(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(b.door.notes, []string{"stop jti of person anna true"}) {
+		t.Errorf("%q", b.door.notes)
+	}
+	cancel()
+	<-ended
+}
+
+type hanging struct{ began chan struct{} }
+
+func (h hanging) Poll(ctx context.Context, _ Answers) (Batch, error) {
+	h.began <- struct{}{}
+	<-ctx.Done()
+	return Batch{}, ctx.Err()
+}
+
+// TestReadingWhileAsking: two instances get the same events while both
+// read the journal. Each event is recorded once, and none is lost.
+func TestReadingWhileAsking(t *testing.T) {
+	store := &memstore.Store{}
+	const events = 30
+	var all []*listener
+	for range 2 {
+		l := listen(store)
+		l.gw, _ = guarded(store)
+		for i := range events {
+			l.src.pending[strconv.Itoa(i)] = "person p" + strconv.Itoa(i)
+		}
+		all = append(all, l)
+	}
+	var wg sync.WaitGroup
+	for _, l := range all {
+		quit := make(chan struct{})
+		wg.Go(func() {
+			defer close(quit)
+			for n := -1; n != 0; {
+				if _, err := l.Round(context.Background()); err != nil {
+					t.Error(err)
+				}
+				n = len(l.src.pending)
+			}
+		})
+		wg.Go(func() {
+			for {
+				if err := l.Read(context.Background()); err != nil {
+					t.Error(err)
+				}
+				select {
+				case <-quit:
+					return
+				case <-time.After(time.Millisecond):
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if n := signals(t, all[0].j.(*journal.Journal)); n != events {
+		t.Errorf("%d records of %d events", n, events)
+	}
+	for _, l := range all {
+		for i := range events {
+			if _, ok := l.Covered(identity.Claims{Sub: "p" + strconv.Itoa(i), Iat: at(1)}); !ok {
+				t.Fatalf("event %d is lost", i)
+			}
+		}
+	}
+}
+
+// overtaken is a gateway that another instance beats to the record.
+type overtaken struct {
+	*gateway.Gateway
+	meanwhile func()
+}
+
+func (g overtaken) StopCovered(covers func(identity.Claims) bool, w gateway.Withdrawn) {
+	g.Gateway.StopCovered(covers, w)
+	g.meanwhile()
+}
+
+// TestAnotherInstanceRecordsFirst, and this one reads that before it
+// writes its own.
+func TestAnotherInstanceRecordsFirst(t *testing.T) {
+	store := &memstore.Store{}
+	a, b := listen(store), listen(store)
+	g, _ := guarded(store)
+	b.gw = overtaken{g, func() {
+		a.round(t)
+		if err := b.Read(context.Background()); err != nil {
+			t.Error(err)
+		}
+	}}
+	a.src.pending["1"], b.src.pending["1"] = "person anna", "person anna"
+	b.round(t)
+	if n := signals(t, a.door.j); n != 1 {
+		t.Errorf("%d records of one event", n)
 	}
 }
 
@@ -338,8 +459,8 @@ func TestAnOlderEventDoesNotNarrowALaterOne(t *testing.T) {
 	later := identity.Event{JTI: "later", Issuer: issuer, Name: identity.AccountDisabled, Subject: "anna", Before: l.clock.now()}
 	older := later
 	older.JTI, older.Before = "older", later.Before.Add(-time.Hour)
-	l.accept(later, gateway.Withdrawn{Event: "later"}, true)
-	l.accept(older, gateway.Withdrawn{Event: "older"}, true)
+	l.accept(later, gateway.Withdrawn{Event: "later"})
+	l.accept(older, gateway.Withdrawn{Event: "older"})
 	if w, ok := l.Covered(identity.Claims{Sub: "anna", Iat: at(1_800_000_000)}); !ok || w.Event != "later" {
 		t.Fatalf("%+v %v", w, ok)
 	}

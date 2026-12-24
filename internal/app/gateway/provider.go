@@ -63,12 +63,20 @@ func (g *Gateway) standing(ctx context.Context, token string, c identity.Claims)
 	return err
 }
 
+// ErrChecksTakeLong: the limit of spec/withdrawal.md for a token found
+// inactive cannot be kept.
+var ErrChecksTakeLong = errors.New("asking about the token of every running request takes too long, so revoked ones are noticed late")
+
+// roundLimit leaves time to notice, stop and record within 5 s.
+const roundLimit = 3 * time.Second
+
 // maxAsking bounds the questions to the provider under way at once.
 const maxAsking = 64
 
 // CheckTokens asks about the token of every running request and stops the
 // requests of those withdrawn. It returns ErrProviderUnreachable when an
-// answer is missing; such requests go on.
+// answer is missing; such requests go on. ErrChecksTakeLong tells of too
+// many tokens for the time the provider takes.
 func (g *Gateway) CheckTokens(ctx context.Context) error {
 	if g.provider == nil {
 		return nil
@@ -76,6 +84,7 @@ func (g *Gateway) CheckTokens(ctx context.Context) error {
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	var failed error
+	began := time.Now()
 	slots := make(chan struct{}, maxAsking)
 	for token, calls := range g.running.byToken(g.now()) {
 		slots <- struct{}{}
@@ -90,6 +99,9 @@ func (g *Gateway) CheckTokens(ctx context.Context) error {
 	wg.Wait()
 	if failed != nil {
 		return ErrProviderUnreachable
+	}
+	if time.Since(began) > roundLimit {
+		return ErrChecksTakeLong
 	}
 	return nil
 }

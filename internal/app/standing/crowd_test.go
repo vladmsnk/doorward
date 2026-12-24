@@ -62,18 +62,23 @@ func (c *conn) Progress() (gateway.Progress, bool) {
 	return gateway.Progress{Connection: record.ConnLeftOpen, Answer: record.AnswerNone}, true
 }
 
-// TestManyStopsDelayNoOtherEvent (W-3): one person's 300 calls end, and
-// their records take 7 s to write. The next person's call must not wait
-// for that, nor must an agent for its answer.
-func TestManyStopsDelayNoOtherEvent(t *testing.T) {
-	store := &busyStore{Store: &memstore.Store{}, turn: make(chan struct{}, 1)}
+// guarded is a gateway that enforces rules under which deploy-bot builds.
+func guarded(store journal.Store) (*gateway.Gateway, *journal.Journal) {
 	j := journal.New(store, time.Now)
 	cat, _ := catalog.Load(context.Background(), j)
 	s := policy.Genesis()
 	s.Modes["ci"] = policy.Enforce
 	s.Rules = []policy.Active{{ID: "g/0", Rule: policy.Rule{Agent: "deploy-bot", Server: "ci", Ops: []string{"build"}, Effect: policy.Allow}}}
 	var n atomic.Int64
-	g := gateway.New(j, cat, fixed{s}, subject{}, time.Now, func() string { return fmt.Sprintf("%016x", n.Add(1)) })
+	return gateway.New(j, cat, fixed{s}, subject{}, time.Now, func() string { return fmt.Sprintf("%016x", n.Add(1)) }), j
+}
+
+// TestManyStopsDelayNoOtherEvent (W-3): one person's 300 calls end, and
+// their records take 7 s to write. The next person's call must not wait
+// for that, nor must an agent for its answer.
+func TestManyStopsDelayNoOtherEvent(t *testing.T) {
+	store := &busyStore{Store: &memstore.Store{}, turn: make(chan struct{}, 1)}
+	g, j := guarded(store)
 	src := &transmitter{pending: map[string]string{}, refused: map[string]error{}}
 	e := NewEvents(issuer, src, words{time.Now}, g, j, time.Now)
 	g.WithProvider(Provider{Events: e})

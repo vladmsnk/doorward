@@ -29,6 +29,12 @@ func (a *app) askProvider(ctx context.Context, gw *gateway.Gateway, keys *jwks.V
 	if err != nil || p == (standing.Provider{}) {
 		return func() {}, err
 	}
+	if p.Events != nil {
+		// All of them, however many: a call that one covers must not pass.
+		if err := p.Events.Read(ctx); err != nil {
+			return nil, fmt.Errorf("read the recorded security events: %w", err)
+		}
+	}
 	gw.WithProvider(p)
 	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	ends := []func(){cancel}
@@ -39,7 +45,7 @@ func (a *app) askProvider(ctx context.Context, gw *gateway.Gateway, keys *jwks.V
 		}))
 	}
 	if p.Events != nil {
-		ends = append(ends, listenForEvents(ctx, p.Events, log))
+		ends = append(ends, readEvents(ctx, p.Events, log), listenForEvents(ctx, p.Events, log))
 	}
 	return func() {
 		for _, end := range ends {
@@ -76,6 +82,16 @@ func secretFrom(what, env string) (string, error) {
 		return "", fmt.Errorf("%s: %s is not set", what, env)
 	}
 	return secret, nil
+}
+
+// readEvents goes on reading what other instances record.
+func readEvents(ctx context.Context, events *standing.Events, log *slog.Logger) (stop func()) {
+	failing := outage{log: log, what: "recorded security events"}
+	return every(askEvery, func() {
+		limited, cancel := context.WithTimeout(ctx, roundTime)
+		defer cancel()
+		failing.report(ctx, events.Read(limited))
+	})
 }
 
 // listenForEvents asks once before it returns, so that the first calls

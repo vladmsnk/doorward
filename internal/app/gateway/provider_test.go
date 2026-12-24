@@ -189,6 +189,19 @@ func TestAThousandTokensAreCheckedInTime(t *testing.T) {
 	}
 }
 
+// TestTooManyTokensForTheProvider: the operator hears that the limit is
+// not kept.
+func TestTooManyTokensForTheProvider(t *testing.T) {
+	f, p := providerSetup(t, policy.Enforce, time.Hour)
+	for i := range maxAsking + 1 {
+		f.g.Track(f.call(fmt.Sprintf("good-%d", i)), newConn())
+	}
+	f.g.WithProvider(slowProvider{p, roundLimit/2 + 50*time.Millisecond})
+	if err := f.g.CheckTokens(context.Background()); !errors.Is(err, ErrChecksTakeLong) {
+		t.Fatal(err)
+	}
+}
+
 type slowProvider struct {
 	*fakeProvider
 	d time.Duration
