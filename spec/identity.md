@@ -48,11 +48,13 @@ every check above (W-6).
 "Not active" may also mean that the provider does not answer this client
 about this token; Keycloak wants the client in the token's audience.
 While the provider has called every token inactive, or does not answer,
-doorward says so in its log.
+doorward says so in its log. A question that fails for one token changes
+nothing for the others.
 
 After `exp` an inactive answer no longer says whether access was
 withdrawn, so a running request is not asked about any more. The 5 s
-allow for clocks and for the answer's way.
+allow for clocks and for the answer's way: with a clock more than 5 s
+behind the provider's, an expiry looks like a withdrawal.
 
 An answer that did not arrive changes nothing for running requests. For
 new calls the last answer counts for 30 s (F-15).
@@ -71,7 +73,7 @@ An event is a signed token (RFC 8417). It is refused when:
 | Form, `alg`, `kid`, key type, signature | As above, with the same configured keys |
 | `typ` | Not `secevent+jwt` (or the same with `application/` in front) |
 | `iss` | Not the configured issuer exactly |
-| `aud` | Does not contain an audience the transmitter gave our event stream |
+| `aud` | Does not contain an audience the transmitter gave our event stream, also after its settings were read again |
 | `iat`, `jti` | Missing, `jti` longer than 512 bytes, or `iat` after now plus 60 s |
 | `exp`, `sub` | Present: a token of another kind |
 | `events` | Not exactly one |
@@ -79,8 +81,8 @@ An event is a signed token (RFC 8417). It is refused when:
 | Repeated | The `jti` was accepted before |
 
 A refused event stops nothing. It is logged, reported to the transmitter
-(one signed with an unknown `kid` only after 2 min, so that a key change
-loses none), and not written to the journal, which holds nothing an
+(one signed with an unknown `kid` only 2 min after the provider's keys
+could be read, so that a key change loses none), and not written to the journal, which holds nothing an
 unproven sender chose. Event types other than these are acknowledged and ignored:
 
 | Event | Covers |
@@ -98,8 +100,11 @@ else `iat`. A token issued later is not affected. With events configured,
 a token without `iat` is refused: doorward could not tell whether an
 event covers it.
 
-An event takes effect at once, is written as a `signal` record, and is
-acknowledged only after that. Every instance reads the `signal` records,
+An event takes effect at once, also when the journal can be neither read
+nor written. All events of a poll take effect before the first record is
+written, and the next poll does not wait more than 1 s for the records.
+Then the event is written as a `signal` record, and it is acknowledged
+only after that. Every instance reads the `signal` records,
 at start and every second, so one instance that polls is enough and a
 restart forgets nothing.
 
@@ -119,4 +124,5 @@ Without an issuer, tokens are only read (`asserted`), never refused.
 One negative test per row of the verification table; actor fixtures for
 `act`, `client_id`, `azp` and a garbage token; the metadata document
 against RFC 9728 section 3. One negative test per row of the event table;
-an event token refused as an access token.
+a token whose `events` is an object, as an event token's is, refused as an
+access token.

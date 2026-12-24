@@ -199,3 +199,35 @@ func TestTrouble(t *testing.T) {
 		c.pass(3 * time.Second)
 	}
 }
+
+// oneBad gets an error for one token and an answer for every other.
+type oneBad struct{ revoked atomic.Bool }
+
+func (p *oneBad) Active(_ context.Context, token string) (bool, error) {
+	if token == "bad" {
+		return false, errDown
+	}
+	return !p.revoked.Load(), nil
+}
+
+// TestAFailingTokenDelaysNoOther (W-3): the provider may fail on one
+// token for ever.
+func TestAFailingTokenDelaysNoOther(t *testing.T) {
+	c, p := &clock{t: time.Unix(1_800_000_000, 0)}, &oneBad{}
+	i := NewIntrospection(p, c.now)
+	ask := func(token string) error { return i.Standing(context.Background(), token, identity.Claims{}) }
+	if err := ask("good"); err != nil {
+		t.Fatal(err)
+	}
+	_ = ask("bad")
+	p.revoked.Store(true)
+	for s := 1; s <= 4; s++ {
+		c.pass(time.Second)
+		_ = ask("bad")
+		if errors.As(ask("good"), new(gateway.Withdrawn)) {
+			return
+		}
+		time.Sleep(20 * time.Millisecond) // for the question under way
+	}
+	t.Fatal("revoked, and still good after 4 s")
+}

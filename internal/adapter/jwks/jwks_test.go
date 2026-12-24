@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vladmsnk/doorward/internal/app/standing"
 	"github.com/vladmsnk/doorward/internal/domain/identity"
 )
 
@@ -102,5 +103,36 @@ func TestCallersDuringAFetchWaitForIt(t *testing.T) {
 	}
 	if n := fetches.Load(); n != 1 {
 		t.Fatalf("a cancelled first caller must not cost the fetch: %d fetches", n)
+	}
+}
+
+// TestAnUnknownKeyWhileTheKeysCannotBeRead: the provider may have changed
+// its keys while their address is down. Only a fetch that worked can say
+// that an event is signed with a key the provider does not have.
+func TestAnUnknownKeyWhileTheKeysCannotBeRead(t *testing.T) {
+	_, k, _ := ed25519.GenerateKey(rand.Reader)
+	var up atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if !up.Load() {
+			http.Error(w, "down", 500)
+			return
+		}
+		_, _ = w.Write([]byte(`{"keys":[]}`))
+	}))
+	defer srv.Close()
+	clock := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
+	v := New("https://idp", srv.URL, func(string) string { return "" }, srv.Client(), func() time.Time { return clock })
+	raw, _ := identity.SignTyped("secevent+jwt", map[string]any{"iss": "https://idp"}, "EdDSA", "k1", k)
+	event := func() error {
+		_, err := v.VerifyEvent(context.Background(), raw, identity.Stream{})
+		return err
+	}
+	if err := event(); !errors.Is(err, standing.ErrKeysUnread) {
+		t.Fatalf("with the keys unread: %v", err)
+	}
+	up.Store(true)
+	clock = clock.Add(time.Minute)
+	if err := event(); !errors.Is(err, identity.ErrKid) {
+		t.Fatalf("with the keys read: %v", err)
 	}
 }

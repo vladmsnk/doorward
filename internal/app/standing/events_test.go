@@ -24,6 +24,9 @@ const issuer = "https://idp.example"
 // or "strange key".
 type transmitter struct {
 	pending map[string]string
+	// audience is ours only once the settings are read again, if later.
+	later   bool
+	rereads int
 	done    []string
 	refused map[string]error
 	down    bool
@@ -36,6 +39,14 @@ func (s *transmitter) Poll(_ context.Context, a Answers) (Batch, error) {
 	if s.down {
 		return Batch{}, errors.New("down")
 	}
+	if a.Reread {
+		s.rereads++
+		s.later = false
+	}
+	audience := "us"
+	if s.later {
+		audience = "us before"
+	}
 	s.done = append(s.done, a.Done...)
 	maps.Copy(s.refused, a.Refused)
 	if !s.deaf {
@@ -43,7 +54,7 @@ func (s *transmitter) Poll(_ context.Context, a Answers) (Batch, error) {
 			delete(s.pending, id)
 		}
 	}
-	return Batch{Events: maps.Clone(s.pending), Stream: identity.Stream{Audience: []string{"us"}}}, nil
+	return Batch{Events: maps.Clone(s.pending), Stream: identity.Stream{Audience: []string{audience}}}, nil
 }
 
 type words struct{ now func() time.Time }
@@ -52,10 +63,14 @@ func (w words) VerifyEvent(_ context.Context, token string, s identity.Stream) (
 	what, whom, _ := strings.Cut(token, " ")
 	e := identity.Event{JTI: "jti of " + token, Issuer: issuer, Name: identity.SessionRevoked, Before: w.now()}
 	switch {
-	case what == "forged" || s.Audience[0] != "us":
+	case what == "forged":
 		return identity.Event{}, identity.ErrSignature
+	case what == "misaddressed" || s.Audience[0] != "us":
+		return identity.Event{}, identity.ErrAudience
 	case what == "strange":
 		return identity.Event{}, identity.ErrKid
+	case what == "unreadable":
+		return identity.Event{}, ErrKeysUnread
 	case what == "session":
 		e.Session, e.Subject = whom, "anna"
 	case what == "person":
@@ -207,6 +222,61 @@ func TestAnEventSignedWithAnUnknownKeyIsNotLost(t *testing.T) {
 	l.clock.pass(time.Second)
 	if r := l.round(t); len(r) != 1 || len(l.src.refused) != 1 {
 		t.Fatalf("given up: %v, refused %v", r, l.src.refused)
+	}
+}
+
+// TestAnEventIsNotRefusedWhileTheKeysCannotBeRead: it may be genuine.
+func TestAnEventIsNotRefusedWhileTheKeysCannotBeRead(t *testing.T) {
+	l := listen(&memstore.Store{})
+	l.src.pending["1"] = "unreadable keys"
+	if r := l.round(t); len(r) != 1 || !errors.Is(r[0].Err, ErrKeysUnread) {
+		t.Fatalf("%v", r)
+	}
+	l.clock.pass(time.Hour)
+	if r := l.round(t); len(r) != 0 || len(l.src.refused) != 0 {
+		t.Fatalf("reported again %v, refused %v", r, l.src.refused)
+	}
+	l.src.pending["1"] = "session s-1"
+	l.round(t)
+	if _, ok := l.Covered(annaToken); !ok {
+		t.Fatal("the event is lost")
+	}
+}
+
+// TestTheAudienceMayHaveChanged: an administrator can give the event
+// stream another audience at any time.
+func TestTheAudienceMayHaveChanged(t *testing.T) {
+	l := listen(&memstore.Store{})
+	l.src.later = true
+	l.src.pending["1"] = "session s-1"
+	if r := l.round(t); len(r) != 0 || len(l.src.refused) != 0 {
+		t.Fatalf("rejected %v, refused %v", r, l.src.refused)
+	}
+	if _, ok := l.Covered(annaToken); !ok || !slices.Equal(l.src.done, []string{"1"}) {
+		t.Fatalf("the event is lost; answered %v", l.src.done)
+	}
+	l.src.pending["2"] = "misaddressed"
+	if r := l.round(t); len(r) != 1 || !errors.Is(r[0].Err, identity.ErrAudience) || l.src.refused["2"] == nil || l.src.rereads != 2 {
+		t.Fatalf("meant for another: %v, refused %v, settings read %d times", r, l.src.refused, l.src.rereads)
+	}
+}
+
+type noJournal struct{}
+
+func (noJournal) Scan(context.Context, int64, []string, func([]byte) error) error {
+	return errors.New("no database")
+}
+
+// TestA8EventsStopWithoutTheJournal: stop first, record second.
+func TestA8EventsStopWithoutTheJournal(t *testing.T) {
+	l := listen(&memstore.Store{})
+	l.j, l.door.down = noJournal{}, true
+	l.src.pending["1"] = "session s-1"
+	if _, err := l.Round(context.Background()); err == nil {
+		t.Fatal("nobody hears that the journal cannot be read")
+	}
+	if !slices.Equal(l.door.notes, []string{"stop jti of session s-1 true", "record jti of session s-1"}) || len(l.src.done) != 0 {
+		t.Fatalf("%q, answered %v", l.door.notes, l.src.done)
 	}
 }
 

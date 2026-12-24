@@ -191,6 +191,32 @@ func TestItRecovers(t *testing.T) {
 	}
 }
 
+// TestItReadsTheStreamAgain: an administrator may change it or make it
+// anew at any time.
+func TestItReadsTheStreamAgain(t *testing.T) {
+	p := newProvider(t)
+	c := p.client()
+	poll := func(a standing.Answers) (standing.Batch, error) { return c.Poll(context.Background(), a) }
+	if _, err := poll(standing.Answers{}); err != nil {
+		t.Fatal(err)
+	}
+	p.streams = "[" + p.stream("urn:ietf:rfc:8936", p.srv.URL+"/poll", `"doorward/2"`, revoked) + "]"
+	if b, err := poll(standing.Answers{Reread: true}); err != nil || b.Stream.Audience[0] != "doorward/2" {
+		t.Fatalf("asked to: %+v %v", b, err)
+	}
+	for _, status := range []int{400, 403, 404, 410, 500} {
+		p.status["/poll"] = status
+		_, _ = poll(standing.Answers{})
+		p.status["/poll"], p.asked = 0, nil
+		if _, err := poll(standing.Answers{}); err != nil || p.asked[0] != "GET /metadata" {
+			t.Errorf("after %d: %v %v", status, err, p.asked)
+		}
+	}
+	if n := strings.Count(p.log.String(), "connected"); n != 2 {
+		t.Errorf("%d lines in the log for two different streams:\n%s", n, p.log.String())
+	}
+}
+
 func TestItRefuses(t *testing.T) {
 	poll8936 := "urn:ietf:rfc:8936"
 	cases := []struct {

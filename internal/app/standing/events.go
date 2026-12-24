@@ -21,6 +21,8 @@ type Source interface {
 type Answers struct {
 	Done    []string
 	Refused map[string]error
+	// Reread asks the source to read the event stream's settings first.
+	Reread bool
 }
 
 // Batch is what a poll returned: signed events by their id, and what the
@@ -30,6 +32,8 @@ type Batch struct {
 	Stream identity.Stream
 }
 
+// EventVerifier answers ErrKeysUnread when it cannot tell whether an
+// event is genuine.
 type EventVerifier interface {
 	VerifyEvent(ctx context.Context, token string, s identity.Stream) (identity.Event, error)
 }
@@ -50,16 +54,26 @@ type Rejected struct {
 	Err error
 }
 
-// ErrRepeated: the event was accepted before.
-var ErrRepeated = errors.New("standing: the event was accepted before")
+var (
+	// ErrRepeated: the event was accepted before.
+	ErrRepeated = errors.New("standing: the event was accepted before")
+	// ErrKeysUnread: signed with an unknown key while the provider's keys
+	// cannot be read. Such an event is never refused.
+	ErrKeysUnread = errors.New("standing: the provider's keys cannot be read, so the event waits")
+)
 
 // keyPatience is how long an event signed with an unknown key is left
 // with the provider: after a key change, its keys are read again within
 // that time.
 const keyPatience = 2 * time.Minute
 
-// maxPolls ends a round with a provider that sends what it was told is done.
-const maxPolls = 50
+const (
+	// maxPolls ends a round with a provider that sends what it was told is done.
+	maxPolls = 50
+	// journalTime is how long a round waits for the journal before it goes
+	// on to the provider, each time.
+	journalTime = time.Second
+)
 
 // Events holds every accepted security event, from the provider and from
 // other instances by way of the journal.
@@ -72,12 +86,13 @@ type Events struct {
 	now      func() time.Time
 
 	// Used by Round alone: the answers it owes, the events signed with an
-	// unknown key since when, those whose record waits, and the last
-	// signal record read.
-	answers Answers
-	strange map[string]time.Time
-	waiting map[string]bool
-	last    int64
+	// unknown key since when, those not meant for us by the settings read
+	// so far, those whose record waits, and the last signal record read.
+	answers      Answers
+	strange      map[string]time.Time
+	misaddressed map[string]bool
+	waiting      map[string]bool
+	last         int64
 
 	mu sync.Mutex
 	// written tells of each accepted event whether its record is.
@@ -99,55 +114,111 @@ func NewEvents(issuer string, src Source, v EventVerifier, gw Gateway, j Journal
 }
 
 // Round reads what other instances accepted, then asks the provider and
-// answers it until nothing is left to answer. Only one may run at a time.
+// answers it until nothing is left to answer. A journal that cannot be
+// read keeps no event from stopping what it covers (W-1). Only one round
+// may run at a time.
 func (e *Events) Round(ctx context.Context) ([]Rejected, error) {
 	var rejected []Rejected
+	var unread error
+	e.misaddressed = map[string]bool{}
 	for range maxPolls {
-		if err := e.readJournal(ctx); err != nil {
-			return rejected, err
+		if unread == nil {
+			unread = e.readJournal(ctx)
 		}
 		b, err := e.src.Poll(ctx, e.answers)
 		if err != nil {
-			return rejected, err
+			return rejected, errors.Join(unread, err)
 		}
 		e.answers = Answers{Refused: map[string]error{}}
+		var accepted []signal
 		for id, token := range b.Events {
-			if err := e.take(ctx, id, token, b.Stream); err != nil {
+			sig, err := e.take(ctx, id, token, b.Stream)
+			if err != nil {
 				rejected = append(rejected, Rejected{id, err})
 			}
+			if sig != nil {
+				accepted = append(accepted, *sig)
+			}
 		}
+		e.record(ctx, accepted)
 		e.mu.Lock()
 		e.heard = e.now()
 		e.mu.Unlock()
-		if len(e.answers.Done)+len(e.answers.Refused) == 0 {
+		if len(e.answers.Done)+len(e.answers.Refused) == 0 && !e.answers.Reread {
 			break
 		}
 	}
-	return rejected, nil
+	return rejected, unread
 }
 
-// take applies one event and decides its answer. The error says why it
-// stopped nothing.
-func (e *Events) take(ctx context.Context, id, token string, s identity.Stream) error {
+// signal is an accepted event whose record is to be written.
+type signal struct {
+	id       string
+	rec      *record.Signal
+	recorded chan struct{}
+}
+
+// record writes the records of accepted events and answers those written
+// in time. The others go on being written while the next events are asked
+// for, which must not wait for a slow journal (W-3); they come again
+// until they are written.
+func (e *Events) record(ctx context.Context, accepted []signal) {
+	after, done := e.last, make(chan struct{})
+	go func() {
+		defer close(done)
+		for _, s := range accepted {
+			if e.gw.RecordSignal(s.rec, after) {
+				e.mu.Lock()
+				e.written[s.rec.JTI] = true
+				e.mu.Unlock()
+			}
+			close(s.recorded)
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(journalTime):
+	case <-ctx.Done():
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, s := range accepted {
+		if e.written[s.rec.JTI] {
+			e.answers.Done = append(e.answers.Done, s.id)
+		} else {
+			e.waiting[s.rec.JTI] = true
+		}
+	}
+}
+
+// take applies one event and decides its answer, or returns its record.
+// The error says why it stopped nothing.
+func (e *Events) take(ctx context.Context, id, token string, s identity.Stream) (*signal, error) {
 	event, err := e.verifier.VerifyEvent(ctx, token, s)
-	if errors.Is(err, identity.ErrKid) {
+	if errors.Is(err, identity.ErrKid) || errors.Is(err, ErrKeysUnread) {
 		since, seen := e.strange[id]
-		if !seen {
+		if !seen || errors.Is(err, ErrKeysUnread) {
 			e.strange[id] = e.now()
-			return err
 		}
-		if e.now().Sub(since) < keyPatience {
-			return nil
+		if !seen {
+			return nil, err
 		}
+		if errors.Is(err, ErrKeysUnread) || e.now().Sub(since) < keyPatience {
+			return nil, nil
+		}
+	}
+	if errors.Is(err, identity.ErrAudience) && !e.misaddressed[id] {
+		e.misaddressed[id], e.answers.Reread = true, true
+		return nil, nil
 	}
 	delete(e.strange, id)
 	if err != nil {
 		e.answers.Refused[id] = err
-		return err
+		return nil, err
 	}
 	if event.Name == "" {
 		e.answers.Done = append(e.answers.Done, id)
-		return nil
+		return nil, nil
 	}
 	e.mu.Lock()
 	written, known := e.written[event.JTI]
@@ -155,28 +226,18 @@ func (e *Events) take(ctx context.Context, id, token string, s identity.Stream) 
 	if known {
 		// An event whose record waits comes again until it is written.
 		if !written {
-			return nil
+			return nil, nil
 		}
 		e.answers.Done = append(e.answers.Done, id)
 		if e.waiting[event.JTI] {
 			delete(e.waiting, event.JTI)
-			return nil
+			return nil, nil
 		}
-		return ErrRepeated
+		return nil, ErrRepeated
 	}
 	recorded := make(chan struct{})
 	e.accept(event, gateway.Withdrawn{Event: event.JTI, At: e.now(), Recorded: recorded}, false)
-	sig := signalOf(event, token)
-	if e.gw.RecordSignal(sig, e.last) {
-		e.mu.Lock()
-		e.written[event.JTI] = true
-		e.mu.Unlock()
-		e.answers.Done = append(e.answers.Done, id)
-	} else {
-		e.waiting[event.JTI] = true
-	}
-	close(recorded)
-	return nil
+	return &signal{id, signalOf(event, token), recorded}, nil
 }
 
 // accept remembers an event and stops what it covers, in this order: a
@@ -222,6 +283,8 @@ func (e *Events) standing(c identity.Claims) error {
 }
 
 func (e *Events) readJournal(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, journalTime)
+	defer cancel()
 	return e.j.Scan(ctx, e.last, []string{record.KindSignal}, func(line []byte) error {
 		var sig record.Signal
 		if err := record.DecodeAs(line, &sig); err != nil {

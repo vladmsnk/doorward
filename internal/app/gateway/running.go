@@ -38,7 +38,7 @@ type Progress struct {
 }
 
 // Stopped is what the agent of a stopped request is told. Seq is 0 while
-// the record cannot be written.
+// the record is not written, which the agent does not wait for long.
 type Stopped struct {
 	Why     string
 	Attempt string
@@ -285,12 +285,20 @@ func (g *Gateway) stop(t *tracked, enforced bool, why string, rec record.Stop, w
 			rec.Cancel = t.conn.Cancel(ctx)
 			cancel()
 		}
-		if ready != nil {
-			<-ready
-		}
-		seq := g.recordStop(&rec, t.seq)
+		written := make(chan int64, 1)
+		go func() {
+			if ready != nil {
+				<-ready
+			}
+			written <- g.recordStop(&rec, t.seq)
+		}()
 		if enforced {
-			t.conn.Stopped(Stopped{Why: why, Attempt: t.attempt, Seq: seq})
+			told := Stopped{Why: why, Attempt: t.attempt}
+			select {
+			case told.Seq = <-written:
+			case <-time.After(appendDeadline):
+			}
+			t.conn.Stopped(told)
 		}
 	}()
 }

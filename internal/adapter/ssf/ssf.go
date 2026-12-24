@@ -45,8 +45,9 @@ type Client struct {
 	log  *slog.Logger
 
 	token  string
-	poll   string
+	poll   string // empty: the stream's settings are to be read
 	stream identity.Stream
+	said   string // of the stream, in the log
 }
 
 // New does not connect. Secrets and events go to the configured addresses
@@ -65,11 +66,12 @@ type statusError struct {
 func (e statusError) Error() string { return fmt.Sprintf("ssf: %s answered %d", e.url, e.status) }
 
 // Poll answers the last events and asks for more. It finds or creates the
-// event stream first, and again when the transmitter no longer knows it.
+// event stream first, and again when asked to or after a refused poll: the
+// stream may have been changed or made anew.
 func (c *Client) Poll(ctx context.Context, a standing.Answers) (standing.Batch, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	if c.poll == "" {
+	if c.poll == "" || a.Reread {
 		if err := c.connect(ctx); err != nil {
 			return standing.Batch{}, err
 		}
@@ -91,8 +93,7 @@ func (c *Client) Poll(ctx context.Context, a standing.Answers) (standing.Batch, 
 		Sets map[string]string `json:"sets"`
 	}
 	err := c.call(ctx, http.MethodPost, c.poll, ask, &got)
-	var status statusError
-	if errors.As(err, &status) && status.status == http.StatusNotFound {
+	if errors.As(err, new(statusError)) {
 		c.poll = ""
 	}
 	if err != nil {
@@ -192,6 +193,11 @@ func (c *Client) use(s stream, critical []string, subjects string) error {
 		return errors.New("ssf: the event stream delivers none of the events doorward acts on")
 	}
 	c.poll, c.stream = s.Delivery.URL, identity.Stream{Audience: audience, Critical: critical}
+	said := fmt.Sprint(s.ID, audience, missing)
+	if said == c.said {
+		return nil
+	}
+	c.said = said
 	c.log.Info("security events: connected", "stream", s.ID, "audience", audience, "not_delivered", missing)
 	if s.Subjects != "" {
 		subjects = s.Subjects

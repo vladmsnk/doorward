@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vladmsnk/doorward/internal/app/standing"
 	"github.com/vladmsnk/doorward/internal/domain/identity"
 )
 
@@ -34,6 +35,7 @@ type Verifier struct {
 	keys     identity.KeySet
 	fetched  time.Time
 	tried    time.Time
+	failed   bool // the last fetch
 }
 
 func New(issuer, jwksURL string, audience func(string) string, client *http.Client, now func() time.Time) *Verifier {
@@ -54,11 +56,16 @@ func (v *Verifier) Verify(ctx context.Context, server, token string) (identity.C
 }
 
 // VerifyEvent checks a security event of the same issuer with the same
-// keys.
+// keys. An unknown key proves nothing while the keys cannot be fetched.
 func (v *Verifier) VerifyEvent(ctx context.Context, token string, s identity.Stream) (identity.Event, error) {
 	e, err := identity.VerifyEvent(token, v.current(ctx, false), v.issuer, s, v.now())
 	if errors.Is(err, identity.ErrKid) {
 		e, err = identity.VerifyEvent(token, v.current(ctx, true), v.issuer, s, v.now())
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if errors.Is(err, identity.ErrKid) && v.failed {
+		return e, standing.ErrKeysUnread
 	}
 	return e, err
 }
@@ -96,6 +103,7 @@ func (v *Verifier) refresh(ctx context.Context, done chan struct{}, started time
 	ks, err := v.fetch(ctx)
 	cancel()
 	v.mu.Lock()
+	v.failed = err != nil
 	if err == nil {
 		v.keys, v.fetched = ks, started
 	}

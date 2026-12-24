@@ -32,8 +32,9 @@ type Introspection struct {
 	ask Asker
 	now func() time.Time
 
-	mu     sync.Mutex
-	known  map[[32]byte]*answer
+	mu    sync.Mutex
+	known map[[32]byte]*answer
+	// failed is when a question about any token last got no answer.
 	failed time.Time
 	purged time.Time
 	// trouble is why the last question got no answer.
@@ -60,6 +61,7 @@ type answer struct {
 	active    bool
 	at        time.Time // of the last answer; zero: never answered
 	withdrawn time.Time // of the first "not active" since the last "active"
+	failed    time.Time // of the last question if it got no answer
 	expires   time.Time
 	asking    chan struct{}
 }
@@ -84,7 +86,7 @@ func (i *Introspection) Standing(ctx context.Context, token string, c identity.C
 		i.known[key] = a
 	}
 	limit := fresh
-	if now.Sub(i.failed) < fresh {
+	if now.Sub(a.failed) < fresh {
 		limit = usable
 	}
 	if known, err := a.verdict(now, limit); known {
@@ -96,6 +98,14 @@ func (i *Introspection) Standing(ctx context.Context, token string, c identity.C
 		go i.question(context.WithoutCancel(ctx), token, a)
 	}
 	asking := a.asking
+	// With a provider in trouble a call does not wait for the answer. The
+	// question goes on, so that trouble with one token delays no other.
+	if now.Sub(i.failed) < fresh {
+		if known, err := a.verdict(now, usable); known {
+			i.mu.Unlock()
+			return err
+		}
+	}
 	i.mu.Unlock()
 	select {
 	case <-asking:
@@ -132,12 +142,12 @@ func (i *Introspection) question(ctx context.Context, token string, a *answer) {
 	now := i.now()
 	i.trouble = err
 	if err != nil {
-		i.failed = now
+		a.failed, i.failed = now, now
 	} else {
 		if !active && (a.active || a.at.IsZero()) {
 			a.withdrawn = now
 		}
-		a.active, a.at, i.failed = active, now, time.Time{}
+		a.active, a.at, a.failed = active, now, time.Time{}
 		if active {
 			i.yes++
 		} else {
