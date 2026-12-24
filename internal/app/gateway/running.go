@@ -64,6 +64,7 @@ type tracked struct {
 	// seq is the decision record, 0 when none was written.
 	seq    int64
 	place  place
+	id     requestID
 	actor  record.Actor
 	token  string
 	claims identity.Claims
@@ -82,6 +83,10 @@ type tracked struct {
 	waiting, lapsed, over bool
 	left                  time.Time
 	fetching              int
+	// owner is the agent whose bounds a request without a connection
+	// counts towards, empty in observe mode; size is what it takes.
+	owner string
+	size  int64
 }
 
 // maxChanges bounds the rule changes kept for requests that were decided
@@ -99,6 +104,11 @@ type running struct {
 	// stopped and finished are the last requests that ended so. Of the
 	// finished only those that gave event ids.
 	stopped, finished []past
+	// ids are the ids in use, waiting is what goes on without a
+	// connection by owner, swept is when it was last looked through.
+	ids     map[requestID]*tracked
+	waiting map[string]held
+	swept   time.Time
 }
 
 func (r *running) mark() int64 {
@@ -219,7 +229,17 @@ func (g *Gateway) Track(v Verdict, c Connection) {
 // RulesChanged decides every running request again. The changes are in
 // the order they were accepted. It does not wait for the stops.
 func (g *Gateway) RulesChanged(changes []policy.Change) {
-	g.recheck(g.running.changed(changes, g.now()), changes)
+	calls := g.running.changed(changes, g.now())
+	g.recheck(calls, changes)
+	if g.provider == nil {
+		return
+	}
+	// A server that only observed when an event came may enforce now.
+	for _, t := range calls {
+		if w, ok := g.provider.Covered(t.claims); ok {
+			g.stopForToken(t, w)
+		}
+	}
 }
 
 func (g *Gateway) recheck(calls []*tracked, changes []policy.Change) {

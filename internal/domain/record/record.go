@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -111,12 +112,19 @@ const (
 	// ReasonResume: the agent asked for the rest of an answer
 	// (Last-Event-ID) that was stopped.
 	ReasonResume = "resume_after_stop"
+	// ReasonUnanswered: the agent left too many calls without waiting for
+	// their answers.
+	ReasonUnanswered = "too_many_unanswered"
+	// ReasonIDInUse: a request with that id runs in the session.
+	ReasonIDInUse = "id_in_use"
 )
+
+var notAboutTheCall = []string{ReasonRulesStale, ReasonUnreachable, ReasonResume, ReasonUnanswered, ReasonIDInUse}
 
 // AboutTheCall is false for a call refused whatever it was, which any
 // agent may retry: no sign of misuse.
 func (d *Decision) AboutTheCall() bool {
-	return d.Reason != ReasonRulesStale && d.Reason != ReasonUnreachable && d.Reason != ReasonResume
+	return !slices.Contains(notAboutTheCall, d.Reason)
 }
 
 // StatusUnknown is the status of an outcome without a complete answer.

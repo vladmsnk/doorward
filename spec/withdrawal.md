@@ -26,16 +26,22 @@ A request is running from before it is forwarded until its answer ended.
 
 Before 2026-07-28 a closed connection is no cancel: the tool server works
 on, and the agent fetches the rest of the answer with `GET` and
-`Last-Event-ID`. So such a request runs on when its connection ended
-without its answer and either
+`Last-Event-ID`. So such a request, except a protocol call, runs on when
+its connection ended without its answer and either
 
-- the connection broke, or the agent hung up, or
+- the connection broke, or the agent hung up,
+- a proxy gave up waiting (`504`, `524`), or
 - the agent was given an event id.
 
 It runs until its answer was fetched, it is stopped, or an hour has passed
-since its last connection ended. At most 10,000 such requests are kept,
-the latest. A cancel the agent sends itself changes nothing, as a tool
-server may ignore it.
+since its last connection ended. A cancel the agent sends itself changes
+nothing, as a tool server may ignore it. A message of more than 1 MiB is
+not read; it is taken for the answer when the stream ends with it.
+
+One agent may leave 10,000 such requests, or 64 MiB of them. In enforce
+mode its next call is then refused, `too_many_unanswered`: were an old one
+forgotten, an agent could shake off a withdrawal. All servers in observe
+mode share one such limit, past which requests are not followed.
 
 A `GET` that names an event belongs to the request that event is of:
 
@@ -44,15 +50,14 @@ A `GET` that names an event belongs to the request that event is of:
 | Of a request that runs | Is forwarded, and ends with that request |
 | Of a stopped request | `403`, reason `resume_after_stop` |
 | Of an answer or stream that ended | Is forwarded |
-| Unknown, and a request of the session was stopped | `403`, reason `resume_after_stop` |
-| Unknown otherwise | Is forwarded, and ends with any running request of the session |
+| Unknown, and a request of the session or the agent was stopped | `403`, reason `resume_after_stop` |
+| Unknown otherwise | Is forwarded, and ends with any running request of the session or the agent. What it brings counts for none of them |
 
 Events are looked up in the session, then among the agent's requests to
-that server. A request without a session has all of the agent's requests
-to the server without one as its session. The refusals hold in enforce
-mode. Of each answer the last 100 event ids are kept; of ended and of
-stopped requests the last 10,000 each. A new stream and a new request are
-not affected.
+that server, as a tool server may ignore the session a `GET` names. The
+refusals hold in enforce mode. Of each answer the last 100 event ids are
+kept; of ended and of stopped requests the last 10,000 each. A new stream
+and a new request are not affected.
 
 | Cause | Stops a running request when |
 |---|---|
@@ -61,7 +66,9 @@ not affected.
 | `token` | Its token is the one asked about, and its server is in enforce mode |
 
 On a server in observe mode the same finding is recorded once per request
-as `would_stop` and the request runs on.
+as `would_stop` and the request runs on. When the server is put in enforce
+mode, running requests are checked against the rules and every event
+accepted before. Their `ms` counts from that event.
 
 A running request is decided again with what was recorded of it: agent,
 grade, server, operation, object, tier. An `allow` rule counts if it was
@@ -103,9 +110,13 @@ A request that ended before step 1 is not a stop and gets no record.
 | Earlier, none named, or a session named (only earlier versions have them) | `notifications/cancelled` with the request's `id`, `POST`ed with the request's own session, version and credential | `sent` when answered `2xx`, else `failed` |
 | Any, for `initialize`, a notification or a `GET` stream | None: MCP does not allow it, or there is nothing to name | `not_needed` |
 
-A request without a session is named by its `id` alone. A tool server
-that keeps one id space for all agents may then stop another agent's
-request with the same id.
+The message goes where the tool server sent the request on to, if that is
+on the same host; it follows no redirect of its own.
+
+A cancel names nothing but the `id`, so in enforce mode a request whose
+`id` runs in its session is refused, `id_in_use`; MCP forbids to use one
+twice. Without a session a tool server that keeps one id space for all
+agents may stop another agent's request with the same id.
 
 ### Answering the agent
 

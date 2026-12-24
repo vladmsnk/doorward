@@ -205,6 +205,7 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, name string, s
 	defer cancel()
 	up, err := http.NewRequestWithContext(ctx, r.Method, srv.Upstream.String(), body)
 	if err != nil {
+		h.gw.Done(r.Context(), name, v, gateway.Outcome{Status: "error"})
 		http.Error(w, "doorward: bad upstream", http.StatusBadGateway)
 		return
 	}
@@ -222,7 +223,7 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, name string, s
 	}
 	c := newCall(w, cancel, v)
 	if needsCancel(v.Message, up.Header) {
-		c.tell = canceller(h.cfg.Client, up, v.Message)
+		c.tell, c.keeps = canceller(h.cfg.Client, up, v.Message, c.where), sizeOf(v.Message, up.Header)
 	}
 	if c.tell != nil || r.Method == http.MethodGet {
 		// Whoever cannot read the event ids does not know the rest when
@@ -245,8 +246,8 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, name string, s
 		out.Status = record.StatusUnknown
 		c.answer(w, c.why())
 	}
-	if c.waits() {
-		out.Status, out.GoesOn = record.StatusUnknown, true
+	if held := c.held(); held > 0 {
+		out.Status, out.Held = record.StatusUnknown, held
 	}
 }
 
@@ -254,7 +255,7 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, name string, s
 func (h *Handler) exchange(w http.ResponseWriter, up *http.Request, c *call, v gateway.Verdict, out *gateway.Outcome) {
 	var arrived atomic.Bool
 	trace := &httptrace.ClientTrace{WroteRequest: func(i httptrace.WroteRequestInfo) { arrived.Store(i.Err == nil) }}
-	resp, err := h.cfg.Client.Do(up.WithContext(httptrace.WithClientTrace(up.Context(), trace)))
+	resp, err := following(h.cfg.Client, c.moved).Do(up.WithContext(httptrace.WithClientTrace(up.Context(), trace)))
 	if err != nil {
 		if arrived.Load() {
 			c.breaks()

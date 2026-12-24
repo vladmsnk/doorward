@@ -2,7 +2,9 @@ package gateway
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -49,8 +51,8 @@ func TestWhoseAnswerIsFetched(t *testing.T) {
 		{"of a stopped call", "s-1", "stopped", false, nil},
 		{"of a call that ended", "s-1", "over", true, nil},
 		{"an unknown event where a call was stopped", "s-1", "invented", false, nil},
-		{"an unknown event where calls go on", "s-2", "invented", true, []string{"two", "three"}},
-		{"an unknown event where nothing was", "s-9", "invented", true, nil},
+		{"an unknown event where calls go on", "s-2", "invented", false, nil},
+		{"an unknown event in a third session", "s-9", "invented", false, nil},
 		{"a stopped call, by way of another session", "s-9", "stopped", false, nil},
 		{"a call that goes on, by way of another session", "s-9", "waits", true, []string{"waits"}},
 		{"a stopped call, by way of no session", "", "stopped", false, nil},
@@ -67,11 +69,13 @@ func TestWhoseAnswerIsFetched(t *testing.T) {
 			for _, e := range [][2]string{{"s-1", "waits"}, {"s-1", "open"}, {"s-1", "over"}, {"s-2", "two"}, {"s-2", "three"}} {
 				v, c := f.begin(e[0], e[1])
 				conns[e[1]] = c
+				held := int64(1)
 				if e[1] == "over" {
+					held = 0
 					c.end()
 				}
 				if e[1] != "open" {
-					f.g.Done(context.Background(), "ci", v, Outcome{Status: "unknown", GoesOn: e[1] != "over"})
+					f.g.Done(context.Background(), "ci", v, Outcome{Status: "unknown", Held: held})
 				}
 			}
 			v := f.send(x.session, x.last)
@@ -94,6 +98,22 @@ func TestWhoseAnswerIsFetched(t *testing.T) {
 	}
 }
 
+// TestAnUnknownEventMayBeOfAnyCall of the agent on that server, whatever
+// session it names; the tool server may not look at sessions.
+func TestAnUnknownEventMayBeOfAnyCall(t *testing.T) {
+	f := liveSetup(t, policy.Enforce)
+	f.begin("s-1", "one")
+	f.begin("s-2", "two")
+	for _, session := range []string{"s-1", "s-9", ""} {
+		if v := f.send(session, "invented"); !v.Forward || len(v.Rest) != 2 || v.RestSure {
+			t.Errorf("%q: forward %v, of %d, sure %v", session, v.Forward, len(v.Rest), v.RestSure)
+		}
+	}
+	if v := f.send("s-9", "two"); len(v.Rest) != 1 || !v.RestSure {
+		t.Errorf("a known event: of %d, sure %v", len(v.Rest), v.RestSure)
+	}
+}
+
 // TestACallThatGoesOnIsStopped (W-1): once, although its connection ended,
 // and it is gone from the running ones after that.
 func TestACallThatGoesOnIsStopped(t *testing.T) {
@@ -101,7 +121,7 @@ func TestACallThatGoesOnIsStopped(t *testing.T) {
 		t.Run(first+" first", func(t *testing.T) {
 			f := liveSetup(t, policy.Enforce)
 			v, c := f.begin("s-1", "")
-			end := func() { f.g.Done(context.Background(), "ci", v, Outcome{Status: "unknown", GoesOn: true}) }
+			end := func() { f.g.Done(context.Background(), "ci", v, Outcome{Status: "unknown", Held: 1}) }
 			if first == "the stop" {
 				defer func() {
 					end()
@@ -142,7 +162,7 @@ func TestAStopThatCameTooLateRefusesNothing(t *testing.T) {
 func TestFetchingTheAnswerEndsTheCall(t *testing.T) {
 	f := liveSetup(t, policy.Enforce)
 	v, c := f.begin("s-1", "e")
-	f.g.Done(context.Background(), "ci", v, Outcome{Status: "unknown", GoesOn: true})
+	f.g.Done(context.Background(), "ci", v, Outcome{Status: "unknown", Held: 1})
 	for _, answered := range []bool{false, true} {
 		get := f.send("s-1", "e")
 		f.g.Track(get, newConn())
@@ -156,32 +176,45 @@ func TestFetchingTheAnswerEndsTheCall(t *testing.T) {
 	}
 }
 
-// TestCallsWithoutAConnectionAreBounded in time and number, but never one
-// whose answer is being fetched.
+func bare() *running {
+	return &running{calls: map[string]*tracked{}, ids: map[requestID]*tracked{}, waiting: map[string]held{}}
+}
+
+func (r *running) leave(attempt int, owner string, size int64, left time.Time) {
+	t := &tracked{attempt: fmt.Sprint(owner, attempt), conn: newConn(), events: &EventIDs{}, owner: owner}
+	r.add(t)
+	r.done(t, size, left)
+}
+
+// TestCallsWithoutAConnectionAreBounded in time, number and size. An
+// agent in enforce mode cannot have one of its own forgotten.
 func TestCallsWithoutAConnectionAreBounded(t *testing.T) {
-	r := running{calls: map[string]*tracked{}}
+	r := bare()
 	for i := range maxWaiting + 10 {
-		c := &tracked{attempt: fmt.Sprint(i), conn: newConn(), events: &EventIDs{}}
-		r.add(c)
-		c.waiting, c.left = i < maxWaiting, t0.Add(time.Duration(i))
-		if i >= maxWaiting {
-			r.done(c, true, c.left)
+		r.leave(i, "agent a", 1, t0.Add(time.Duration(i)))
+		r.leave(i, "", 1, t0)
+	}
+	r.leave(0, "agent big", maxHeld, t0)
+	r.leave(0, "agent c", 1, t0)
+	for owner, want := range map[string]struct {
+		n    int
+		full bool
+	}{"agent a": {maxWaiting + 10, true}, "": {maxWaiting, true}, "agent big": {1, true}, "agent c": {1, false}} {
+		if h := r.waiting[owner]; h.n != want.n || r.full(owner, t0) != want.full {
+			t.Errorf("%q: %+v, full %v", owner, h, r.full(owner, t0))
 		}
 	}
-	if r.calls["9"] != nil || r.calls["10"] == nil || len(r.calls) != maxWaiting {
-		t.Fatalf("%d kept, not the last", len(r.calls))
-	}
-	get := &tracked{attempt: "get", conn: newConn(), events: &EventIDs{}, rest: []*tracked{r.calls["10"]}}
+	get := &tracked{attempt: "get", conn: newConn(), events: &EventIDs{}, rest: []*tracked{r.calls["agent c0"]}}
 	r.add(get)
-	if n := len(r.all(t0.Add(2 * waitsFor))); n != 2 {
-		t.Fatalf("%d after two hours", n)
+	if r.full("agent a", t0.Add(2*waitsFor)) || len(r.calls) != 2 {
+		t.Fatalf("%d after two hours", len(r.calls))
 	}
-	r.done(get, false, t0.Add(2*waitsFor))
+	r.done(get, 0, t0.Add(2*waitsFor))
 	if n := len(r.all(t0.Add(3*waitsFor - 1))); n != 1 {
 		t.Fatalf("%d within an hour of the last fetch", n)
 	}
-	if n := len(r.all(t0.Add(3 * waitsFor))); n != 0 {
-		t.Fatalf("%d after it", n)
+	if n := len(r.all(t0.Add(3 * waitsFor))); n != 0 || len(r.waiting) != 0 {
+		t.Fatalf("%d after it, %v", n, r.waiting)
 	}
 	for i := range maxPast + 5 {
 		r.ended(&tracked{attempt: fmt.Sprint(i), events: &EventIDs{}})
@@ -191,17 +224,106 @@ func TestCallsWithoutAConnectionAreBounded(t *testing.T) {
 	}
 }
 
+// TestTooManyUnanswered (W-1): the agent's next call is refused, not one
+// before it forgotten. Protocol calls and other agents go on.
+func TestTooManyUnanswered(t *testing.T) {
+	f := liveSetup(t, policy.Enforce)
+	v, _ := f.begin("s-1", "")
+	f.g.Done(context.Background(), "ci", v, Outcome{Status: "unknown", Held: maxHeld})
+	if v := f.send("s-1", ""); v.Forward || v.Status != 200 {
+		t.Fatalf("%+v", v)
+	}
+	if d := lastDecision(t, f.store); d.Reason != record.ReasonUnanswered || d.AboutTheCall() {
+		t.Fatalf("%+v", d)
+	}
+	ping := Request{Server: "ci", HTTPMethod: "POST", Body: []byte(`{"jsonrpc":"2.0","id":2,"method":"ping"}`), SessionID: "s-1", Authorization: "Bearer good"}
+	if v := f.g.Decide(context.Background(), ping); !v.Forward {
+		t.Fatalf("a ping: %s", v.Body)
+	} else if f.g.Track(v, newConn()); true {
+		f.g.Done(context.Background(), "ci", v, Outcome{Status: "unknown", Held: 1})
+	}
+	if n := len(f.g.Running()); n != 1 {
+		t.Fatalf("%d go on, a ping among them", n)
+	}
+	observe := *f.live.Current()
+	observe.Modes = map[string]string{"ci": policy.Observe}
+	f.live.p.Store(&observe)
+	if v := f.send("s-1", ""); !v.Forward {
+		t.Fatal("observe mode refused a call")
+	}
+}
+
+// TestAnIDInUse (W-1): of two requests with one id a cancel may stop the
+// wrong one.
+func TestAnIDInUse(t *testing.T) {
+	f := liveSetup(t, policy.Enforce)
+	first, c := f.begin("s-1", "")
+	again := func(session string) bool {
+		v := f.send(session, "")
+		if v.Forward {
+			f.g.Track(v, newConn())
+			f.g.Done(context.Background(), "ci", v, Outcome{Status: "ok"})
+		}
+		return v.Forward
+	}
+	if again("s-1") {
+		t.Fatal("forwarded while the first runs")
+	}
+	if d := lastDecision(t, f.store); d.Reason != record.ReasonIDInUse || d.AboutTheCall() {
+		t.Fatalf("%+v", d)
+	}
+	for range 2 {
+		// Without a session ids belong to one connection each.
+		if !again("s-2") || !again("") {
+			t.Fatal("another session's id was refused")
+		}
+	}
+	f.g.Done(context.Background(), "ci", first, Outcome{Status: "unknown", Held: 1})
+	if again("s-1") {
+		t.Fatal("forwarded while the first goes on")
+	}
+	f.apply(f.with(f.state, policy.Rule{}))
+	c.wait(t)
+	f.live.p.Store(f.state)
+	if !again("s-1") {
+		t.Fatal("refused after the first was stopped")
+	}
+	f.store.Break(errors.New("down"))
+	_ = f.send("s-3", "")
+	f.store.Break(nil)
+	if !again("s-3") {
+		t.Fatal("a call that was never forwarded keeps its id")
+	}
+}
+
+// TestALongEventIDDelaysNobody (W-3): the id is the agent's choice.
+func TestALongEventIDDelaysNobody(t *testing.T) {
+	r := bare()
+	at := placeOf("ci", "", "a")
+	for range maxPast {
+		p := past{at, &EventIDs{}}
+		p.events.Add("x")
+		r.finished, r.stopped = append(r.finished, p), append(r.stopped, past{placeOf("ci", "", "b"), p.events})
+	}
+	long := strings.Repeat("e", 1<<20)
+	start := time.Now()
+	r.restOf(at, long)
+	if d := time.Since(start); d > 500*time.Millisecond {
+		t.Fatalf("searched for %v", d)
+	}
+}
+
 func TestEventIDsAreBounded(t *testing.T) {
 	var e EventIDs
-	long := string(make([]byte, 1<<20))
-	e.Add(long)
-	if !e.has(long) || len(e.ids[0]) > 64 {
-		t.Fatal("a long id is lost or kept whole")
+	first := keyOf("first")
+	e.Add("first")
+	if !e.has(first) {
+		t.Fatal("lost")
 	}
 	for i := range maxEventIDs {
 		e.Add(fmt.Sprint(i))
 	}
-	if len(e.ids) != maxEventIDs || e.has(long) || !e.has("0") {
+	if len(e.ids) != maxEventIDs || e.has(first) || !e.has(keyOf("0")) {
 		t.Fatalf("%d ids", len(e.ids))
 	}
 }

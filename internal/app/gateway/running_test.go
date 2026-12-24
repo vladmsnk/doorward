@@ -465,10 +465,14 @@ func TestAStoppedAnswerCannotBeResumed(t *testing.T) {
 	if d := lastDecision(t, f.store); d.Reason != record.ReasonResume || d.Effect != policy.Deny || d.Forwarded {
 		t.Fatalf("%+v", d)
 	}
-	for name, v := range map[string]Verdict{"a new stream": ask("s-1", false), "another session": ask("s-2", true), "no session": ask("", true)} {
-		if !v.Forward {
-			t.Errorf("%s was refused", name)
+	// The event may be of the stopped answer whatever session is named.
+	for name, v := range map[string]Verdict{"another session": ask("s-2", true), "no session": ask("", true)} {
+		if v.Forward {
+			t.Errorf("resumed by way of %s", name)
 		}
+	}
+	if v := ask("s-1", false); !v.Forward {
+		t.Error("a new stream was refused")
 	}
 	observe := *f.live.Current()
 	observe.Modes = map[string]string{"ci": policy.Observe}

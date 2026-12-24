@@ -2,10 +2,13 @@ package httpgw
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"math/rand/v2"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -123,11 +126,17 @@ func (p *poller) cancelled() {
 // TestACallGoesOnBetweenItsConnections (W-1): the agent fetches the answer
 // in parts. The withdrawal ends the call whichever way it asks.
 func TestACallGoesOnBetweenItsConnections(t *testing.T) {
-	for name, x := range map[string]struct{ session, last string }{
-		"the last event":                     {"s-1", "b-1"},
-		"an invented event of the session":   {"s-1", "b-99"},
-		"the last event, in another session": {"s-2", "b-1"},
-		"the last event, in no session":      {"", "b-1"},
+	for name, x := range map[string]struct {
+		session, last string
+		// counted of the messages the GET brought: none when nobody can say
+		// whose they are.
+		messages int64
+	}{
+		"the last event":                     {"s-1", "b-1", 1},
+		"an invented event of the session":   {"s-1", "b-99", 0},
+		"an invented event, no session":      {"", "b-99", 0},
+		"the last event, in another session": {"s-2", "b-1", 1},
+		"the last event, in no session":      {"", "b-1", 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := pollerSetup(t)
@@ -146,7 +155,7 @@ data: {"id":"a-1","jsonrpc":"2.0","result":{"content":[{"text":"doorward: stoppe
 			if got := <-rest; got != want {
 				t.Errorf(" got %q\nwant %q", got, want)
 			}
-			if s.Attempt != "0000000000000001" || s.Connection != record.ConnClosed || s.Cancel != record.CancelSent || s.Answer != record.AnswerPartial || s.Messages != 1 {
+			if s.Attempt != "0000000000000001" || s.Connection != record.ConnClosed || s.Cancel != record.CancelSent || s.Answer != record.AnswerPartial || s.Messages != x.messages {
 				t.Errorf("%+v", s)
 			}
 			waitOutcome(t, p.store, s.Attempt, "unknown")
@@ -406,5 +415,278 @@ func TestAnAnswerIsWholeOrStopped(t *testing.T) {
 				t.Errorf("%s: the agents have %d whole answers and %d stopped, the journal %d and %d", name, whole.Load(), stopped.Load(), ok, stops)
 			}
 		}
+	}
+}
+
+// worker is a tool server that keeps its running requests by id, as the
+// MCP SDKs do, and that no closed connection stops.
+type worker struct {
+	mu    sync.Mutex
+	abort map[string]context.CancelFunc
+	began chan struct{}
+	// ended gets whether the work was finished.
+	ended chan bool
+}
+
+func newWorker() *worker {
+	return &worker{abort: map[string]context.CancelFunc{}, began: make(chan struct{}, 1), ended: make(chan bool, 1)}
+}
+
+func (s *worker) handle(w http.ResponseWriter, _ *http.Request, body string) {
+	var m struct {
+		ID     json.RawMessage
+		Method string
+	}
+	_ = json.Unmarshal([]byte(body), &m)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s.mu.Lock()
+	s.abort[string(m.ID)] = cancel
+	s.mu.Unlock()
+	defer func() { s.mu.Lock(); delete(s.abort, string(m.ID)); s.mu.Unlock() }()
+	if m.Method == "tools/call" {
+		s.began <- struct{}{}
+		select {
+		case <-ctx.Done():
+			s.ended <- false
+		case <-time.After(3 * time.Second):
+			s.ended <- true
+		}
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":"a-1","result":{}}`)
+}
+
+// stopIn cancels the way the SDKs do, from the message the rig received.
+func (s *worker) stopIn(t *testing.T, g *stopRig) {
+	t.Helper()
+	var m struct {
+		Params struct{ RequestID json.RawMessage }
+	}
+	select {
+	case c := <-g.cancels:
+		_ = json.Unmarshal([]byte(c.body), &m)
+	case <-time.After(2 * time.Second):
+		t.Error("no cancel")
+	}
+	s.mu.Lock()
+	if f := s.abort[string(m.Params.RequestID)]; f != nil {
+		f()
+	}
+	s.mu.Unlock()
+	if <-s.ended {
+		t.Error("the work ran to its end after the withdrawal")
+	}
+}
+
+// TestTheCancelFindsTheCall (W-1), although another request came with its
+// id, or a proxy gave up waiting for it.
+func TestTheCancelFindsTheCall(t *testing.T) {
+	h := map[string]string{"Authorization": "Bearer t", "Mcp-Protocol-Version": "2025-11-25", "Mcp-Session-Id": "s-1"}
+	t.Run("another request with its id", func(t *testing.T) {
+		g, s := stopSetup(t, nil), newWorker()
+		g.serve = s.handle
+		done := make(chan string, 1)
+		go func() {
+			b, _ := io.ReadAll(post(t, g.front.URL+"/mcp/ci", buildCall, h).Body)
+			done <- string(b)
+		}()
+		<-s.began
+		b, _ := io.ReadAll(post(t, g.front.URL+"/mcp/ci", `{"jsonrpc":"2.0","id":"a-1","method":"ping"}`, h).Body)
+		if !strings.Contains(string(b), record.ReasonIDInUse) {
+			t.Errorf("%s", b)
+		}
+		g.withdraw()
+		s.stopIn(t, g)
+		if got := <-done; !strings.Contains(got, "stopped") {
+			t.Error(got)
+		}
+	})
+	for _, status := range []int{http.StatusGatewayTimeout, timeoutOccurred} {
+		t.Run(fmt.Sprint("a proxy answers ", status), func(t *testing.T) {
+			g, s := stopSetup(t, nil), newWorker()
+			g.serve = func(w http.ResponseWriter, r *http.Request, body string) {
+				go s.handle(httptest.NewRecorder(), r, body)
+				<-s.began
+				w.WriteHeader(status)
+				_, _ = io.WriteString(w, "timeout")
+			}
+			resp := post(t, g.front.URL+"/mcp/ci", buildCall, h)
+			if b, _ := io.ReadAll(resp.Body); resp.StatusCode != status || string(b) != "timeout" {
+				t.Errorf("%d %s", resp.StatusCode, b)
+			}
+			waitOutcome(t, g.store, "0000000000000001", "unknown")
+			g.withdraw()
+			s.stopIn(t, g)
+			if r := g.stop(t); r.Connection != record.ConnNotOpen || r.Cancel != record.CancelSent {
+				t.Errorf("%+v", r)
+			}
+		})
+	}
+	t.Run("any other error is an answer", func(t *testing.T) {
+		g := stopSetup(t, nil)
+		g.serve = func(w http.ResponseWriter, _ *http.Request, _ string) { w.WriteHeader(http.StatusBadGateway) }
+		_, _ = io.ReadAll(post(t, g.front.URL+"/mcp/ci", buildCall, h).Body)
+		waitOutcome(t, g.store, "0000000000000001", "error")
+		if n := len(g.gw.Running()); n != 0 {
+			t.Errorf("%d requests run", n)
+		}
+	})
+}
+
+// TestTheCancelFollowsTheCall to where its server sent it, on the same
+// host only.
+func TestTheCancelFollowsTheCall(t *testing.T) {
+	for name, elsewhere := range map[string]bool{"the same server": false, "another server": true} {
+		t.Run(name, func(t *testing.T) {
+			g := stopSetup(t, nil)
+			cancelled := make(chan string, 4)
+			mux := http.NewServeMux()
+			work := func(w http.ResponseWriter, r *http.Request) {
+				if b, _ := io.ReadAll(r.Body); strings.Contains(string(b), "notifications/cancelled") {
+					cancelled <- r.URL.Path
+					w.WriteHeader(http.StatusAccepted)
+					return
+				}
+				g.reached <- struct{}{}
+				<-r.Context().Done()
+			}
+			other := httptest.NewServer(http.HandlerFunc(work))
+			t.Cleanup(other.Close)
+			to := "/mcp/"
+			if elsewhere {
+				to = other.URL
+			}
+			mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, to, http.StatusTemporaryRedirect) })
+			mux.HandleFunc("/mcp/", work)
+			g.behind(t, mux)
+			go func() { <-g.reached; g.withdraw() }()
+			_, _ = io.ReadAll(post(t, g.front.URL+"/mcp/ci", buildCall, map[string]string{"Authorization": "Bearer t"}).Body)
+			want := map[bool]string{false: record.CancelSent, true: record.CancelFailed}[elsewhere]
+			if s := g.stop(t); s.Cancel != want || len(cancelled) != map[bool]int{false: 1, true: 0}[elsewhere] {
+				t.Errorf("cancel %s, %d arrived", s.Cancel, len(cancelled))
+			}
+		})
+	}
+}
+
+// behind puts another tool server behind the rig's gateway.
+func (g *stopRig) behind(t *testing.T, h http.Handler) {
+	t.Helper()
+	up := httptest.NewServer(h)
+	t.Cleanup(up.Close)
+	u, _ := url.Parse(up.URL + "/mcp")
+	g.front = httptest.NewServer(New(g.gw, Config{PublicURL: "https://gw.example", Client: http.DefaultClient, Now: time.Now, Issuer: "https://idp.example",
+		Servers: map[string]Server{"ci": {Upstream: u, Credential: "Bearer upstream-secret"}}}))
+	t.Cleanup(g.front.Close)
+}
+
+// TestAnUnknownStreamIsNotTheAnswer (W-5): it may bring anything. It ends
+// with the call, and neither counts for it nor finishes it.
+func TestAnUnknownStreamIsNotTheAnswer(t *testing.T) {
+	g := stopSetup(t, nil)
+	streamed := make(chan struct{}, 1)
+	g.serve = func(w http.ResponseWriter, r *http.Request, _ string) {
+		if r.Method == http.MethodGet {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, "id: g-8\n"+step+"id: g-9\n"+final)
+			_ = http.NewResponseController(w).Flush()
+			streamed <- struct{}{}
+		} else {
+			g.reached <- struct{}{}
+		}
+		<-r.Context().Done()
+	}
+	h := map[string]string{"Authorization": "Bearer t", "Mcp-Session-Id": "s-1"}
+	call := make(chan string, 1)
+	go func() {
+		b, _ := io.ReadAll(post(t, g.front.URL+"/mcp/ci", buildCall, h).Body)
+		call <- string(b)
+	}()
+	<-g.reached
+	stream := make(chan string, 1)
+	go func() {
+		req, _ := http.NewRequest("GET", g.front.URL+"/mcp/ci", nil)
+		req.Header.Set("Authorization", "Bearer t")
+		req.Header.Set("Mcp-Session-Id", "s-1")
+		req.Header.Set("Last-Event-Id", "g-7") // from before a restart
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		b, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		stream <- string(b)
+	}()
+	<-streamed
+	time.Sleep(50 * time.Millisecond)
+	g.withdraw()
+	s := g.stop(t)
+	if s.Answer != record.AnswerNone || s.Messages != 0 {
+		t.Errorf("answer %s, %d messages", s.Answer, s.Messages)
+	}
+	if got := <-call; !strings.Contains(got, fmt.Sprint("record ", s.Seq)) {
+		t.Errorf("the call got %q", got)
+	}
+	if got := <-stream; strings.Contains(got, "stopped") {
+		t.Errorf("told twice: %q", got)
+	}
+}
+
+// TestALongMessageIsNotAlwaysTheAnswer (W-1): too long to read, it is
+// taken for it only when the stream ends with it by itself.
+func TestALongMessageIsNotAlwaysTheAnswer(t *testing.T) {
+	long := `data: {"jsonrpc":"2.0","method":"notifications/message","params":{"data":"` + strings.Repeat("x", maxInspect) + "\"}}\n\n"
+	for name, x := range map[string]struct {
+		stream string
+		hangUp bool
+		goesOn bool
+	}{
+		"the agent leaves after it": {"id: 1\n" + long, true, true},
+		"another follows it":        {"id: 1\n" + long + "id: 2\n" + step, false, true},
+		"the stream ends with it":   {"id: 1\n" + long, false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := stopSetup(t, nil)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			g.serve = func(w http.ResponseWriter, r *http.Request, _ string) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = io.WriteString(w, x.stream)
+				if x.hangUp {
+					_ = http.NewResponseController(w).Flush()
+					<-r.Context().Done()
+				}
+			}
+			req, _ := http.NewRequestWithContext(ctx, "POST", g.front.URL+"/mcp/ci", strings.NewReader(buildCall))
+			req.Header.Set("Authorization", "Bearer t")
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _ = io.CopyN(io.Discard, resp.Body, int64(len(x.stream)))
+			cancel()
+			_ = resp.Body.Close()
+			var ended bool
+			for end := time.Now().Add(5 * time.Second); !ended && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+				r := g.gw.Running()
+				ended = len(r) == 0 || r[0].Waiting
+			}
+			if n := len(g.gw.Running()); (n == 1) != x.goesOn {
+				t.Errorf("%d requests run", n)
+			}
+		})
+	}
+}
+
+// TestWhatAWaitingCallKeeps is all counted, or an agent could fill the
+// memory with what it chose to send.
+func TestWhatAWaitingCallKeeps(t *testing.T) {
+	m := read(`{"jsonrpc":"2.0","id":"` + strings.Repeat("i", 1000) + `","method":"tools/call","params":{"name":"build"}}`)
+	h := http.Header{"X-Pad": {strings.Repeat("h", 5000)}}
+	if n := sizeOf(m, h); n < 9000 || n > 16000 {
+		t.Errorf("%d bytes", n)
 	}
 }

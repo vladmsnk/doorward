@@ -14,8 +14,7 @@ type events struct {
 	id       []byte
 	messages int64
 	answered bool
-	// huge: a message was too long to read. It is taken for the answer, as
-	// nothing else is that long.
+	// huge: the last message was too long to read.
 	huge bool
 	// given takes the event ids, unless nil. each gets every message.
 	given *gateway.EventIDs
@@ -79,7 +78,7 @@ func (e *events) endLine() {
 	data := bytes.TrimSuffix(e.data, []byte("\n"))
 	if len(data) > 0 && (e.name == "" || e.name == "message") {
 		e.messages++
-		e.huge = e.huge || e.tooLong
+		e.huge = e.tooLong
 		if e.id != nil && !e.answered && !e.tooLong {
 			_, _, e.answered = message.Answer(data, false, e.id)
 		}
@@ -95,6 +94,10 @@ func (e *events) give(id []byte) {
 		e.given.Add(string(id))
 	}
 }
+
+// endsHuge: a message too long to read that ends a stream is taken for the
+// answer.
+func (e *events) endsHuge() bool { return e != nil && e.huge }
 
 // cut notes an event id whose line is under way: the agent may have it.
 func (e *events) cut() {

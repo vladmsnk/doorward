@@ -38,7 +38,7 @@ written and read as before, and each kind belongs to one schema.
 | `rules` | hex string | Rule set version the decision was made under |
 | `effect` | string | `allow` or `deny` |
 | `rule` | string | Deciding rule id; empty for default deny and protocol |
-| `reason` | string | `allowed`, `protocol`, `not_allowed`, `denied_by_rule`, `identity_not_verified`, `unreadable`, `args_not_exact`, `object_invalid`, `rules_stale`, `provider_unreachable` (F-15), `resume_after_stop` (withdrawal.md); `unauthenticated` when an issuer is configured and the token is missing or invalid, `token_revoked` when the provider withdrew it (both answered `401` before any rule, grade `asserted`) |
+| `reason` | string | `allowed`, `protocol`, `not_allowed`, `denied_by_rule`, `identity_not_verified`, `unreadable`, `args_not_exact`, `object_invalid`, `rules_stale`, `provider_unreachable` (F-15), `resume_after_stop`, `too_many_unanswered`, `id_in_use` (withdrawal.md); `unauthenticated` when an issuer is configured and the token is missing or invalid, `token_revoked` when the provider withdrew it (both answered `401` before any rule, grade `asserted`) |
 | `enforced` | bool | Whether the server was in enforce mode |
 | `forwarded` | bool | Whether doorward decided to send the request upstream; the outcome record says whether it arrived |
 | `watch` | array of strings | Observe rules that matched |

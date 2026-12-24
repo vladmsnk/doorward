@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -37,23 +38,31 @@ type call struct {
 	tell func(context.Context) string
 	// given takes the ids of the events the agent has of this answer.
 	given *gateway.EventIDs
-	// rest are the calls whose answer this one may carry on.
+	// rest are the calls whose answer this one may carry on; sure when it
+	// does.
 	rest []*call
+	sure bool
+	// keeps is what it takes to wait, in bytes.
+	keeps int64
 
 	mu       sync.Mutex
 	sent     bool
 	cut      bool
 	ended    bool
-	failed   bool // refused by the tool server
-	broken   bool // the connection, on either side
+	to       *url.URL // where the tool server sent the request on to
+	failed   bool     // refused by the tool server
+	gaveUp   bool     // a proxy did not wait for the tool server
+	broken   bool     // the connection, on either side
 	passed   int64
 	length   int64
 	events   *events
 	complete bool
 	// waiting: its own connection ended without the answer. fetchers are
-	// the calls that carry it on now, and messages what they passed on.
+	// the calls that carry it on now, fetched and messages what they passed
+	// on.
 	waiting  bool
 	fetchers map[*call]bool
+	fetched  int64
 	messages int64
 	notice   *notice
 }
@@ -70,6 +79,7 @@ func newCall(w http.ResponseWriter, cancel context.CancelFunc, v gateway.Verdict
 	for _, of := range v.Rest {
 		c.rest = append(c.rest, of.(*call))
 	}
+	c.sure = v.RestSure
 	c.told = make(chan notice, 1+len(c.rest))
 	return c
 }
@@ -135,7 +145,7 @@ func (c *call) progress() gateway.Progress {
 	switch {
 	case c.complete:
 		p.Answer = record.AnswerComplete
-	case c.passed > 0:
+	case c.passed+c.fetched > 0:
 		p.Answer = record.AnswerPartial
 	}
 	return p
@@ -184,10 +194,13 @@ func (c *call) attach() {
 
 // detach is attach undone. A call whose answer came this way has ended.
 func (c *call) detach() {
+	c.mu.Lock()
+	huge := c.sure && !c.broken && c.events.endsHuge()
+	c.mu.Unlock()
 	for _, of := range c.rest {
 		of.mu.Lock()
 		delete(of.fetchers, c)
-		if of.waiting && of.complete && !of.cut {
+		if of.waiting && (of.complete || huge) && !of.cut {
 			of.ended = true
 		}
 		of.mu.Unlock()
@@ -206,14 +219,15 @@ func (c *call) send() bool {
 func (c *call) begin(resp *http.Response) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.length, c.failed = resp.ContentLength, resp.StatusCode >= 400
+	c.gaveUp = resp.StatusCode == http.StatusGatewayTimeout || resp.StatusCode == timeoutOccurred
+	c.length, c.failed = resp.ContentLength, resp.StatusCode >= 400 && !c.gaveUp
 	if !isEventStream(resp.Header) {
 		return
 	}
 	c.events = &events{id: c.m.ID, given: c.given}
-	switch len(c.rest) {
-	case 0:
-	case 1:
+	switch {
+	case len(c.rest) == 0:
+	case c.sure:
 		c.events.given = c.rest[0].given
 	default:
 		// Nobody can say whose they are.
@@ -246,11 +260,11 @@ func (c *call) pass(chunk []byte) bool {
 		c.events.read(chunk)
 		c.complete = c.events.answered
 	} else {
-		c.complete = c.passed == c.length
+		c.complete = c.passed == c.length && !c.gaveUp
 	}
 	c.mu.Unlock()
 	for _, of := range c.rest {
-		if !of.carried(len(chunk), whole, len(c.rest) == 1) {
+		if !of.carried(len(chunk), whole, c.sure) {
 			c.cutOff()
 			return false
 		}
@@ -259,17 +273,19 @@ func (c *call) pass(chunk []byte) bool {
 }
 
 // carried counts what another call passed on of this one's answer, and
-// reports whether it may be. Unless surely, it may be another's.
+// reports whether it may be. Unless surely, it may be another's: that
+// neither counts nor ends this one.
 func (c *call) carried(size int, whole [][]byte, surely bool) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.cut {
 		return false
 	}
-	if surely {
-		c.passed += int64(size)
-		c.messages += int64(len(whole))
+	if !surely {
+		return true
 	}
+	c.fetched += int64(size)
+	c.messages += int64(len(whole))
 	for _, data := range whole {
 		if c.m.ID != nil && !c.complete {
 			_, _, c.complete = message.Answer(data, false, c.m.ID)
@@ -305,7 +321,7 @@ func (c *call) finish() bool {
 // connection ended: there is no answer, the connection broke or the agent
 // can ask for the rest, and the MCP version takes neither for a cancel.
 func (c *call) goesOn() bool {
-	return c.tell != nil && c.sent && !c.failed && !c.complete && (c.events == nil || !c.events.huge) && (c.broken || c.given.Any())
+	return c.tell != nil && c.sent && !c.failed && !c.complete && (c.broken || c.gaveUp || (c.given.Any() && !c.events.endsHuge()))
 }
 
 func (c *call) breaks() {
@@ -314,10 +330,30 @@ func (c *call) breaks() {
 	c.broken = true
 }
 
-func (c *call) waits() bool {
+// timeoutOccurred is what one large proxy answers in place of 504.
+const timeoutOccurred = 524
+
+// held is what the call keeps in memory while it goes on without a
+// connection, 0 when it does not.
+func (c *call) held() int64 {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.waiting
+	if !c.waiting {
+		return 0
+	}
+	return c.keeps
+}
+
+func (c *call) moved(to *url.URL) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.to = to
+}
+
+func (c *call) where() *url.URL {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.to
 }
 
 // whole notes that an answer that is no event stream was passed on to its
@@ -326,7 +362,7 @@ func (c *call) whole() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	// After a cut the record says it was not, and the agent must see that.
-	c.complete = c.complete || (c.events == nil && !c.cut)
+	c.complete = c.complete || (c.events == nil && !c.cut && !c.gaveUp)
 }
 
 // relay copies the answer as it arrives, flushing each chunk, and keeps a
@@ -393,12 +429,13 @@ func (c *call) restCut() bool {
 func (c *call) answer(w http.ResponseWriter, n notice) {
 	_ = c.agent.SetWriteDeadline(time.Now().Add(agentDeadline))
 	n.of.mu.Lock()
-	complete := n.of.complete
+	// What may be another's is told it only in place of a connection.
+	untold := !n.of.complete && (n.of == c || c.sure || n.of.waiting)
 	n.of.mu.Unlock()
 	s := n.stopped
 	last := message.StoppedInStream(n.of.m, s.Why, s.Attempt, s.Seq)
 	switch {
-	case c.passed == 0 && n.of != c && last != nil && !complete:
+	case c.passed == 0 && n.of != c && last != nil && untold:
 		// A GET has no other place for the answer to another request.
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = fmt.Fprintf(w, "event: message\ndata: %s\n\n", last)
@@ -411,11 +448,11 @@ func (c *call) answer(w http.ResponseWriter, n notice) {
 		_, _ = w.Write(body)
 	case c.events != nil && c.length < 0:
 		_, _ = w.Write(c.events.end())
-		if last != nil && !complete {
+		if last != nil && untold {
 			_, _ = fmt.Fprintf(w, "event: message\ndata: %s\n\n", last)
 		}
 		_ = c.agent.Flush()
-	case !complete:
+	case untold:
 		// The only sign HTTP has that an answer is not whole.
 		panic(http.ErrAbortHandler)
 	}

@@ -3,8 +3,10 @@ package httpgw
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 
 	"github.com/vladmsnk/doorward/internal/domain/message"
@@ -32,12 +34,47 @@ func needsCancel(m message.Message, h http.Header) bool {
 // cancel message.
 var notUs = []string{"Content-Length", "Content-Encoding", "Mcp-Method", "Mcp-Name", "Last-Event-Id", "Expect"}
 
+// sizeOf is what a waiting request and its cancel message take at most.
+func sizeOf(m message.Message, h http.Header) int64 {
+	n := 4<<10 + len(m.ID) + 3*len(m.SentID)
+	for k, vs := range h {
+		for _, v := range vs {
+			n += len(k) + len(v)
+		}
+	}
+	return int64(n)
+}
+
 // canceller keeps what the cancel message needs of a request, and nothing
 // of its body: the request may wait for its answer for long.
-func canceller(client *http.Client, up *http.Request, m message.Message) func(context.Context) string {
+// where is asked where the tool server sent the request on to, if it did.
+func canceller(client *http.Client, up *http.Request, m message.Message, where func() *url.URL) func(context.Context) string {
 	bare := &http.Request{Method: http.MethodPost, URL: up.URL, Host: up.Host, Header: up.Header.Clone()}
 	body := message.Cancelled(m)
-	return func(ctx context.Context) string { return cancelMessage(ctx, client, bare, body) }
+	return func(ctx context.Context) string {
+		if to := where(); to != nil && to.Scheme == bare.URL.Scheme && to.Host == bare.URL.Host {
+			bare.URL = to
+		}
+		return cancelMessage(ctx, client, bare, body)
+	}
+}
+
+// following is the client with news of every redirect it follows.
+func following(client *http.Client, moved func(*url.URL)) *http.Client {
+	c := *client
+	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return errors.New("httpgw: stopped after 10 redirects")
+		}
+		if client.CheckRedirect != nil {
+			if err := client.CheckRedirect(req, via); err != nil {
+				return err
+			}
+		}
+		moved(req.URL)
+		return nil
+	}
+	return &c
 }
 
 // cancelMessage tells the tool server to stop a request, with the

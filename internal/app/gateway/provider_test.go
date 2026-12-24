@@ -250,6 +250,29 @@ func TestAnEventMeetsEveryRequest(t *testing.T) {
 	}
 }
 
+// TestEnforceFindsEarlierEvents (W-1): the server only observed when the
+// account was disabled.
+func TestEnforceFindsEarlierEvents(t *testing.T) {
+	f, p := providerSetup(t, policy.Observe, time.Hour)
+	c := newConn()
+	f.g.Track(f.call("good"), c)
+	f.event(p, "evt")
+	waitFor(t, func() bool { return len(f.stops(t)) == 1 })
+	change := f.with(f.state, policy.Rule{Agent: "x", Server: "ci", Ops: []string{"y"}, Effect: policy.Allow})
+	f.apply(change)
+	if c.closes() != 0 {
+		t.Fatal("stopped on a server that only observes")
+	}
+	change.State.Modes = map[string]string{"ci": policy.Enforce}
+	f.apply(change)
+	if s := c.wait(t); s.Why != WhyRevoked {
+		t.Fatalf("%+v", s)
+	}
+	if s := f.stops(t); len(s) != 2 || s[0].Action != record.WouldStop || s[1].Action != record.Stopped || s[1].Source != "evt" {
+		t.Fatalf("%+v", s)
+	}
+}
+
 // TestAnEventWithTheJournalDown: the request stops, the agent hears that
 // the record is pending, and the event is written before the stop.
 func TestAnEventWithTheJournalDown(t *testing.T) {
