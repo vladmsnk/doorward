@@ -98,6 +98,9 @@ Keycloak (tested with 26.8.4):
 | An administrator ends one session | No | Yes |
 | The token is revoked | No | Yes |
 
+A withdrawal does not end a call that runs as an MCP task (`task` in
+`tools/call`): deny such operations if that is not acceptable.
+
 ## Pages
 
 - Without `DOORWARD_UI_PASSWORD` the pages listen only on loopback.

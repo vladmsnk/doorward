@@ -170,6 +170,14 @@ It says what doorward did: it closed its connection, it sent a cancel,
 the tool server accepted the cancel message. It never says the tool
 server stopped: a server may ignore both and finish the work.
 
+## What a withdrawal does not reach
+
+| Work | Why |
+|---|---|
+| A tool server that ignores the closed connection and the cancel | Doorward has no other hold on it |
+| A call that asked to run as a task (MCP 2025-11-25): it is answered at once and works on under the task's id | Doorward follows requests, not tasks. Fetching the task's result is a new request and is decided by the rules in force |
+| Requests of an instance that ended or crashed | What runs is kept in memory. An agent that fetches the rest from another instance gets it if the rules allow a stream |
+
 ## Tests
 
 A1 to A15 of the task: a call stopped by a deny and by a revoke, on this
