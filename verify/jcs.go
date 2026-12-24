@@ -206,6 +206,8 @@ func (n *node) int() int64 {
 	return i
 }
 
+func (n *node) isTrue() bool { return n != nil && n.kind == 'b' && n.b }
+
 func (n *node) items() []*node {
 	if n == nil || n.kind != 'a' {
 		return nil

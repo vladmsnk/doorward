@@ -22,12 +22,13 @@ const (
 	KindCatalog  = "catalog"
 	KindGap      = "gap"
 	KindStop     = "stop"
+	KindSignal   = "signal"
 )
 
 // schemaOf gives the one schema of each kind: a kind added later never
 // changes how an earlier one is written (I-12).
 func schemaOf(kind string) int {
-	if kind == KindStop {
+	if kind == KindStop || kind == KindSignal {
 		return 2
 	}
 	return 1
@@ -147,6 +148,8 @@ const (
 	WouldStop = "would_stop"
 
 	CausePatch = "patch"
+	CauseEvent = "event"
+	CauseToken = "token"
 
 	ConnClosed      = "closed"
 	ConnNeverOpened = "never_opened"
@@ -181,6 +184,20 @@ type Stop struct {
 	Messages   int64  `json:"messages"`
 }
 
+// Signal is an accepted security event from the identity provider. The
+// event itself is not kept: it may name a person in words, and a record
+// cannot be erased (I-11).
+type Signal struct {
+	Head
+	JTI     string `json:"jti"`
+	Issuer  string `json:"issuer"`
+	Event   string `json:"event"`
+	Session string `json:"session"`
+	Subject string `json:"subject"`
+	Before  string `json:"before"`
+	SHA256  string `json:"sha256"`
+}
+
 func (*Decision) kind() string { return KindDecision }
 func (*Outcome) kind() string  { return KindOutcome }
 func (*Patch) kind() string    { return KindPatch }
@@ -188,6 +205,7 @@ func (*Trust) kind() string    { return KindTrust }
 func (*Catalog) kind() string  { return KindCatalog }
 func (*Gap) kind() string      { return KindGap }
 func (*Stop) kind() string     { return KindStop }
+func (*Signal) kind() string   { return KindSignal }
 
 // TimeLayout is the layout of a record's ts.
 const TimeLayout = "2006-01-02T15:04:05.000Z"
@@ -238,6 +256,7 @@ var members = map[string][]string{
 	KindCatalog:  {"server", "tools"},
 	KindGap:      {"missed", "from", "to"},
 	KindStop:     {"attempt", "action", "cause", "source", "rules", "rule", "reason", "withdrawn", "at", "ms", "connection", "cancel", "answer", "messages"},
+	KindSignal:   {"jti", "issuer", "event", "session", "subject", "before", "sha256"},
 }
 
 var headMembers = []string{"schema", "seq", "prev", "ts", "kind", "hash"}

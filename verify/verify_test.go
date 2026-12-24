@@ -257,7 +257,7 @@ func TestMembersAreReadByExactName(t *testing.T) {
 }
 
 func FuzzVerify(f *testing.F) {
-	for _, l := range golden(f, "journal-patches.jsonl") {
+	for _, l := range append(golden(f, "journal-patches.jsonl"), golden(f, "journal-withdrawal.jsonl")...) {
 		f.Add([]byte(l))
 	}
 	f.Add([]byte(`{"a":1,"A":2,"ſ":[1e21,-0,"\u0001"]}`))
