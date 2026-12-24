@@ -93,6 +93,26 @@ func TestStopRecordCannotBeChangedOrRemoved(t *testing.T) {
 	}
 }
 
+// TestStopOfAnAnsweredRequest: whichever record comes first, a request
+// cannot have been stopped and have got its answer.
+func TestStopOfAnAnsweredRequest(t *testing.T) {
+	for _, before := range []bool{false, true} {
+		for status, fine := range map[string]bool{"unknown": true, "ok": false, "error": false} {
+			lines := golden(t, withdrawals)
+			i := lineWith(t, lines, `"kind":"outcome"`)
+			ended := strings.Replace(lines[i], `"unknown"`, `"`+status+`"`, 1)
+			if before {
+				i = lineWith(t, lines, `"would_stop"`)
+				ended = strings.Replace(ended, `"seq":12`, `"seq":`+seqOf(lines[i]), 1)
+			}
+			lines[i] = ended
+			if _, err := run(reseal(t, lines, 0)); fine != (err == nil) || (err != nil && !strings.Contains(err.Error(), "got its answer")) {
+				t.Errorf("%s, before the stop %v: %v", status, before, err)
+			}
+		}
+	}
+}
+
 // TestStopOfARequestWithoutAConnection: it ran on after its connection
 // ended.
 func TestStopOfARequestWithoutAConnection(t *testing.T) {

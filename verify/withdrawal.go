@@ -28,10 +28,12 @@ type history struct {
 	patches map[string]acceptedPatch
 	signals map[string]bool
 	stopped map[string]bool
+	// answered holds the attempts whose answer ended.
+	answered map[string]bool
 }
 
 func newHistory() *history {
-	return &history{attempts: map[string]int{}, patches: map[string]acceptedPatch{}, signals: map[string]bool{}, stopped: map[string]bool{}}
+	return &history{attempts: map[string]int{}, patches: map[string]acceptedPatch{}, signals: map[string]bool{}, stopped: map[string]bool{}, answered: map[string]bool{}}
 }
 
 const (
@@ -51,6 +53,19 @@ func (h *history) decision(n *node) {
 	attempt := n.get("attempt").text()
 	h.attempts[attempt] = max(h.attempts[attempt], got)
 }
+
+func (h *history) outcome(n *node) error {
+	attempt := n.get("attempt").text()
+	if n.get("status").text() == "unknown" {
+		return nil
+	}
+	if h.answered[attempt] = true; h.stopped[attempt+"stopped"] {
+		return errAnswered
+	}
+	return nil
+}
+
+var errAnswered = errors.New("stop of a request that got its answer")
 
 func (h *history) patch(n *node) {
 	h.patches[n.get("digest").text()] = acceptedPatch{n.get("rules_after").text(), n.get("ts").text()}
@@ -86,7 +101,9 @@ func (h *history) stop(n *node, versions map[string]bool) error {
 	if h.stopped[attempt+action] {
 		return errors.New("the same request stopped twice")
 	}
-	h.stopped[attempt+action] = true
+	if h.stopped[attempt+action] = true; action == "stopped" && h.answered[attempt] {
+		return errAnswered
+	}
 	if err := consistent(n); err != nil {
 		return err
 	}

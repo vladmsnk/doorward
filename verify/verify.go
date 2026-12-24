@@ -171,6 +171,10 @@ func verify(r io.Reader, pinned map[string]key) (report, error) {
 			}
 			past.decision(n)
 			rep.Decisions++
+		case "outcome":
+			if err := past.outcome(n); err != nil {
+				return fail("%v", err)
+			}
 		case "gap":
 			past.missed += n.get("missed").int()
 		case "signal":

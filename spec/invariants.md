@@ -46,7 +46,7 @@ Specified in [withdrawal.md](withdrawal.md).
 | W-1 | **Reaches running work.** In enforce mode, when the right behind a running request is withdrawn, doorward stops that request. | proposed | `gateway` and end-to-end withdrawal tests, also in the gap between deciding and forwarding |
 | W-2 | **Stops only what lost its right.** Work that is still allowed is never stopped. Expiry alone is not a withdrawal. | proposed | `policy` property test; tests with an expiring token, an expiring grant and unrelated patches |
 | W-3 | **Bounded.** The time from accepted withdrawal to stop has a stated limit, and doorward measures it. | proposed | End-to-end tests with the limits; `ms` in the `stop` record |
-| W-4 | **Proven.** Every stop is a chained record that names its cause: a patch, a security event or a token check. | proposed | `gateway` tests with a failing journal; both verifiers |
+| W-4 | **Proven.** Every stop is a chained record that names its cause: a patch, a security event or a token check. | proposed | `gateway` tests with a failing journal; `doorward-verify` |
 | W-5 | **Honest.** The record says what doorward did (closed the connection, sent a cancel). It never claims that the tool server stopped. | proposed | `record` golden file; cancel tests |
 | W-6 | **Signals only narrow.** A signal from the identity provider can stop or refuse. It never grants anything. | proposed | `gateway` tests: no event or answer turns a refusal into a forward |
 
