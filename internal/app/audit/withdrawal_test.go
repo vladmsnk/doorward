@@ -188,6 +188,32 @@ func TestReportOfAnEventAndAToken(t *testing.T) {
 	}
 }
 
+// TestTokensOfTwoPeople found revoked at once are two withdrawals, those
+// of one person one.
+func TestTokensOfTwoPeople(t *testing.T) {
+	s := newStory(t)
+	s.call(-time.Minute, "a", "deploy-bot", "anna")
+	s.call(-time.Minute, "b", "support-bot", "bob")
+	s.call(-time.Minute, "c", "support-bot", "anna")
+	for _, x := range []string{"a", "b", "c", "unwritten"} {
+		s.stop(x, record.Stopped, record.CauseToken, "", 0, time.Millisecond)
+	}
+	list, err := s.audit().Withdrawals(context.Background())
+	if err != nil || len(list) != 3 {
+		t.Fatalf("%+v %v", list, err)
+	}
+	for i, want := range []string{"unwritten", "b", "a c"} {
+		if got := attempts(list[i].Stopped); got != want {
+			t.Errorf("%d: %s, want %s", i, got, want)
+		}
+	}
+	w, err := s.audit().Withdrawal(context.Background(), list[2].Stopped[1].Stop.Seq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(t, w, "a c", "", "", "", "")
+}
+
 // TestReportKeepsAStopWithoutADecision: the journal was down when the
 // request was decided.
 func TestReportKeepsAStopWithoutADecision(t *testing.T) {
@@ -207,7 +233,9 @@ func TestNotAWithdrawal(t *testing.T) {
 	s.call(-time.Minute, "a", "deploy-bot", "anna")
 	widen, _ := s.patch(0, patch.Patch{Type: patch.Type, Class: patch.Widen, Issued: noon.Format(time.RFC3339),
 		Rules: []policy.Rule{{Agent: "deploy-bot", Server: "ci", Ops: []string{"triggerBuild"}, Effect: policy.Allow}}})
-	for _, seq := range []int64{0, widen, 99, -1} {
+	_, deny := s.patch(0, denyAll("deploy-bot"))
+	lifted, _ := s.patch(0, patch.Patch{Type: patch.Type, Class: patch.Revoke, Issued: noon.Format(time.RFC3339), Revoke: deny})
+	for _, seq := range []int64{0, widen, lifted, 99, -1} {
 		if _, err := s.audit().Withdrawal(context.Background(), seq); !errors.Is(err, ErrNotWithdrawal) {
 			t.Errorf("record %d: %v", seq, err)
 		}

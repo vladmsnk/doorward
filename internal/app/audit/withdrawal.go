@@ -1,6 +1,7 @@
 package audit
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -33,7 +34,9 @@ type Withdrawal struct {
 	WentOn, Unclear, Finished []Affected
 
 	source string
-	about  map[string]bool
+	// found are the stops of a token found revoked, by their record.
+	found map[int64]bool
+	about map[string]bool
 	// takes: made to take access away. Any patch may do so, for example
 	// by turning enforce mode on, but only then is it a withdrawal.
 	takes bool
@@ -54,7 +57,7 @@ func (w Withdrawal) LastMS() int64 {
 	return last
 }
 
-var ErrNotWithdrawal = errors.New("not a record of a withdrawal: name an accepted narrow or revoke patch, a security event or a stop")
+var ErrNotWithdrawal = errors.New("not a record of a withdrawal: name an accepted narrow patch, the revoke of a grant, a security event or a stop")
 
 // Withdrawals lists those that stopped a request or would have, newest
 // first.
@@ -92,7 +95,7 @@ func (a *Audit) Withdrawal(ctx context.Context, seq int64) (Withdrawal, error) {
 }
 
 func (w *Withdrawal) caused(s *record.Stop) bool {
-	return s.Cause == w.Cause && s.Source == w.source && (s.Cause != record.CauseToken || s.Withdrawn == w.At)
+	return w.found[s.Seq] || (s.Cause == w.Cause && s.Source == w.source && s.Cause != record.CauseToken)
 }
 
 // withdrawn reads every patch and event that can withdraw access, and
@@ -125,13 +128,54 @@ func (a *Audit) withdrawn(ctx context.Context) ([]*Withdrawal, []*record.Stop, e
 				return err
 			}
 			stops = append(stops, &r)
-			if r.Cause == record.CauseToken && !slices.ContainsFunc(all, func(w *Withdrawal) bool { return w.caused(&r) }) {
-				all = append(all, &Withdrawal{Seq: r.Seq, Cause: r.Cause, By: "the identity provider", What: "token no longer active", At: r.Withdrawn, about: map[string]bool{}})
-			}
 		}
 		return nil
 	})
+	if err != nil {
+		return nil, nil, err
+	}
+	tokens, err := a.ofTokens(ctx, stops)
+	all = append(all, tokens...)
+	slices.SortFunc(all, func(a, b *Withdrawal) int { return cmp.Compare(a.Seq, b.Seq) })
 	return all, stops, err
+}
+
+// ofTokens joins the stops of one person's requests found at one time.
+func (a *Audit) ofTokens(ctx context.Context, stops []*record.Stop) ([]*Withdrawal, error) {
+	whose := map[string]string{}
+	for _, s := range stops {
+		if s.Cause == record.CauseToken {
+			whose[s.Attempt] = "attempt " + s.Attempt
+		}
+	}
+	if len(whose) == 0 {
+		return nil, nil
+	}
+	err := a.j.Scan(ctx, 0, []string{record.KindDecision}, func(line []byte) error {
+		var d record.Decision
+		if err := record.DecodeAs(line, &d); err != nil {
+			return err
+		}
+		if _, ok := whose[d.Attempt]; ok {
+			whose[d.Attempt] = cmp.Or(d.Actor.Principal, "agent "+d.Actor.Agent)
+		}
+		return nil
+	})
+	var all []*Withdrawal
+	joined := map[[2]string]*Withdrawal{}
+	for _, s := range stops {
+		if s.Cause != record.CauseToken {
+			continue
+		}
+		key := [2]string{s.Withdrawn, whose[s.Attempt]}
+		w := joined[key]
+		if w == nil {
+			w = &Withdrawal{Seq: s.Seq, Cause: s.Cause, By: "the identity provider", What: "token no longer active", At: s.Withdrawn, found: map[int64]bool{}, about: map[string]bool{}}
+			joined[key], all = w, append(all, w)
+		}
+		w.found[s.Seq] = true
+	}
+	return all, err
 }
 
 func ofPatch(r record.Patch, rules map[string][]policy.Rule) *Withdrawal {
@@ -153,9 +197,12 @@ func ofPatch(r record.Patch, rules map[string][]policy.Rule) *Withdrawal {
 	default:
 		return w
 	}
-	w.takes = true
 	for _, l := range lost {
-		w.about[l.Agent] = true
+		// Lifting a deny or a watch takes nothing away.
+		if p.Class == patch.Revoke && l.Effect != policy.Allow {
+			continue
+		}
+		w.takes, w.about[l.Agent] = true, true
 	}
 	return w
 }
