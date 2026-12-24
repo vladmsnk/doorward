@@ -53,6 +53,16 @@ func (v *Verifier) Verify(ctx context.Context, server, token string) (identity.C
 	return c, err
 }
 
+// VerifyEvent checks a security event of the same issuer with the same
+// keys.
+func (v *Verifier) VerifyEvent(ctx context.Context, token string, s identity.Stream) (identity.Event, error) {
+	e, err := identity.VerifyEvent(token, v.current(ctx, false), v.issuer, s, v.now())
+	if errors.Is(err, identity.ErrKid) {
+		e, err = identity.VerifyEvent(token, v.current(ctx, true), v.issuer, s, v.now())
+	}
+	return e, err
+}
+
 // current returns the cached keys and starts a fetch when they are stale.
 // A fetch runs on its own, detached from any caller's context. Callers
 // with usable keys do not wait for it; callers without them, or with a
