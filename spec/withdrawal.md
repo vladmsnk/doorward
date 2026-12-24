@@ -103,6 +103,10 @@ A request that ended before step 1 is not a stop and gets no record.
 | Earlier, none named, or a session named (only earlier versions have them) | `notifications/cancelled` with the request's `id`, `POST`ed with the request's own session, version and credential | `sent` when answered `2xx`, else `failed` |
 | Any, for `initialize`, a notification or a `GET` stream | None: MCP does not allow it, or there is nothing to name | `not_needed` |
 
+A request without a session is named by its `id` alone. A tool server
+that keeps one id space for all agents may then stop another agent's
+request with the same id.
+
 ### Answering the agent
 
 `<why>` is `insufficient_authorization` for a patch and `revoked` for an

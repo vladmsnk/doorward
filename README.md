@@ -87,7 +87,7 @@ MCP versions that need one, tells the agent, and writes a `stop` record.
 | The identity provider: session ended, account disabled or deleted, token revoked | 5 s |
 
 - `doorward patch withdraw --agent NAME` drafts one patch for every server, ready to sign.
-- `doorward withdrawal RECORD` and the Withdrawals page report who, when, what stopped and how fast, and what was not stopped.
+- `doorward withdrawal RECORD` and the Withdrawals page report who, when, what stopped and how fast, what went on, and what has no end on record.
 - A token, grant or guardian patch that merely expires stops nothing that is running.
 - A tool server may ignore the closed connection and the cancel, and finish the work. The record says what doorward did, not what the server did.
 
@@ -100,7 +100,7 @@ MCP versions that need one, tells the agent, and writes a `stop` record.
 | R-5 | The decision is recorded before the agent gets an answer; in enforce mode, no record means no call | Gateway tests with a failing journal |
 | R-6 | Rules change only through a recorded, signed patch | Rule set rebuilt and rechecked from the journal on every start |
 | R-7, R-8, R-9 | The guardian never widens access; its patches expire and name only agents in their evidence | Checker, rechecked on replay and by the verifier |
-| W-1 to W-6 (proposed) | Withdrawn access stops running work within a stated time, and only that work; every stop is recorded with its cause | Withdrawal tests, both verifiers |
+| W-1 to W-6 (proposed) | Withdrawn access stops running work within a stated time, and only that work; every stop is recorded with its cause | Withdrawal tests, `doorward-verify` |
 | I-7 | The journal is hash-chained; `doorward-verify`, which shares no code with doorward, checks an export | Independent module `verify/` |
 
 All invariants, formats and the threat model are in [spec/](spec/README.md).

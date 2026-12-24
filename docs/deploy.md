@@ -10,6 +10,7 @@ says what breaks without it.
 | TLS | Terminate HTTPS in front of the gateway port; set `public_url` to the HTTPS URL | Tokens travel in clear; RFC 9728 metadata points at the wrong place |
 | Identity provider | Register doorward as a resource (audience `public_url` + `/mcp/<server>`, RFC 8707); give each agent its own client; set `identity` | Grades stay `asserted`; enforce mode denies every call (`identity_not_verified`) |
 | Upstream credential | Move the tool server's token from the agents to doorward (`credential_env`) | Agents keep a way around the gateway (T-2) |
+| Clocks | Keep doorward's clock within 5 s of the identity provider's (NTP) | A token that expires looks withdrawn, and its call is stopped |
 | Network rule | Let only doorward reach the tool server | Same |
 | Catalog | Confirm each server's operations, from a profile where one exists | Every operation is critical; wildcard grants open nothing |
 | Grants | Sign a baseline before switching a server to enforce | Every call to it is refused |
@@ -33,7 +34,9 @@ says what breaks without it.
   an earlier export (T-9).
 - Several instances may share one database: appends take one advisory
   lock, and each instance re-reads patches every 2 s (`/healthz` shows
-  the rule set version in force).
+  the rule set version in force). Send an MCP session to the instance it
+  began on: another one does not know its calls, so it cannot refuse the
+  rest of a stopped answer.
 
 ## Keys
 
@@ -122,8 +125,11 @@ Keycloak (tested with 26.8.4):
   this version gain that effect.
 - Stopping closes the connection and sends the cancel. A tool server may
   ignore both.
-- A call whose agent hung up before the withdrawal is no longer running
-  for doorward: its connection was closed then, without a cancel.
+- A call whose agent hung up before the withdrawal: with MCP before
+  2026-07-28 it is still stopped, by the cancel; from 2026-07-28 on it
+  ended with its connection.
+- An answer fetched in parts (`Last-Event-ID`) is followed for an hour
+  after its last connection, by the instance that forwarded the call.
 - Replay knows a call's object only if the object argument was confirmed
   when the call was recorded.
 - Rules match exact agent, server, operation and object strings; there
