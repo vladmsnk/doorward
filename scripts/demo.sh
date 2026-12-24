@@ -37,7 +37,9 @@ cat >demo-data/doorward.json <<EOF
   "listen": ":8080",
   "ui_listen": ":8081",
   "public_url": "$GW",
-  "identity": {"issuer": "http://demo-idp:9000", "jwks_url": "http://demo-idp:9000/jwks"},
+  "identity": {"issuer": "http://demo-idp:9000", "jwks_url": "http://demo-idp:9000/jwks",
+    "events": {"metadata_url": "http://demo-idp:9000/.well-known/ssf-configuration", "token_url": "http://demo-idp:9000/token",
+               "client_id": "doorward", "client_secret_env": "DOORWARD_IDP_SECRET"}},
   "servers": [{"name": "ci", "upstream": "http://ci:9090/mcp-server/mcp",
                "credential_env": "DOORWARD_CI_TOKEN", "credential_prefix": "Bearer "}],
   "keys": [$(cat demo-data/anna.trust)],
@@ -87,7 +89,8 @@ say "A person confirms the CI catalog from the profile and grants each agent its
 dw catalog draft "${cfg[@]}" --server ci --profile /profiles/ci.json | sign_submit
 sign_submit <<EOF
 {"type":"doorward.patch.v1","class":"widen","issued":"$(now)","note":"Baseline for the demo agents","rules":[
- {"agent":"deploy-bot","server":"ci","ops":["triggerBuild"],"objects":["run-tests","deploy-staging"],"effect":"allow"},
+ {"agent":"deploy-bot","server":"ci","ops":["triggerBuild"],"objects":["run-tests","deploy-staging","nightly-tests"],"effect":"allow"},
+ {"agent":"nightly-bot","server":"ci","ops":["triggerBuild"],"objects":["nightly-tests"],"effect":"allow"},
  {"agent":"deploy-bot","server":"ci","ops":["getJobs","getBuild"],"effect":"allow"},
  {"agent":"report-bot","server":"ci","ops":["getJobs","getBuild"],"effect":"allow"},
  {"agent":"guardian","server":"doorward","ops":["journal_recent","rules_active","proposals_pending","propose_patch"],"effect":"allow"}]}
@@ -95,7 +98,7 @@ EOF
 out=$(call "$DEPLOY" "$(tool triggerBuild '{"jobFullName":"run-tests"}')")
 check "0. after the grant, deploy-bot builds run-tests" grep -q 'queued' <<<"$out"
 
-say "The seven checks"
+say "The first seven checks"
 out=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $(token report-bot ci -120)" \
 	-H 'Content-Type: application/json' -d "$(tool getJobs '{}')" "$GW/mcp/ci")
 check "1. an expired token is refused (401)" test "$out" = 401
@@ -128,6 +131,43 @@ echo "  waiting for the guardian's patch to expire (one minute)"
 sleep 62
 out=$(call "$DEPLOY" "$(tool triggerBuild '{"jobFullName":"run-tests"}')")
 check "6c. the patch expires on its own: deploy-bot builds again" grep -q 'queued' <<<"$out"
+
+start_long() { # token, file for the answer; returns once the build is under way
+	curl -sN -H "Authorization: Bearer $1" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+		-d "$(tool triggerBuild '{"jobFullName":"nightly-tests"}')" "$GW/mcp/ci" >"$2" &
+	for _ in $(seq 50); do grep -q 'step 3 ' "$2" 2>/dev/null && return; sleep 0.2; done
+	echo "  the long build did not start: $(cat "$2")"
+}
+build_state() { call "$REPORT" "$(tool getBuild '{"jobFullName":"nightly-tests"}')" | grep -o 'lastBuild.*steps[^}]*' | tr -d '\\'; }
+
+say "Access is withdrawn while an agent is working: a build of 40 steps, 20 seconds"
+DEPLOY=$(token deploy-bot ci)
+REPORT=$(token report-bot ci)
+start_long "$DEPLOY" demo-data/long-patch.txt
+dw patch withdraw "${cfg[@]}" --agent deploy-bot | sign_submit
+wait
+state=$(build_state)
+echo "  the agent got: $(tail -n 2 demo-data/long-patch.txt)"
+echo "  the CI server says: $state"
+check "8a. anna's signed withdrawal stopped deploy-bot's running build" grep -q 'stopped (insufficient_authorization), record [0-9]' demo-data/long-patch.txt
+check "8b. the CI server saw it and aborted the build" grep -q 'ABORTED' <<<"$state"
+out=$(call "$DEPLOY" "$(tool getJobs '{}')")
+check "8c. deploy-bot can do nothing new" grep -q 'denied_by_rule' <<<"$out"
+
+NIGHTLY=$(token nightly-bot ci)
+start_long "$NIGHTLY" demo-data/long-event.txt
+curl -fs -u admin:demo -d account=nightly-bot "$IDP/demo/disable"
+wait
+state=$(build_state)
+echo "  the agent got: $(tail -n 2 demo-data/long-event.txt)"
+echo "  the CI server says: $state"
+check "9a. the identity provider disabled nightly-bot: its running build stopped" grep -q 'stopped (revoked), record [0-9]' demo-data/long-event.txt
+check "9b. the CI server saw it and aborted the build" grep -q 'ABORTED' <<<"$state"
+out=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $NIGHTLY" -H 'Content-Type: application/json' -d "$(tool getJobs '{}')" "$GW/mcp/ci")
+check "9c. its token, though not expired, is refused (401)" test "$out" = 401
+dw withdrawal "${cfg[@]}"
+echo
+dw withdrawal "${cfg[@]}" "$(dw withdrawal "${cfg[@]}" | awk '/narrow/ { print $1; exit }')" | sed '/^Finished/,$d'
 
 say "Evidence"
 dw export "${cfg[@]}" >demo-data/journal.jsonl
