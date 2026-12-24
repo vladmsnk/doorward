@@ -149,3 +149,75 @@ func TestProperties(t *testing.T) {
 		}
 	}
 }
+
+func TestWithdrawn(t *testing.T) {
+	started := now.Add(-time.Hour)
+	allow := Rule{Agent: "deploy-bot", Server: "ci", Ops: []string{"triggerBuild"}, Effect: Allow}
+	deny := Rule{Agent: "deploy-bot", Server: "ci", Ops: []string{"triggerBuild"}, Effect: Deny}
+	c := call("triggerBuild", catalog.Write)
+	c.Grade = "verified"
+	enforced := func(rules ...Active) *State {
+		s := Genesis()
+		s.Modes["ci"], s.Rules = Enforce, rules
+		return s
+	}
+	observed := enforced(Active{ID: "a/0", Rule: allow}, Active{ID: "d/0", Rule: deny})
+	observed.Modes["ci"] = Observe
+	cases := []struct {
+		name     string
+		s        *State
+		stop     bool
+		effect   string
+		reason   string
+		deciding string
+	}{
+		{"still allowed", enforced(Active{ID: "a/0", Rule: allow}), false, Allow, ReasonAllowed, "a/0"},
+		{"denied", enforced(Active{ID: "a/0", Rule: allow}, Active{ID: "d/0", Rule: deny}), true, Deny, ReasonDenied, "d/0"},
+		{"denied for a while", enforced(Active{ID: "a/0", Rule: allow}, Active{ID: "d/0", Rule: deny, Expires: now.Add(time.Minute)}), true, Deny, ReasonDenied, "d/0"},
+		{"the deny has run out", enforced(Active{ID: "a/0", Rule: allow}, Active{ID: "d/0", Rule: deny, Expires: now.Add(-time.Minute)}), false, Allow, ReasonAllowed, "a/0"},
+		{"the grant was revoked", enforced(), true, Deny, ReasonNotAllowed, ""},
+		{"the grant expired during the call (A6)", enforced(Active{ID: "a/0", Rule: allow, Expires: now.Add(-time.Minute)}), false, Allow, ReasonAllowed, "a/0"},
+		{"observe mode finds it and stops nothing", observed, false, Deny, ReasonDenied, "d/0"},
+	}
+	for _, x := range cases {
+		d, stop := Withdrawn(c, x.s, started, now)
+		if stop != x.stop || d.Effect != x.effect || d.Reason != x.reason || d.Rule != x.deciding {
+			t.Errorf("%s: stop %v, %+v", x.name, stop, d)
+		}
+	}
+}
+
+// TestTimeAloneWithdrawsNothing: whatever the rules and their expiry, a
+// call allowed when it started is never withdrawn under the same rules
+// (W-2), and at the start itself the second decision is the first.
+func TestTimeAloneWithdrawsNothing(t *testing.T) {
+	r := rand.New(rand.NewPCG(11, 13))
+	allowed := 0
+	for range 20000 {
+		s := Genesis()
+		s.Modes["s1"] = Enforce
+		for range r.IntN(8) {
+			a := Active{ID: "r", Rule: randomRule(r)}
+			if r.IntN(2) == 0 {
+				a.Expires = now.Add(time.Duration(r.IntN(120)-60) * time.Minute)
+			}
+			s.Rules = append(s.Rules, a)
+		}
+		c := randomCall(r)
+		first := Decide(c, s, now)
+		same, _ := Withdrawn(c, s, now, now)
+		if same.Effect != first.Effect || same.Reason != first.Reason || same.Rule != first.Rule {
+			t.Fatalf("decided again at once: %+v, first %+v", same, first)
+		}
+		if first.Effect != Allow {
+			continue
+		}
+		allowed++
+		if d, stop := Withdrawn(c, s, now, now.Add(time.Duration(r.IntN(180))*time.Minute)); stop || d.Effect != Allow {
+			t.Fatalf("time alone withdrew a call: %+v\n%+v\n%+v", d, c, s.Rules)
+		}
+	}
+	if allowed < 1000 {
+		t.Fatalf("only %d allowed calls: the property was hardly tested", allowed)
+	}
+}

@@ -14,8 +14,6 @@ import (
 	"github.com/vladmsnk/doorward/internal/domain/canonical"
 )
 
-const Schema = 1
-
 const (
 	KindDecision = "decision"
 	KindOutcome  = "outcome"
@@ -23,7 +21,17 @@ const (
 	KindTrust    = "trust"
 	KindCatalog  = "catalog"
 	KindGap      = "gap"
+	KindStop     = "stop"
 )
+
+// schemaOf gives the one schema of each kind: a kind added later never
+// changes how an earlier one is written (I-12).
+func schemaOf(kind string) int {
+	if kind == KindStop {
+		return 2
+	}
+	return 1
+}
 
 // Genesis is the prev of the first record.
 var Genesis = strings.Repeat("0", 64)
@@ -133,12 +141,53 @@ type Gap struct {
 	To     string `json:"to"`
 }
 
+// Values of a stop record's members (spec/record.md).
+const (
+	Stopped   = "stopped"
+	WouldStop = "would_stop"
+
+	CausePatch = "patch"
+
+	ConnClosed      = "closed"
+	ConnNeverOpened = "never_opened"
+	ConnLeftOpen    = "left_open"
+
+	CancelSent      = "sent"
+	CancelFailed    = "failed"
+	CancelNotNeeded = "not_needed"
+
+	AnswerNone     = "none"
+	AnswerPartial  = "partial"
+	AnswerComplete = "complete"
+)
+
+// Stop says what doorward did to a running request that lost its right.
+// It never says what the tool server did (W-5).
+type Stop struct {
+	Head
+	Attempt    string `json:"attempt"`
+	Action     string `json:"action"`
+	Cause      string `json:"cause"`
+	Source     string `json:"source"`
+	Rules      string `json:"rules"`
+	Rule       string `json:"rule"`
+	Reason     string `json:"reason"`
+	Withdrawn  string `json:"withdrawn"`
+	At         string `json:"at"`
+	MS         int64  `json:"ms"`
+	Connection string `json:"connection"`
+	Cancel     string `json:"cancel"`
+	Answer     string `json:"answer"`
+	Messages   int64  `json:"messages"`
+}
+
 func (*Decision) kind() string { return KindDecision }
 func (*Outcome) kind() string  { return KindOutcome }
 func (*Patch) kind() string    { return KindPatch }
 func (*Trust) kind() string    { return KindTrust }
 func (*Catalog) kind() string  { return KindCatalog }
 func (*Gap) kind() string      { return KindGap }
+func (*Stop) kind() string     { return KindStop }
 
 // TimeLayout is the layout of a record's ts.
 const TimeLayout = "2006-01-02T15:04:05.000Z"
@@ -152,7 +201,7 @@ func Time(t time.Time) string {
 // its canonical line.
 func Seal(r Record, prevSeq int64, prevHash string, ts time.Time) ([]byte, error) {
 	h := r.head()
-	*h = Head{Schema: Schema, Seq: prevSeq + 1, Prev: prevHash, TS: Time(ts), Kind: r.kind()}
+	*h = Head{Schema: schemaOf(r.kind()), Seq: prevSeq + 1, Prev: prevHash, TS: Time(ts), Kind: r.kind()}
 	body, err := canonical.Marshal(r)
 	if err != nil {
 		return nil, fmt.Errorf("record: %w", err)
@@ -188,6 +237,7 @@ var members = map[string][]string{
 	KindTrust:    {"keys"},
 	KindCatalog:  {"server", "tools"},
 	KindGap:      {"missed", "from", "to"},
+	KindStop:     {"attempt", "action", "cause", "source", "rules", "rule", "reason", "withdrawn", "at", "ms", "connection", "cancel", "answer", "messages"},
 }
 
 var headMembers = []string{"schema", "seq", "prev", "ts", "kind", "hash"}
@@ -218,7 +268,7 @@ func Decode(line []byte) (Head, error) {
 	if err := json.Unmarshal(line, &h); err != nil {
 		return Head{}, ErrMembers
 	}
-	if h.Schema != Schema {
+	if h.Schema != schemaOf(h.Kind) {
 		return Head{}, ErrMembers
 	}
 	without := v.Members()[:0:0]
