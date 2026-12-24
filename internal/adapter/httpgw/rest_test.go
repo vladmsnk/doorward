@@ -96,8 +96,15 @@ func (p *poller) build() {
 	if code, body := p.ask("POST", buildCall, "s-1", ""); code != 200 || body != primed {
 		p.t.Fatalf("%d %q", code, body)
 	}
-	if r := p.gw.Running(); len(r) != 1 || !r[0].Waiting {
-		p.t.Fatalf("after the first poll: %+v", r)
+	// The agent may have read the end before doorward's handler returns.
+	for end := time.Now().Add(time.Second); ; time.Sleep(time.Millisecond) {
+		r := p.gw.Running()
+		if len(r) == 1 && r[0].Waiting {
+			return
+		}
+		if len(r) != 1 || time.Now().After(end) {
+			p.t.Fatalf("after the first poll: %+v", r)
+		}
 	}
 }
 
