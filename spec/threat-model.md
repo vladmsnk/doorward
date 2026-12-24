@@ -9,6 +9,7 @@
 | Human signing keys | They widen access |
 | Guardian key | It narrows access, so it can cause outages |
 | The rule set | It decides |
+| The event stream and the introspection credential | They stop work and refuse calls |
 
 ## Adversaries
 
@@ -19,6 +20,7 @@
 | Insider with database access | Read and write the database directly |
 | Network attacker | Replay or alter traffic it can reach |
 | Compromised guardian | Propose and sign anything its key allows |
+| Holder of a stolen token | Call as the agent until the token expires or is revoked |
 
 ## Threats
 
@@ -38,3 +40,9 @@
 | T-12 | Model output steers decisions | Model writes only `note`; escaped | None |
 | T-13 | Stored cross-site scripting in pages | Escaping (P-3); no argument values stored | None |
 | T-14 | Credential leaks into records or logs | Never recorded; tests search records and logs | None |
+| T-15 | Work goes on after access is withdrawn: a long call, or one that slips between the decision and forwarding | Running requests are decided again on every rule change and event, tracked before they are forwarded (W-1) | The tool server may ignore the closed connection and the cancel |
+| T-16 | A forged, misaddressed or replayed security event stops legitimate work | Fetched only from the configured provider; signature, type, issuer, audience and shape checked; each `jti` counts once (W-6) | Whoever holds the provider's signing key |
+| T-17 | A stopped agent fetches the rest of the answer with `Last-Event-ID` | Refused in a session that had a stop | Through another instance, which does not know of the stop; the tool server decides |
+| T-18 | A stop leaves no trace: the journal is down, or the agent stalls its connection | The record is kept and retried, `/healthz` answers 503, and nothing waits for the agent (W-4) | Killing the process before the record is written (F-18) |
+| T-19 | Calls with a revoked token are used as evidence against the agent that owned it | `token_revoked` counts like `unauthenticated`: never evidence (R-9) | None |
+| T-20 | An event token passes for an access token, or the reverse | Event tokens need `typ` `secevent+jwt` and no `exp`; access tokens need `exp`; audiences differ | None |

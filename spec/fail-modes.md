@@ -15,3 +15,14 @@
 | F-11 | Guardian cannot reach the gateway | No proposals; nothing else changes | Same |
 | F-12 | Model endpoint fails | Proposal without the explanation | Same |
 | F-13 | The rule set cannot be refreshed (a patch record does not verify, the database is unreachable) | Forward; `/healthz` 503 | Refuse `503`, record `rules_stale`: a narrowing or revoking patch may be missing |
+
+Withdrawal, proposed with W-1 to W-6:
+
+| ID | Failure | Observe | Enforce |
+|---|---|---|---|
+| F-14 | Journal append of a `stop` or `signal` record fails | Keep the record, retry every 2 s and before the next append; `/healthz` 503 until written | Stop first, then the same |
+| F-15 | The identity provider does not answer token checks or event polls | Forward | The last answer counts for 30 s, then new calls get `503`, reason `provider_unreachable`. Running requests continue |
+| F-16 | The tool server does not take the cancel | None is sent | The connection is closed all the same; the record says `failed` |
+| F-17 | The agent does not read its answer | Nothing changes | The stop and its record do not wait for the agent; its connection is dropped after 2 s |
+| F-18 | Doorward ends after a stop and before its record is written | Nothing was stopped | The record is lost: the call has a decision and no outcome, which reads as unknown (I-6) |
+| F-19 | The rule set cannot be refreshed (F-13) while requests run | They continue | They continue, and are checked at the next good refresh |
