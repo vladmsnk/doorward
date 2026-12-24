@@ -49,6 +49,7 @@ type Gateway struct {
 	cat      *catalog.Catalog
 	rules    Rules
 	verifier Verifier
+	provider Provider
 	now      func() time.Time
 	newID    func() string
 
@@ -114,7 +115,11 @@ type Verdict struct {
 // Decide reads, attributes, decides and records one request.
 func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 	m := message.Read(r.HTTPMethod, r.Body, r.TooLarge, r.Headers)
-	actor, authErr := g.actor(ctx, r, m)
+	actor, claims, authErr := g.actor(ctx, r, m)
+	unreachable := errors.Is(authErr, ErrProviderUnreachable)
+	if unreachable {
+		authErr = nil
+	}
 	seen, now := g.running.mark(), g.now()
 	state := g.stateFor(r.Server, g.rules.Current())
 	call := policy.Call{Agent: actor.Agent, Grade: actor.Grade, Server: r.Server, Op: m.Op, Readable: m.Readable,
@@ -122,7 +127,10 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 	call.Tier, call.Object, call.HasObject, call.ObjectInvalid = g.tier(state, r.Server, m)
 	var d policy.Decision
 	if authErr != nil {
-		d = policy.Decision{Effect: policy.Deny, Reason: "unauthenticated", Enforced: state.Mode(r.Server) == policy.Enforce}
+		d = policy.Decision{Effect: policy.Deny, Reason: record.ReasonUnauthenticated, Enforced: state.Mode(r.Server) == policy.Enforce}
+		if errors.As(authErr, new(Withdrawn)) {
+			d.Reason = record.ReasonTokenRevoked
+		}
 		m.ArgsRecord = nil
 	} else {
 		d = policy.Decide(call, state, now)
@@ -132,8 +140,12 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 		d = policy.Decision{Effect: policy.Deny, Reason: ReasonResume, Enforced: true}
 	}
 	stale := authErr == nil && d.Enforced && g.rules.Err() != nil
-	if stale {
+	unreachable = unreachable && d.Enforced
+	switch {
+	case stale:
 		d = policy.Decision{Effect: policy.Deny, Reason: ReasonRulesStale, Enforced: true}
+	case unreachable:
+		d = policy.Decision{Effect: policy.Deny, Reason: ReasonUnreachable, Enforced: true}
 	}
 	forward := authErr == nil && (!d.Enforced || d.Effect == policy.Allow)
 	rec := &record.Decision{
@@ -142,7 +154,8 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 		Effect: d.Effect, Rule: d.Rule, Reason: d.Reason, Enforced: d.Enforced, Forwarded: forward, Watch: d.Watch,
 	}
 	v := Verdict{Attempt: rec.Attempt, Message: m, Agent: actor.Agent,
-		tracked: tracked{call: call, attempt: rec.Attempt, started: now, allowed: d.Effect == policy.Allow, seen: seen, session: session}}
+		tracked: tracked{call: call, attempt: rec.Attempt, started: now, allowed: d.Effect == policy.Allow, seen: seen, session: session,
+			token: identity.FromHeader(r.Authorization), claims: claims}}
 	if err := g.append(ctx, rec); err != nil {
 		if d.Enforced {
 			return Verdict{Status: 503, Body: []byte("doorward: journal unavailable\n"), Attempt: rec.Attempt, Message: m}
@@ -156,6 +169,8 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 		v.Status, v.Unauthenticated = 401, true
 	case stale:
 		v.Status, v.Body = 503, []byte("doorward: rule set could not be refreshed\n")
+	case unreachable:
+		v.Status, v.Body = 503, []byte("doorward: identity provider does not answer\n")
 	case forward:
 		v.Forward = true
 		v.InjectCredential = d.Enforced
@@ -205,25 +220,27 @@ func (g *Gateway) tier(s *policy.State, server string, m message.Message) (tier,
 
 var errNoToken = errors.New("gateway: no bearer token")
 
-func (g *Gateway) actor(ctx context.Context, r Request, m message.Message) (record.Actor, error) {
+func (g *Gateway) actor(ctx context.Context, r Request, m message.Message) (record.Actor, identity.Claims, error) {
 	client := g.client(r, m)
 	tok := identity.FromHeader(r.Authorization)
 	if g.verifier != nil {
 		if tok == "" {
-			return record.Actor{Client: client, Grade: identity.GradeUnknown}, errNoToken
+			return record.Actor{Client: client, Grade: identity.GradeUnknown}, identity.Claims{}, errNoToken
 		}
 		c, err := g.verifier.Verify(ctx, r.Server, tok)
-		if err != nil {
-			unverified, _ := identity.ReadUnverified(tok)
-			a := identity.Actor(unverified, identity.GradeAsserted, client)
-			return a, err
+		if err == nil {
+			err = g.standing(ctx, tok, c)
 		}
-		return identity.Actor(c, identity.GradeVerified, client), nil
+		if err != nil && !errors.Is(err, ErrProviderUnreachable) {
+			unverified, _ := identity.ReadUnverified(tok)
+			return identity.Actor(unverified, identity.GradeAsserted, client), c, err
+		}
+		return identity.Actor(c, identity.GradeVerified, client), c, err
 	}
 	if c, ok := identity.ReadUnverified(tok); ok {
-		return identity.Actor(c, identity.GradeAsserted, client), nil
+		return identity.Actor(c, identity.GradeAsserted, client), c, nil
 	}
-	return record.Actor{Client: client, Grade: identity.GradeUnknown}, nil
+	return record.Actor{Client: client, Grade: identity.GradeUnknown}, identity.Claims{}, nil
 }
 
 func (g *Gateway) client(r Request, m message.Message) string {

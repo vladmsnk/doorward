@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/vladmsnk/doorward/internal/app/journal"
+	"github.com/vladmsnk/doorward/internal/domain/identity"
 	"github.com/vladmsnk/doorward/internal/domain/policy"
 	"github.com/vladmsnk/doorward/internal/domain/record"
 )
@@ -60,6 +61,8 @@ type tracked struct {
 	// seq is the decision record, 0 when none was written.
 	seq     int64
 	session string
+	token   string
+	claims  identity.Claims
 
 	conn            Connection
 	stopped, warned bool
@@ -117,6 +120,17 @@ func (r *running) changed(cs []policy.Change) []*tracked {
 	kept := append(append([]policy.Change{}, r.changes...), cs...)
 	r.changes = kept[max(0, len(kept)-maxChanges):]
 	return r.list()
+}
+
+// byToken groups the running requests by their token.
+func (r *running) byToken() map[string][]*tracked {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := map[string][]*tracked{}
+	for _, t := range r.calls {
+		out[t.token] = append(out[t.token], t)
+	}
+	return out
 }
 
 func (r *running) list() []*tracked {
