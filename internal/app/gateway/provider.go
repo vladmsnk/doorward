@@ -16,6 +16,9 @@ import (
 // never make an invalid token valid (W-6).
 type Provider interface {
 	Standing(ctx context.Context, token string, c identity.Claims) error
+	// Covered says, from memory alone, whether a security event covers
+	// the token of a request that is about to be forwarded.
+	Covered(c identity.Claims) (Withdrawn, bool)
 }
 
 // Withdrawn is the answer that a token no longer stands since At, by a
@@ -23,6 +26,9 @@ type Provider interface {
 type Withdrawn struct {
 	Event string
 	At    time.Time
+	// Recorded is closed once the event's record is written or waits to
+	// be; nil if it is written. A stop never lies before its cause.
+	Recorded <-chan struct{}
 }
 
 func (Withdrawn) Error() string { return "gateway: the identity provider withdrew the token" }
@@ -116,5 +122,30 @@ func (g *Gateway) stopForToken(t *tracked, w Withdrawn) {
 	if w.Event != "" {
 		rec.Cause, rec.Source = record.CauseEvent, w.Event
 	}
-	g.stop(t, state.Mode(t.call.Server) == policy.Enforce, WhyRevoked, rec, w.At)
+	g.stop(t, state.Mode(t.call.Server) == policy.Enforce, WhyRevoked, rec, w.At, w.Recorded)
+}
+
+// StopCovered stops the running requests whose token an event covers.
+// The caller must know the event before, so that Covered finds it for a
+// request that is not tracked yet.
+func (g *Gateway) StopCovered(covers func(identity.Claims) bool, w Withdrawn) {
+	for _, t := range g.running.all() {
+		if covers(t.claims) {
+			g.stopForToken(t, w)
+		}
+	}
+}
+
+// RecordSignal writes the record of an accepted event unless another
+// instance did, whose record can only lie behind after. False: it waits
+// for the journal, as stop records do (F-14).
+func (g *Gateway) RecordSignal(sig *record.Signal, after int64) bool {
+	return g.inTurn(sig, after, func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), appendDeadline)
+		defer cancel()
+		if err := g.flushGap(ctx); err != nil {
+			return err
+		}
+		return g.writeOnce(ctx, sig, &onceWritten{last: after, keys: map[string]bool{}})
+	})
 }

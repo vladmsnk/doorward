@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -26,9 +27,10 @@ func (v lifeVerifier) Verify(_ context.Context, _, tok string) (identity.Claims,
 }
 
 type fakeProvider struct {
-	mu    sync.Mutex
-	says  map[string]error
-	asked []string
+	mu      sync.Mutex
+	says    map[string]error
+	asked   []string
+	covered *Withdrawn
 }
 
 func (p *fakeProvider) Standing(_ context.Context, tok string, _ identity.Claims) error {
@@ -36,6 +38,15 @@ func (p *fakeProvider) Standing(_ context.Context, tok string, _ identity.Claims
 	defer p.mu.Unlock()
 	p.asked = append(p.asked, tok)
 	return p.says[tok]
+}
+
+func (p *fakeProvider) Covered(c identity.Claims) (Withdrawn, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.covered == nil || c.Sub != "anna" {
+		return Withdrawn{}, false
+	}
+	return *p.covered, true
 }
 
 func (p *fakeProvider) say(tok string, err error) {
@@ -186,4 +197,106 @@ type slowProvider struct {
 func (p slowProvider) Standing(ctx context.Context, tok string, c identity.Claims) error {
 	time.Sleep(p.d)
 	return p.fakeProvider.Standing(ctx, tok, c)
+}
+
+func ofAnna(c identity.Claims) bool { return c.Sub == "anna" }
+
+func (f *liveFixture) kinds(t *testing.T) string {
+	t.Helper()
+	var out []string
+	if err := f.store.Scan(context.Background(), 0, []string{record.KindStop, record.KindSignal}, func(line []byte) error {
+		h, err := record.Decode(line)
+		out = append(out, h.Kind)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(out, " ")
+}
+
+// event accepts one that covers anna, as standing.Events does.
+func (f *liveFixture) event(p *fakeProvider, jti string) bool {
+	recorded := make(chan struct{})
+	w := Withdrawn{Event: jti, At: t0, Recorded: recorded}
+	p.mu.Lock()
+	p.covered = &w
+	p.mu.Unlock()
+	f.g.StopCovered(ofAnna, w)
+	written := f.g.RecordSignal(&record.Signal{JTI: jti, Issuer: "i", Event: identity.SessionRevoked, Subject: "anna", Before: record.Time(t0), SHA256: strings.Repeat("a", 64)}, 0)
+	close(recorded)
+	return written
+}
+
+// TestAnEventMeetsEveryRequest (A4 for events): one running, one decided
+// before the event and tracked after it. Both stops lie behind the event.
+func TestAnEventMeetsEveryRequest(t *testing.T) {
+	for range 50 {
+		f, p := providerSetup(t, policy.Enforce, time.Hour)
+		early, late := newConn(), newConn()
+		f.g.Track(f.call("good"), early)
+		v := f.call("good")
+		if !f.event(p, "evt") {
+			t.Fatal("the signal was not written")
+		}
+		f.g.Track(v, late)
+		for i, c := range []*fakeConn{early, late} {
+			if s := c.wait(t); s.Why != WhyRevoked || s.Seq == 0 {
+				t.Fatalf("request %d: %+v", i, s)
+			}
+		}
+		if got := f.kinds(t); got != "signal stop stop" {
+			t.Fatalf("written: %s", got)
+		}
+	}
+}
+
+// TestAnEventWithTheJournalDown: the request stops, the agent hears that
+// the record is pending, and the event is written before the stop.
+func TestAnEventWithTheJournalDown(t *testing.T) {
+	f, p := providerSetup(t, policy.Enforce, time.Hour)
+	c := newConn()
+	f.g.Track(f.call("good"), c)
+	f.store.Break(errors.New("down"))
+	if f.event(p, "evt") {
+		t.Fatal("written without a journal")
+	}
+	if s := c.wait(t); s.Seq != 0 || c.closes() != 1 {
+		t.Fatalf("%+v, closed %d times", s, c.closes())
+	}
+	if n := f.g.Unwritten(); n != 2 {
+		t.Fatalf("%d records wait", n)
+	}
+	if err := f.g.Flush(context.Background()); err == nil {
+		t.Fatal("no error")
+	}
+	f.store.Break(nil)
+	for range 2 {
+		if err := f.g.Flush(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := f.kinds(t); got != "signal stop" || f.g.Unwritten() != 0 {
+		t.Fatalf("written: %s, %d wait", got, f.g.Unwritten())
+	}
+}
+
+// TestAnEventIsWrittenOnce, whichever instances received it.
+func TestAnEventIsWrittenOnce(t *testing.T) {
+	f, _ := providerSetup(t, policy.Enforce, time.Hour)
+	other := New(f.g.j, f.g.cat, f.g.rules, f.g.verifier, f.g.now, f.g.newID)
+	sig := func() *record.Signal {
+		return &record.Signal{JTI: "evt", Issuer: "i", Event: identity.SessionRevoked, Session: "s", SHA256: strings.Repeat("a", 64)}
+	}
+	var wg sync.WaitGroup
+	for _, g := range []*Gateway{f.g, other, f.g, other} {
+		wg.Go(func() {
+			if !g.RecordSignal(sig(), 0) {
+				t.Error("not written")
+			}
+		})
+	}
+	wg.Wait()
+	if got := f.kinds(t); got != "signal" {
+		t.Fatalf("written: %s", got)
+	}
 }

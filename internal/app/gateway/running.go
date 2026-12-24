@@ -133,6 +133,12 @@ func (r *running) byToken() map[string][]*tracked {
 	return out
 }
 
+func (r *running) all() []*tracked {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.list()
+}
+
 func (r *running) list() []*tracked {
 	out := make([]*tracked, 0, len(r.calls))
 	for _, t := range r.calls {
@@ -175,6 +181,11 @@ func (g *Gateway) Track(v Verdict, c Connection) {
 	if missed := g.running.add(&t); len(missed) > 0 {
 		g.recheck([]*tracked{&t}, missed)
 	}
+	if g.provider != nil {
+		if w, ok := g.provider.Covered(t.claims); ok {
+			g.stopForToken(&t, w)
+		}
+	}
 }
 
 // RulesChanged decides every running request again. The changes are in
@@ -212,13 +223,14 @@ func (g *Gateway) judge(t *tracked, changes []policy.Change, now time.Time) {
 		}
 		d, cause = earlier, changes[i]
 	}
-	g.stop(t, stop, WhyPatch, record.Stop{Cause: record.CausePatch, Source: cause.Patch, Rules: cause.State.Version, Rule: d.Rule, Reason: d.Reason}, cause.At)
+	g.stop(t, stop, WhyPatch, record.Stop{Cause: record.CausePatch, Source: cause.Patch, Rules: cause.State.Version, Rule: d.Rule, Reason: d.Reason}, cause.At, nil)
 }
 
 // stop closes the connection and leaves the rest to a goroutine of the
 // request's own, so that no request waits for another's tool server,
-// agent or record. In observe mode it only records.
-func (g *Gateway) stop(t *tracked, enforced bool, why string, rec record.Stop, withdrawn time.Time) {
+// agent or record. In observe mode it only records, and never before
+// the cause is recorded, which ready tells unless it is nil.
+func (g *Gateway) stop(t *tracked, enforced bool, why string, rec record.Stop, withdrawn time.Time, ready <-chan struct{}) {
 	if !g.running.once(t, enforced) {
 		return
 	}
@@ -244,6 +256,9 @@ func (g *Gateway) stop(t *tracked, enforced bool, why string, rec record.Stop, w
 			rec.Cancel = t.conn.Cancel(ctx)
 			cancel()
 		}
+		if ready != nil {
+			<-ready
+		}
 		seq := g.recordStop(&rec, t.seq)
 		if enforced {
 			t.conn.Stopped(Stopped{Why: why, Attempt: t.attempt, Seq: seq})
@@ -263,11 +278,24 @@ func (g *Gateway) stateFor(server string, s *policy.State) *policy.State {
 	return &forced
 }
 
-// unwritten is a stop record the journal did not take. after is the
-// request's decision: the stop lies behind it.
+// unwritten is a stop or signal record the journal did not take. after
+// is a record it lies behind.
 type unwritten struct {
-	rec   *record.Stop
+	rec   record.Record
 	after int64
+}
+
+// onceKinds are the records written once however often that is tried.
+var onceKinds = []string{record.KindStop, record.KindSignal}
+
+func onceKey(r record.Record) string {
+	switch r := r.(type) {
+	case *record.Stop:
+		return r.Attempt + r.Action
+	case *record.Signal:
+		return "signal " + r.JTI
+	}
+	return ""
 }
 
 // recordStop appends a stop record and returns its number. When that
@@ -275,30 +303,39 @@ type unwritten struct {
 // written one at a time: a thousand at once would hold every connection
 // to the journal, and calls that are allowed would be refused for it.
 func (g *Gateway) recordStop(rec *record.Stop, after int64) int64 {
+	if !g.inTurn(rec, after, func() error { return g.append(context.Background(), rec) }) {
+		return 0
+	}
+	return rec.Seq
+}
+
+// inTurn writes a record, or keeps it for Flush when that fails or
+// others wait already, and reports whether it is written.
+func (g *Gateway) inTurn(rec record.Record, after int64, write func() error) bool {
 	if g.Unwritten() == 0 {
 		g.stopMu.Lock()
 		defer g.stopMu.Unlock()
 	}
 	// While records wait, later ones wait behind them.
-	if g.Unwritten() == 0 && g.append(context.Background(), rec) == nil {
-		return rec.Seq
+	if g.Unwritten() == 0 && write() == nil {
+		return true
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.unwritten = append(g.unwritten, unwritten{rec, after})
-	return 0
+	return false
 }
 
-// Unwritten returns how many stop records wait for the journal.
+// Unwritten returns how many stop and signal records wait for the journal.
 func (g *Gateway) Unwritten() int {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return len(g.unwritten)
 }
 
-// Flush writes the stop records that wait, in order. An append that
-// failed may have reached the journal all the same, so each is written
-// only after every stop record there was read.
+// Flush writes the records that wait, in order. An append that failed may
+// have reached the journal all the same, so each is written only after
+// every such record there was read.
 func (g *Gateway) Flush(ctx context.Context) error {
 	g.stopMu.Lock()
 	defer g.stopMu.Unlock()
@@ -311,37 +348,52 @@ func (g *Gateway) Flush(ctx context.Context) error {
 	if err := g.flushGap(ctx); err != nil {
 		return err
 	}
-	last := waiting[0].after
+	known := onceWritten{last: waiting[0].after, keys: map[string]bool{}}
 	for _, u := range waiting {
-		last = min(last, u.after)
+		known.last = min(known.last, u.after)
 	}
-	written := map[string]bool{}
-	kinds := []string{record.KindStop}
 	for _, u := range waiting {
-		key := u.rec.Attempt + u.rec.Action
-		for {
-			err := g.j.Scan(ctx, last, kinds, func(line []byte) error {
-				var s record.Stop
-				if err := record.DecodeAs(line, &s); err != nil {
-					return err
-				}
-				last, written[s.Attempt+s.Action] = s.Seq, true
-				return nil
-			})
-			if err == nil && !written[key] {
-				err = g.j.AppendUnless(ctx, kinds, last, u.rec)
-			}
-			if errors.Is(err, journal.ErrConflict) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			break
+		if err := g.writeOnce(ctx, u.rec, &known); err != nil {
+			return err
 		}
 		g.mu.Lock()
 		g.unwritten = g.unwritten[1:]
 		g.mu.Unlock()
 	}
 	return nil
+}
+
+// onceWritten is what the journal holds of onceKinds up to a record.
+type onceWritten struct {
+	last int64
+	keys map[string]bool
+}
+
+func (w *onceWritten) read(line []byte) error {
+	h, err := record.Decode(line)
+	if err != nil {
+		return err
+	}
+	var r record.Record = &record.Stop{}
+	if h.Kind == record.KindSignal {
+		r = &record.Signal{}
+	}
+	if err := record.DecodeAs(line, r); err != nil {
+		return err
+	}
+	w.last, w.keys[onceKey(r)] = h.Seq, true
+	return nil
+}
+
+// writeOnce appends a record unless the journal has it.
+func (g *Gateway) writeOnce(ctx context.Context, r record.Record, known *onceWritten) error {
+	for {
+		err := g.j.Scan(ctx, known.last, onceKinds, known.read)
+		if err == nil && !known.keys[onceKey(r)] {
+			err = g.j.AppendUnless(ctx, onceKinds, known.last, r)
+		}
+		if !errors.Is(err, journal.ErrConflict) {
+			return err
+		}
+	}
 }
