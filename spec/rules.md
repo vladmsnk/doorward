@@ -31,7 +31,10 @@ Decide(call, ruleSet, catalog, now) → decision
 Pure (R-3, R-4). In order:
 
 1. Unreadable: `deny`, reason `unreadable`.
-2. Tier `protocol`: `allow`, reason `protocol`.
+2. Tier `protocol`: `allow`, reason `protocol`. Exception (proposed): a
+   `GET` stream or `subscriptions/listen` that matches a `deny` rule with
+   `ops` `["*"]` and no `objects` is a `deny`, reason `denied_by_rule`,
+   that rule. Patches signed before this rule existed get this effect too.
 3. Arguments not exact: `deny`, reason `args_not_exact`.
    The object argument not a string, or present only as a case variant of
    its name, which a folding upstream would read: `deny`, reason
@@ -48,6 +51,17 @@ Matching: agent equal or `"*"`; server equal; operation in `ops` or
 in it. A deny with objects therefore does not match a call without an
 object; to stop those too, deny the operation itself.
 
+## Decide again
+
+```
+Withdrawn(call, ruleSet, started, now) → decision, withdrawn
+```
+
+For a running request (withdrawal.md). The same steps, with `allow` rules
+live at `started` and `deny` rules live at `now`. The call keeps its
+original tier and object. Withdrawn when the server is in enforce mode in
+`ruleSet` and the decision is `deny`.
+
 ## Modes
 
 | Mode | Denied call | Allowed call |
@@ -61,4 +75,5 @@ A server's mode changes only by a `settings` patch.
 
 Table tests for every step; property tests: deterministic, adding a deny
 never turns a deny into an allow, adding an allow never turns an allow
-into a deny, and an empty rule set denies every non-protocol call.
+into a deny, and an empty rule set denies every non-protocol call; the
+passing of time alone never withdraws.

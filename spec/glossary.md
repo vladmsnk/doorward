@@ -21,5 +21,10 @@
 | Evidence | The journal records a guardian patch cites. |
 | Replay | Applying a candidate rule set to recorded calls to see what it would change. |
 | Self-test | Calls inside a patch that must be denied or allowed once it applies. |
+| Running request | A forwarded request whose answer has not ended. |
+| Withdrawal | The moment a right is taken away: by a patch, a security event or a token check. Expiry is not one. |
+| Stop | What doorward does to a running request whose right was withdrawn: close, cancel, record, answer. |
+| Security event | A signed message from the identity provider that a session or an account ended. |
+| Signal | The journal record of an accepted security event. |
 | Journal | The append-only, hash-chained list of records. |
 | Gap | A record saying calls were forwarded without a record while the journal was down (observe only). |

@@ -10,13 +10,14 @@ The HTTP front doorward puts before each configured server. Packages
 |---|---|
 | `/mcp/<server>` | MCP Streamable HTTP for that server. Any other server name is `404` and not forwarded (P-2) |
 | `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp/<server>` | RFC 9728 metadata, when an issuer is configured |
-| `/healthz` | `200` and the rule set version in force while the journal accepts appends, else `503` |
+| `/healthz` | `200` and the rule set version in force while the journal accepts appends and no record waits to be written, else `503` |
 
 ## Rule set
 
 The gateway re-reads `patch` and `trust` records every 2 s, so a patch
 accepted by another instance or with `doorward patch submit` takes effect
-within 2 s; `/healthz` shows when.
+within 2 s; `/healthz` shows when. Each change is checked against the
+running requests ([withdrawal.md](withdrawal.md)).
 
 ## Steps for one request
 
@@ -33,9 +34,10 @@ within 2 s; `/healthz` shows when.
 | Decision `deny` | Forward | Refuse |
 | Append failed | Forward; count a gap (I-5) | Refuse with `503` |
 
-7. Stream the answer back unchanged; for a `tools/list` answer, read a
-   copy for the catalog.
-8. Append the `outcome` record.
+7. Track the request, and decide again if anything changed since step 4
+   ([withdrawal.md](withdrawal.md)). Then stream the answer back
+   unchanged; for a `tools/list` answer, read a copy for the catalog.
+8. Append the `outcome` record. A stopped request's is `unknown`.
 
 ## Refusal
 
@@ -46,7 +48,9 @@ within 2 s; `/healthz` shows when.
 | Notification, response, `GET`, `DELETE` | `403` |
 | Unreadable | `400`, JSON-RPC error `-32700`, `id` null |
 | Journal down | `503` |
-| No valid token, issuer configured | `401` (identity.md) |
+| No valid token, or a withdrawn one, issuer configured | `401` (identity.md) |
+| Provider not answering for 30 s, enforce mode | `503` (F-15) |
+| `GET` with `Last-Event-ID` after a stop in the session | `403` (withdrawal.md) |
 
 ## Headers
 

@@ -35,6 +35,60 @@ Bearer` passes when:
 
 The checks are a pure function of the token, the key set and the time.
 
+## Withdrawn tokens (proposed)
+
+Off until configured. Both only refuse or stop; a token must still pass
+every check above (W-6).
+
+| Check | New call | Running request |
+|---|---|---|
+| Token introspection (RFC 7662): the provider is asked whether the token is active, an answer counts for 2 s | Not active: `401`, reason `token_revoked` | Asked every 2 s until 5 s before the token's `exp`; not active: stopped |
+| Security events (below) | Covered by an event: `401`, reason `token_revoked` | Stopped |
+
+After `exp` an inactive answer no longer says whether access was
+withdrawn, so a running request is not asked about any more. The 5 s
+allow for clocks and for the answer's way.
+
+An answer that did not arrive changes nothing for running requests. For
+new calls the last answer counts for 30 s (F-15).
+
+## Security events (proposed)
+
+A Shared Signals receiver that polls (RFC 8936), so doorward needs no
+open port. An event is a signed token (RFC 8417) and is accepted when:
+
+| Check | Refused when |
+|---|---|
+| Form, `alg`, `kid`, key type, signature | As above, with the keys the transmitter names |
+| `typ` | Not `secevent+jwt` |
+| `iss` | Not the configured issuer exactly |
+| `aud` | Does not contain the configured audience of the event stream |
+| `iat`, `jti` | Missing, or `iat` after now plus 60 s |
+| `exp`, `sub` | Present: a token of another kind |
+| `events` | Not exactly one |
+| Subject | `sub_id` names neither a session nor a person of this issuer, or has a member the transmitter calls critical and doorward does not know |
+| Repeated | The `jti` was accepted before |
+
+A refused event stops nothing. It is logged, reported to the transmitter,
+and not written to the journal, which holds nothing an unproven sender
+chose. Event types other than these are acknowledged and ignored:
+
+| Event | Covers |
+|---|---|
+| CAEP `session-revoked` naming a session | Every token whose `sid` is that session |
+| CAEP `session-revoked` naming only a person | That person's tokens issued at or before the event |
+| RISC `account-disabled`, `account-purged` | That person's tokens issued at or before the event |
+
+The time of an event is its `event_timestamp` if that is not after `iat`,
+else `iat`. A token issued later is not affected. With events configured,
+a token without `iat` is refused: doorward could not tell whether an
+event covers it.
+
+An event takes effect at once, is written as a `signal` record, and is
+acknowledged only after that. Every instance reads the `signal` records,
+at start and every 2 s, so one instance that polls is enough and a
+restart forgets nothing.
+
 ## Discovery (RFC 9728)
 
 With an issuer configured, the gateway serves
@@ -50,4 +104,5 @@ Without an issuer, tokens are only read (`asserted`), never refused.
 
 One negative test per row of the verification table; actor fixtures for
 `act`, `client_id`, `azp` and a garbage token; the metadata document
-against RFC 9728 section 3.
+against RFC 9728 section 3. One negative test per row of the event table;
+an event token refused as an access token.

@@ -8,15 +8,18 @@ exported as its canonical form (one line each). Package
 
 | Field | Type | Meaning |
 |---|---|---|
-| `schema` | integer | `1` |
+| `schema` | integer | `1`; `2` for `stop` and `signal` |
 | `seq` | integer | 1, 2, 3 … with no holes |
 | `prev` | hex string | `hash` of the record before; 64 zeros for `seq` 1 |
 | `ts` | string | Server time, RFC 3339 UTC with milliseconds |
-| `kind` | string | `decision`, `outcome`, `patch`, `trust`, `catalog`, `gap` |
+| `kind` | string | Schema 1: `decision`, `outcome`, `patch`, `trust`, `catalog`, `gap`. Schema 2: `stop`, `signal` |
 | `hash` | hex string | SHA-256 of the canonical form of the record without `hash` |
 
 A record with unknown members is refused by `Seal` (A later schema only
 adds members and raises `schema`.)
+
+Schema 2 (proposed) adds two kinds and changes none: a schema 1 record is
+written and read as before, and each kind belongs to one schema.
 
 ## `decision`: one per request, written before it is forwarded
 
@@ -35,7 +38,7 @@ adds members and raises `schema`.)
 | `rules` | hex string | Rule set version the decision was made under |
 | `effect` | string | `allow` or `deny` |
 | `rule` | string | Deciding rule id; empty for default deny and protocol |
-| `reason` | string | `allowed`, `protocol`, `not_allowed`, `denied_by_rule`, `identity_not_verified`, `unreadable`, `args_not_exact`, `object_invalid`, `rules_stale`; `unauthenticated` when an issuer is configured and the token is missing or invalid (answered `401` before any rule) |
+| `reason` | string | `allowed`, `protocol`, `not_allowed`, `denied_by_rule`, `identity_not_verified`, `unreadable`, `args_not_exact`, `object_invalid`, `rules_stale`, `provider_unreachable` (F-15); `unauthenticated` when an issuer is configured and the token is missing or invalid, `token_revoked` when the provider withdrew it (both answered `401` before any rule, grade `asserted`) |
 | `enforced` | bool | Whether the server was in enforce mode |
 | `forwarded` | bool | Whether doorward decided to send the request upstream; the outcome record says whether it arrived |
 | `watch` | array of strings | Observe rules that matched |
@@ -90,6 +93,44 @@ Written when a `tools/list` answer differs from the server's last one.
 | `missed` | integer | Count |
 | `from`, `to` | string | First and last missed time |
 
+## `stop`: one per running request that lost its right (schema 2)
+
+| Field | Type | Meaning |
+|---|---|---|
+| `attempt` | string | The decision's attempt |
+| `action` | string | `stopped`; `would_stop` on a server in observe mode, where the request ran on |
+| `cause` | string | `patch`, `event`, `token` |
+| `source` | string | What withdrew the right: the patch's `digest` or the event's `jti`; empty for a token check |
+| `rules` | hex string | Rule set version in force at the stop; for a patch, the one that patch produced |
+| `rule` | string | The denying rule's id; empty when no rule allows the request any more, and for an event or a token check |
+| `reason` | string | The reason of the new decision, as in `decision`; `token_revoked` for an event or a token check |
+| `withdrawn` | string | When the withdrawal was accepted: the `ts` of the patch record; when the event was accepted; when the provider's answer arrived |
+| `at` | string | When doorward stopped the request, or would have |
+| `ms` | integer | Milliseconds from `withdrawn` to `at`, at least 0 |
+| `connection` | string | What doorward did with its connection to the tool server: `closed`; `never_opened` when the request was stopped before it was forwarded; `left_open` for `would_stop` |
+| `cancel` | string | `sent`: the tool server took the cancel message; `failed`: it did not; `not_needed`: none was due (withdrawal.md) |
+| `answer` | string | What the agent had of the tool server's answer: `none`, `partial`, `complete` |
+| `messages` | integer | Whole messages of an event stream passed on before the stop; 0 for any other answer |
+
+`ts` is later than `at`: the stop comes first, the record second. The
+`outcome` record of the request still follows. Neither says what the tool
+server did next (W-5).
+
+## `signal`: one per accepted security event (schema 2)
+
+| Field | Type | Meaning |
+|---|---|---|
+| `jti` | string | The event's id |
+| `issuer` | string | The provider that signed it |
+| `event` | string | `session-revoked`, `account-disabled`, `account-purged` |
+| `session` | string | The session it names; empty when it names a person |
+| `subject` | string | The person (`sub`) it names; empty when it names only a session |
+| `before` | string | For a person: tokens issued at or before this time are covered |
+| `sha256` | hex string | SHA-256 of the signed event as received |
+
+The event itself is not kept: it may hold an e-mail address or a reason
+text, and a record cannot be erased.
+
 ## Hash and chain
 
 ```
@@ -103,6 +144,6 @@ previous plus one, `prev` is the previous hash.
 
 | Kind | Checks |
 |---|---|
-| Golden | `spec/examples/journal.jsonl` verifies and its hashes match |
+| Golden | `spec/examples/journal.jsonl` verifies and its hashes match; `journal-withdrawal.jsonl` holds the schema 2 kinds; the two schema 1 files never change |
 | Negative | Changed byte, removed line, swapped lines, wrong `prev`, unknown member: each refused with the position |
 | Property | A chain of random records verifies; changing any byte of any line makes it fail |
