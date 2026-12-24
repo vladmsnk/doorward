@@ -361,8 +361,9 @@ type lateRules struct {
 
 func (r *lateRules) Current() *policy.State {
 	s := r.Rules.Current()
-	if r.replace != nil {
-		r.replace()
+	if replace := r.replace; replace != nil {
+		r.replace = nil
+		replace()
 	}
 	return s
 }
@@ -373,6 +374,23 @@ func TestA4PatchWhileTheRuleSetIsRead(t *testing.T) {
 	f.g.rules = &lateRules{Rules: f.live, replace: func() { f.apply(deny) }}
 	v, c := f.decide(t), newConn()
 	f.g.Track(v, c)
+	c.wait(t)
+}
+
+// TestNewsThatIsOutdatedStopsNothing (W-2): the deny was lifted before
+// word of it came, and the call was decided after that.
+func TestNewsThatIsOutdatedStopsNothing(t *testing.T) {
+	f := liveSetup(t, policy.Enforce)
+	denied, lifted := f.with(f.state, denyBuild), f.with(f.state, denyOther)
+	f.live.p.Store(lifted.State)
+	c := newConn()
+	f.g.Track(f.decide(t), c)
+	f.g.RulesChanged([]policy.Change{denied})
+	f.g.RulesChanged([]policy.Change{lifted})
+	if c.closes() != 0 {
+		t.Error("stopped, although the rules in force allow it")
+	}
+	f.apply(denied)
 	c.wait(t)
 }
 
@@ -397,6 +415,43 @@ func TestA8JournalDownStopsFirstAndRecordsLater(t *testing.T) {
 	}
 	if s := f.stops(t); len(s) != 1 || s[0].Attempt != v.Attempt || s[0].MS != 5 {
 		t.Fatalf("%+v", s)
+	}
+}
+
+// slowScan reads a few records in the time there is.
+type slowScan struct {
+	journal.Store
+	reads int
+}
+
+func (s *slowScan) Scan(ctx context.Context, after int64, kinds []string, fn func([]byte) error) error {
+	left := 3
+	return s.Store.Scan(ctx, after, kinds, func(line []byte) error {
+		if left--; left < 0 {
+			return context.DeadlineExceeded
+		}
+		s.reads++
+		return fn(line)
+	})
+}
+
+// TestFlushGetsThroughALongJournal (W-4): each try goes on where the last
+// one ended.
+func TestFlushGetsThroughALongJournal(t *testing.T) {
+	f := liveSetup(t, policy.Enforce)
+	store := &slowScan{Store: f.store}
+	f.g.j = journal.New(store, time.Now)
+	for i := range 10 {
+		if err := f.g.j.Append(context.Background(), &record.Stop{Attempt: fmt.Sprint(i), Action: record.Stopped}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.g.unwritten = []unwritten{{rec: &record.Stop{Attempt: "new", Action: record.WouldStop}}}
+	for range 4 {
+		_ = f.g.Flush(context.Background())
+	}
+	if f.g.Unwritten() != 0 || store.reads != 10 || len(f.stops(t)) != 11 {
+		t.Fatalf("%d wait, %d read, %d stops", f.g.Unwritten(), store.reads, len(f.stops(t)))
 	}
 }
 

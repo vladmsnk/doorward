@@ -138,12 +138,14 @@ func TestACallGoesOnBetweenItsConnections(t *testing.T) {
 		// counted of the messages the GET brought: none when nobody can say
 		// whose they are.
 		messages int64
+		// told in the stream: in another session the id is another's.
+		told bool
 	}{
-		"the last event":                     {"s-1", "b-1", 1},
-		"an invented event of the session":   {"s-1", "b-99", 0},
-		"an invented event, no session":      {"", "b-99", 0},
-		"the last event, in another session": {"s-2", "b-1", 1},
-		"the last event, in no session":      {"", "b-1", 1},
+		"the last event":                     {"s-1", "b-1", 1, true},
+		"an invented event of the session":   {"s-1", "b-99", 0, true},
+		"an invented event, no session":      {"", "b-99", 0, true},
+		"the last event, in another session": {"s-2", "b-1", 0, false},
+		"the last event, in no session":      {"", "b-1", 0, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := pollerSetup(t)
@@ -155,10 +157,13 @@ func TestACallGoesOnBetweenItsConnections(t *testing.T) {
 			p.withdraw()
 			s := p.stop(t)
 			p.cancelled()
-			want := "id: b-2\n" + step + `event: message
+			want := "id: b-2\n" + step
+			if x.told {
+				want += `event: message
 data: {"id":"a-1","jsonrpc":"2.0","result":{"content":[{"text":"doorward: stopped (insufficient_authorization), record ` + fmt.Sprint(s.Seq) + `","type":"text"}],"isError":true}}
 
 `
+			}
 			if got := <-rest; got != want {
 				t.Errorf(" got %q\nwant %q", got, want)
 			}

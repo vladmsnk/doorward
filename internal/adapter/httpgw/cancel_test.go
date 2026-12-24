@@ -82,7 +82,7 @@ func TestInitializeIsNeverCancelled(t *testing.T) {
 		`{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{}}`:       true,
 		`{"jsonrpc":"2.0","id":1,"method":"subscriptions/listen","params":{}}`: true,
 	} {
-		if got := needsCancel(read(body), http.Header{}); got != want {
+		if got := cancellable(read(body)); got != want {
 			t.Errorf("%s: %v", body, got)
 		}
 	}

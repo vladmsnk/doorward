@@ -9,6 +9,7 @@ import (
 
 	"github.com/vladmsnk/doorward/internal/domain/catalog"
 	"github.com/vladmsnk/doorward/internal/domain/message"
+	"github.com/vladmsnk/doorward/internal/domain/record"
 )
 
 // A request can outlive its connection. Before 2026-07-28 MCP takes a
@@ -19,10 +20,10 @@ import (
 const (
 	// waitsFor is how long a request without a connection stays tracked.
 	waitsFor = time.Hour
-	// maxWaiting and maxHeld bound those of one agent, or of all servers
-	// in observe mode together. None is dropped for another in enforce
-	// mode, or an agent could have a call of its own forgotten: its new
-	// calls are refused.
+	// maxWaiting and maxHeld bound those of one agent and person, or of
+	// all servers in observe mode together. None is dropped for another in
+	// enforce mode, or an agent could have a call of its own forgotten: its
+	// new calls are refused.
 	maxWaiting = 10000
 	maxHeld    = 64 << 20
 	// maxPast bounds the ended requests whose event ids are kept.
@@ -42,6 +43,8 @@ func keyOf(s string) key {
 type EventIDs struct {
 	mu  sync.Mutex
 	ids []key
+	// more were given than are kept.
+	more bool
 }
 
 func (e *EventIDs) Add(id string) {
@@ -49,7 +52,7 @@ func (e *EventIDs) Add(id string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.ids = append(e.ids, k); len(e.ids) > maxEventIDs {
-		e.ids = slices.Delete(e.ids, 0, 1)
+		e.ids, e.more = slices.Delete(e.ids, 0, 1), true
 	}
 }
 
@@ -65,71 +68,102 @@ func (e *EventIDs) has(id key) bool {
 	return slices.Contains(e.ids, id)
 }
 
+func (e *EventIDs) forgot() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.more
+}
+
+// identityOf names an agent and the person it works for: many people may
+// use one agent, and what one of them loses is no concern of the others.
+func identityOf(a record.Actor) string { return a.Agent + "\x00" + a.Principal }
+
 // place is where an answer was given. Event ids are unique in a session,
-// or among an agent's requests to a server that has no sessions.
+// or among one's requests to a server that has no sessions.
 type place struct {
 	server  string
 	session key
 	named   bool // a session
-	agent   key
+	who     key
 }
 
-func placeOf(server, session, agent string) place {
-	return place{server, keyOf(session), session != "", keyOf(agent)}
+func placeOf(server, session, who string) place {
+	return place{server, keyOf(session), session != "", keyOf(who)}
 }
 
 func (p place) same(q place) bool {
-	return p.server == q.server && p.session == q.session && (p.named || p.agent == q.agent)
+	return p.server == q.server && p.session == q.session && (p.named || p.who == q.who)
 }
 
-func (p place) sameAgent(q place) bool { return p.server == q.server && p.agent == q.agent }
-
-func (p place) near(q place) bool { return p.same(q) || p.sameAgent(q) }
+// near: a tool server may not look at sessions.
+func (p place) near(q place) bool { return p.same(q) || (p.server == q.server && p.who == q.who) }
 
 // past is a request that ended or was stopped, by the ids of its events.
 type past struct {
 	place
 	events *EventIDs
+	at     time.Time
 }
 
-func remember(list []past, t *tracked) []past {
-	list = append(list, past{t.place, t.events})
+func remember(list []past, t *tracked, at time.Time) []past {
+	list = append(list, past{t.place, t.events, at})
 	return list[max(0, len(list)-maxPast):]
 }
 
 // restOf finds the requests whose answer a GET naming an event would
-// carry on, or says that one of them was stopped. An id that was given to
-// nobody here, for example an invented one, may belong to any request of
-// the session or the agent; then nothing is sure. It searches without the
-// lock, which every decision and withdrawal needs.
-func (r *running) restOf(at place, event string) (of []*tracked, sure, stopped bool) {
-	id := keyOf(event)
+// carry on, or says that one of them was stopped. It is sure of what the
+// session knows, as an event there is of one answer. Anything else may
+// also be of a request that gave the event longer ago than is kept, and
+// an event nobody knows may be of any request of the session, or of the
+// same agent and person: neither is let through for an hour after such a
+// request was stopped. It searches without the lock, which every decision
+// and withdrawal needs.
+func (r *running) restOf(at place, event string, now time.Time) (of []*tracked, sure, stopped bool) {
 	r.mu.Lock()
-	calls, cut, finished := slices.Collect(maps.Values(r.calls)), r.stopped, r.finished
+	s := search{keyOf(event), slices.Collect(maps.Values(r.calls)), r.finished, r.stopped}
 	r.mu.Unlock()
-	for _, near := range []func(place) bool{at.same, at.sameAgent} {
-		known := func(p past) bool { return near(p.place) && p.events.has(id) }
-		if slices.ContainsFunc(cut, known) {
-			return nil, true, true
-		}
-		for _, t := range calls {
-			if near(t.place) && t.events.has(id) {
-				return []*tracked{t}, true, false
-			}
-		}
-		if slices.ContainsFunc(finished, known) {
-			return nil, true, false
-		}
+	of, ended, stopped := s.known(at.same)
+	here := stopped || ended || len(of) > 0
+	if !here {
+		of, ended, stopped = s.known(at.near)
 	}
-	if slices.ContainsFunc(cut, func(p past) bool { return at.near(p.place) }) {
-		return nil, false, true
-	}
-	for _, t := range calls {
-		if t.answers && at.near(t.place) {
-			of = append(of, t)
+	switch known := ended || len(of) > 0; {
+	case stopped:
+		return nil, true, true
+	case !here:
+		if slices.ContainsFunc(s.stopped, func(p past) bool {
+			return at.near(p.place) && (!known || p.events.forgot()) && now.Sub(p.at) < waitsFor
+		}) {
+			return nil, false, true
 		}
+		return append(of, s.others(func(t *tracked) bool { return at.near(t.place) && (!known || t.events.forgot()) })...), false, false
+	case !at.named:
+		// Another client of the same person may have been given the same
+		// event. Only an answer to the same request id could be mistaken.
+		first := of
+		of = append(of, s.others(func(t *tracked) bool {
+			return at.same(t.place) && t.events.forgot() && (ended || t.id == first[0].id)
+		})...)
 	}
-	return of, false, false
+	return of, len(of) == 0 || (len(of) == 1 && !ended), false
+}
+
+// search looks for an event among the requests there are and were.
+type search struct {
+	event             key
+	calls             []*tracked
+	finished, stopped []past
+}
+
+func (s search) known(in func(place) bool) (of []*tracked, ended, stopped bool) {
+	has := func(p past) bool { return in(p.place) && p.events.has(s.event) }
+	of = slices.DeleteFunc(slices.Clone(s.calls), func(t *tracked) bool { return !in(t.place) || !t.events.has(s.event) })
+	return of, slices.ContainsFunc(s.finished, has), slices.ContainsFunc(s.stopped, has)
+}
+
+// others are requests that do not have the event but may have had it.
+func (s search) others(may func(*tracked) bool) []*tracked {
+	return slices.DeleteFunc(slices.Clone(s.calls), func(t *tracked) bool { return !t.answers || t.events.has(s.event) || !may(t) })
 }
 
 // requestID names a request in its session.
@@ -228,16 +262,16 @@ func (r *running) forget(t *tracked) {
 		r.hold(t, -1)
 	}
 	if !t.stopped && !t.lapsed && len(t.rest) == 0 && t.events.Any() {
-		r.finished = remember(r.finished, t)
+		r.finished = remember(r.finished, t, t.left)
 	}
 }
 
 // ended keeps the event ids of a stopped request, whose answer nobody may
 // fetch any more.
-func (r *running) ended(t *tracked) {
+func (r *running) ended(t *tracked, now time.Time) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.stopped = remember(r.stopped, t)
+	r.stopped = remember(r.stopped, t, now)
 	t.over = true
 	if t.waiting {
 		r.forget(t)

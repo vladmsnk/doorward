@@ -34,8 +34,11 @@ type call struct {
 	agent  *http.ResponseController
 	cancel context.CancelFunc
 	told   chan notice
-	// tell sends the cancel message; nil when none is due.
-	tell func(context.Context) string
+	// tell sends the cancel message; nil when MCP has none for it. closing
+	// the connection says the same, if the version named is true.
+	tell    func(context.Context) string
+	closing bool
+	session string
 	// given takes the ids of the events the agent has of this answer.
 	given *gateway.EventIDs
 	// rest are the calls whose answer this one may carry on; sure when it
@@ -155,7 +158,7 @@ func (c *call) Cancel(ctx context.Context) string {
 	c.mu.Lock()
 	sent := c.sent
 	c.mu.Unlock()
-	if !sent || c.tell == nil {
+	if !sent || c.tell == nil || c.closed() {
 		return record.CancelNotNeeded
 	}
 	return c.tell(ctx)
@@ -321,8 +324,13 @@ func (c *call) finish() bool {
 // connection ended: there is no answer, the connection broke or the agent
 // can ask for the rest, and the MCP version takes neither for a cancel.
 func (c *call) goesOn() bool {
-	return c.tell != nil && c.sent && !c.failed && !c.complete && (c.broken || c.gaveUp || (c.given.Any() && !c.events.endsHuge()))
+	return c.tell != nil && !c.closed() && c.sent && !c.failed && !c.complete && (c.broken || c.gaveUp || (c.given.Any() && !c.events.endsHuge()))
 }
+
+// closed reports whether a closed connection cancels the request. The
+// agent names the version, but a tool server that gives event ids lets
+// the rest be asked for, which that version has no means for.
+func (c *call) closed() bool { return c.closing && !c.given.Any() }
 
 func (c *call) breaks() {
 	c.mu.Lock()
@@ -429,8 +437,9 @@ func (c *call) restCut() bool {
 func (c *call) answer(w http.ResponseWriter, n notice) {
 	_ = c.agent.SetWriteDeadline(time.Now().Add(agentDeadline))
 	n.of.mu.Lock()
-	// What may be another's is told it only in place of a connection.
-	untold := !n.of.complete && (n.of == c || c.sure || n.of.waiting)
+	// Unless surely, it is told only in place of a connection, and not in
+	// another session, where the id may name another request.
+	untold := !n.of.complete && (n.of == c || c.sure || (n.of.waiting && (c.session == "" || c.session == n.of.session)))
 	n.of.mu.Unlock()
 	s := n.stopped
 	last := message.StoppedInStream(n.of.m, s.Why, s.Attempt, s.Seq)

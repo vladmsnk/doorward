@@ -222,7 +222,9 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, name string, s
 		up.Header.Set(AgentHeader, v.Agent)
 	}
 	c := newCall(w, cancel, v)
-	if needsCancel(v.Message, up.Header) {
+	c.session = up.Header.Get("Mcp-Session-Id")
+	if cancellable(v.Message) {
+		c.closing = closingCancels(up.Header)
 		c.tell, c.keeps = canceller(h.cfg.Client, up, v.Message, c.where), sizeOf(v.Message, up.Header)
 	}
 	if c.tell != nil || r.Method == http.MethodGet {

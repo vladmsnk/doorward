@@ -50,6 +50,7 @@ func (r *changing) Current() *policy.State {
 
 type stopRig struct {
 	front *httptest.Server
+	up    *url.URL
 	store *memstore.Store
 	rules *changing
 	gw    *gateway.Gateway
@@ -113,13 +114,21 @@ func stopSetup(t *testing.T, answer func(w http.ResponseWriter, r *http.Request)
 	s.Confirmations["ci\x00build"] = domcat.Confirmation{Server: "ci", Op: "build", Digest: tools[0].Digest, Tier: domcat.Write}
 	s.Rules = []policy.Active{{ID: "g/0", Rule: policy.Rule{Agent: "deploy-bot", Server: "ci", Ops: []string{"build", "rpc:prompts/get"}, Effect: policy.Allow}}}
 	g.rules.p.Store(s)
-	var n atomic.Int64
-	g.gw = gateway.New(j, cat, g.rules, anyToken{}, time.Now, func() string { return fmt.Sprintf("%016x", n.Add(1)) })
-	u, _ := url.Parse(up.URL + "/mcp")
-	g.front = httptest.NewServer(New(g.gw, Config{PublicURL: "https://gw.example", Client: http.DefaultClient, Now: time.Now, Issuer: "https://idp.example",
-		Servers: map[string]Server{"ci": {Upstream: u, Credential: "Bearer upstream-secret"}}}))
-	t.Cleanup(g.front.Close)
+	g.up, _ = url.Parse(up.URL + "/mcp")
+	g.listen(t, anyToken{})
 	return g
+}
+
+// listen puts doorward in front of the tool server, with the tokens that
+// a verifier accepts.
+func (g *stopRig) listen(t *testing.T, tokens gateway.Verifier) {
+	j := journal.New(g.store, time.Now)
+	cat, _ := catalog.Load(context.Background(), j)
+	var n atomic.Int64
+	g.gw = gateway.New(j, cat, g.rules, tokens, time.Now, func() string { return fmt.Sprintf("%016x", n.Add(1)) })
+	g.front = httptest.NewServer(New(g.gw, Config{PublicURL: "https://gw.example", Client: http.DefaultClient, Now: time.Now, Issuer: "https://idp.example",
+		Servers: map[string]Server{"ci": {Upstream: g.up, Credential: "Bearer upstream-secret"}}}))
+	t.Cleanup(g.front.Close)
 }
 
 // withdraw takes every grant away.

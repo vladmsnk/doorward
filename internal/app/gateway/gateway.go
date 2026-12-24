@@ -50,6 +50,7 @@ type Gateway struct {
 	mu        sync.Mutex
 	gapMu     sync.Mutex
 	stopMu    sync.Mutex
+	known     *onceWritten // under stopMu
 	enforced  map[string]bool
 	sessions  map[string]string
 	order     []string
@@ -133,18 +134,18 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 	} else {
 		d = policy.Decide(call, state, now)
 	}
-	t := &tracked{call: call, attempt: g.newID(), started: now, seen: seen, place: placeOf(r.Server, r.SessionID, actor.Agent), actor: actor,
+	t := &tracked{call: call, attempt: g.newID(), started: now, seen: seen, place: placeOf(r.Server, r.SessionID, identityOf(actor)), actor: actor,
 		token: identity.FromHeader(r.Authorization), claims: claims, answers: answers(m), events: &EventIDs{}}
 	t.id = requestID{r.Server, t.place.session, keyOf(string(m.ID))}
 	var sure bool
 	if r.Resume && d.Effect == policy.Allow {
 		var stopped bool
-		if t.rest, sure, stopped = g.running.restOf(t.place, r.LastEvent); stopped && d.Enforced {
+		if t.rest, sure, stopped = g.running.restOf(t.place, r.LastEvent, now); stopped && d.Enforced {
 			d = policy.Decision{Effect: policy.Deny, Reason: record.ReasonResume, Enforced: true}
 		}
 	}
 	if d.Enforced && d.Effect == policy.Allow {
-		if t.owner = "agent " + actor.Agent; !m.Protocol && g.running.full(t.owner, now) {
+		if t.owner = identityOf(actor); !m.Protocol && g.running.full(t.owner, now) {
 			d = policy.Decision{Effect: policy.Deny, Reason: record.ReasonUnanswered, Enforced: true}
 		}
 	}

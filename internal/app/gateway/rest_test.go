@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vladmsnk/doorward/internal/domain/identity"
 	"github.com/vladmsnk/doorward/internal/domain/policy"
 	"github.com/vladmsnk/doorward/internal/domain/record"
 )
@@ -109,8 +110,104 @@ func TestAnUnknownEventMayBeOfAnyCall(t *testing.T) {
 			t.Errorf("%q: forward %v, of %d, sure %v", session, v.Forward, len(v.Rest), v.RestSure)
 		}
 	}
-	if v := f.send("s-9", "two"); len(v.Rest) != 1 || !v.RestSure {
-		t.Errorf("a known event: of %d, sure %v", len(v.Rest), v.RestSure)
+	// An event is of one answer only in its session.
+	for session, sure := range map[string]bool{"s-2": true, "s-9": false, "s-1": false, "": false} {
+		if v := f.send(session, "two"); len(v.Rest) != 1 || v.RestSure != sure {
+			t.Errorf("%q: a known event: of %d, sure %v", session, len(v.Rest), v.RestSure)
+		}
+	}
+}
+
+// person verifies every token as theirs.
+type person string
+
+func (p person) Verify(context.Context, string, string) (identity.Claims, error) {
+	return identity.Claims{Sub: string(p), ClientID: "deploy-bot"}, nil
+}
+
+// TestOnePersonsCallsCountForNoOther (W-2): they share the agent.
+func TestOnePersonsCallsCountForNoOther(t *testing.T) {
+	f := liveSetup(t, policy.Enforce)
+	anna := f.send("s-1", "")
+	f.g.running.leave(0, identityOf(anna.tracked.actor), maxHeld, t0)
+	if v := f.send("s-1", ""); v.Forward {
+		t.Error("past the bound")
+	}
+	f.g.running.leave(0, identityOf(record.Actor{Agent: anna.Agent, Principal: "boris"}), 1, t0)
+	f.g.verifier = person("boris")
+	if v := f.send("s-2", ""); !v.Forward {
+		t.Errorf("boris is refused: %+v", lastDecision(t, f.store))
+	}
+}
+
+// flood gives the agent more events of an answer than are kept.
+func flood(v Verdict) {
+	for i := range maxEventIDs {
+		v.Events.Add(fmt.Sprint("later-", i))
+	}
+}
+
+// TestAForgottenEventIsNotTakenForAnothers (W-1): an agent chooses how
+// many events it takes, in which session and in which order.
+func TestAForgottenEventIsNotTakenForAnothers(t *testing.T) {
+	setup := func(first, second string) (*liveFixture, Verdict, *fakeConn, Verdict, *fakeConn) {
+		f := liveSetup(t, policy.Enforce)
+		v1, c1 := f.begin(first, "1")
+		v2, c2 := f.begin(second, "1")
+		flood(v2)
+		return f, v1, c1, v2, c2
+	}
+	t.Run("of a call that ended", func(t *testing.T) {
+		f, _, _, v2, c2 := setup("s-1", "s-2")
+		c2.end()
+		f.g.Done(context.Background(), "ci", v2, Outcome{Status: "ok"})
+		if v := f.send("s-2", "1"); !v.Forward || v.RestSure || len(v.Rest) != 1 {
+			t.Errorf("forward %v, sure %v, of %d", v.Forward, v.RestSure, len(v.Rest))
+		}
+	})
+	t.Run("of a call that runs", func(t *testing.T) {
+		for _, sessions := range [][2]string{{"s-1", "s-2"}, {"", ""}} {
+			f, _, _, _, _ := setup(sessions[0], sessions[1])
+			if v := f.send(sessions[1], "1"); !v.Forward || v.RestSure || len(v.Rest) != 2 {
+				t.Errorf("%q: forward %v, sure %v, of %d", sessions, v.Forward, v.RestSure, len(v.Rest))
+			}
+		}
+	})
+	t.Run("of a stopped call", func(t *testing.T) {
+		f := liveSetup(t, policy.Enforce)
+		v, c := f.begin("s-2", "1")
+		flood(v)
+		f.apply(f.with(f.state, denyBuild))
+		c.wait(t)
+		f.live.p.Store(f.state)
+		f.begin("s-1", "1")
+		if v := f.send("s-2", "1"); v.Forward {
+			t.Error("forwarded")
+		}
+		if v := f.send("s-1", "1"); !v.Forward || !v.RestSure || len(v.Rest) != 1 {
+			t.Errorf("the session's own: forward %v, sure %v, of %d", v.Forward, v.RestSure, len(v.Rest))
+		}
+	})
+}
+
+// TestAnUnknownEventIsRefusedForAnHour after a stop, as long as a call may
+// go on without a connection.
+func TestAnUnknownEventIsRefusedForAnHour(t *testing.T) {
+	f := liveSetup(t, policy.Enforce)
+	_, c := f.begin("s-1", "1")
+	f.apply(f.with(f.state, denyBuild))
+	c.wait(t)
+	f.live.p.Store(f.state)
+	now := t0
+	f.g.now = func() time.Time { return now }
+	for after, want := range map[time.Duration]bool{waitsFor - time.Second: false, waitsFor: true} {
+		now = t0.Add(after)
+		if v := f.send("s-1", "invented"); v.Forward != want {
+			t.Errorf("%v later: forward %v", after, v.Forward)
+		}
+		if v := f.send("s-1", "1"); v.Forward {
+			t.Errorf("%v later: the stopped answer is let through", after)
+		}
 	}
 }
 
@@ -217,7 +314,7 @@ func TestCallsWithoutAConnectionAreBounded(t *testing.T) {
 		t.Fatalf("%d after it, %v", n, r.waiting)
 	}
 	for i := range maxPast + 5 {
-		r.ended(&tracked{attempt: fmt.Sprint(i), events: &EventIDs{}})
+		r.ended(&tracked{attempt: fmt.Sprint(i), events: &EventIDs{}}, t0)
 	}
 	if len(r.stopped) != maxPast {
 		t.Fatalf("%d stops kept", len(r.stopped))
@@ -301,13 +398,13 @@ func TestALongEventIDDelaysNobody(t *testing.T) {
 	r := bare()
 	at := placeOf("ci", "", "a")
 	for range maxPast {
-		p := past{at, &EventIDs{}}
+		p := past{place: at, events: &EventIDs{}}
 		p.events.Add("x")
-		r.finished, r.stopped = append(r.finished, p), append(r.stopped, past{placeOf("ci", "", "b"), p.events})
+		r.finished, r.stopped = append(r.finished, p), append(r.stopped, past{place: placeOf("ci", "", "b"), events: p.events})
 	}
 	long := strings.Repeat("e", 1<<20)
 	start := time.Now()
-	r.restOf(at, long)
+	r.restOf(at, long, t0)
 	if d := time.Since(start); d > 500*time.Millisecond {
 		t.Fatalf("searched for %v", d)
 	}

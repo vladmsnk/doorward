@@ -83,8 +83,8 @@ type tracked struct {
 	waiting, lapsed, over bool
 	left                  time.Time
 	fetching              int
-	// owner is the agent whose bounds a request without a connection
-	// counts towards, empty in observe mode; size is what it takes.
+	// owner is the agent and person whose bounds a request without a
+	// connection counts towards, empty in observe mode; size is what it takes.
 	owner string
 	size  int64
 }
@@ -263,6 +263,10 @@ func (g *Gateway) judge(t *tracked, changes []policy.Change, now time.Time) {
 	if !denied {
 		return
 	}
+	// Newer rules, whose news is still to come, may have given it back.
+	if newest, still := policy.Withdrawn(t.call, g.stateFor(t.call.Server, g.rules.Current()), t.started, now); still != stop || newest.Effect != policy.Deny {
+		return
+	}
 	cause := changes[last]
 	for i := last - 1; i >= 0; i-- {
 		earlier, stopped, was := withdrawn(i)
@@ -293,7 +297,7 @@ func (g *Gateway) stop(t *tracked, enforced bool, why string, rec record.Stop, w
 		return
 	}
 	if enforced {
-		g.running.ended(t)
+		g.running.ended(t, g.now())
 	}
 	at := g.now()
 	rec.Attempt, rec.Action, rec.Cancel = t.attempt, record.WouldStop, record.CancelNotNeeded
@@ -407,25 +411,31 @@ func (g *Gateway) Flush(ctx context.Context) error {
 	if err := g.flushGap(ctx); err != nil {
 		return err
 	}
-	known := onceWritten{last: waiting[0].after, keys: map[string]bool{}}
+	from := waiting[0].after
 	for _, u := range waiting {
-		known.last = min(known.last, u.after)
+		from = min(from, u.after)
+	}
+	// What was read stays known until all are written: in a long journal
+	// one try may not be enough.
+	if g.known == nil || from < g.known.from {
+		g.known = &onceWritten{from: from, last: from, keys: map[string]bool{}}
 	}
 	for _, u := range waiting {
-		if err := g.writeOnce(ctx, u.rec, &known); err != nil {
+		if err := g.writeOnce(ctx, u.rec, g.known); err != nil {
 			return err
 		}
 		g.mu.Lock()
 		g.unwritten = g.unwritten[1:]
 		g.mu.Unlock()
 	}
+	g.known = nil
 	return nil
 }
 
-// onceWritten is what the journal holds of onceKinds up to a record.
+// onceWritten is what the journal holds of onceKinds between two records.
 type onceWritten struct {
-	last int64
-	keys map[string]bool
+	from, last int64
+	keys       map[string]bool
 }
 
 func (w *onceWritten) read(line []byte) error {

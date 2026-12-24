@@ -13,21 +13,23 @@ import (
 	"github.com/vladmsnk/doorward/internal/domain/record"
 )
 
-// closingCancels is the first MCP version in which a closed connection
+// firstClosing is the first MCP version in which a closed connection
 // cancels a request sent over HTTP; earlier ones say it must not be read
 // so.
-const closingCancels = "2026-07-28"
+const firstClosing = "2026-07-28"
 
 var versionDate = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 
-// needsCancel reports whether the tool server must be told in words. A
-// session exists only in earlier versions, whatever version is named.
-func needsCancel(m message.Message, h http.Header) bool {
-	if m.Kind != message.Request || m.SentID == nil || m.Method == "initialize" {
-		return false
-	}
+// cancellable reports whether MCP lets a request be cancelled in words.
+func cancellable(m message.Message) bool {
+	return m.Kind == message.Request && m.SentID != nil && m.Method != "initialize"
+}
+
+// closingCancels reports whether closing the connection is enough, by the
+// version named. A session exists only in earlier versions.
+func closingCancels(h http.Header) bool {
 	v := h.Get("Mcp-Protocol-Version")
-	return h.Get("Mcp-Session-Id") != "" || !versionDate.MatchString(v) || v < closingCancels
+	return h.Get("Mcp-Session-Id") == "" && versionDate.MatchString(v) && v >= firstClosing
 }
 
 // notUs are headers of the stopped request that would be wrong on the

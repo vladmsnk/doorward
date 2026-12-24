@@ -38,8 +38,9 @@ since its last connection ended. A cancel the agent sends itself changes
 nothing, as a tool server may ignore it. A message of more than 1 MiB is
 not read; it is taken for the answer when the stream ends with it.
 
-One agent may leave 10,000 such requests, or 64 MiB of them. In enforce
-mode its next call is then refused, `too_many_unanswered`: were an old one
+An agent may leave 10,000 such requests, or 64 MiB of them, for each
+person it works for. In enforce mode its next call for that person is then
+refused, `too_many_unanswered`: were an old one
 forgotten, an agent could shake off a withdrawal. All servers in observe
 mode share one such limit, past which requests are not followed.
 
@@ -50,14 +51,24 @@ A `GET` that names an event belongs to the request that event is of:
 | Of a request that runs | Is forwarded, and ends with that request |
 | Of a stopped request | `403`, reason `resume_after_stop` |
 | Of an answer or stream that ended | Is forwarded |
-| Unknown, and a request of the session or the agent was stopped | `403`, reason `resume_after_stop` |
-| Unknown otherwise | Is forwarded, and ends with any running request of the session or the agent. What it brings counts for none of them |
+| Unknown, within an hour after one of the possible requests was stopped | `403`, reason `resume_after_stop` |
+| Unknown otherwise | Is forwarded, and ends with any of the possible requests that runs |
 
-Events are looked up in the session, then among the agent's requests to
-that server, as a tool server may ignore the session a `GET` names. The
-refusals hold in enforce mode. Of each answer the last 100 event ids are
-kept; of ended and of stopped requests the last 10,000 each. A new stream
-and a new request are not affected.
+Events are looked up in the session. There an event is of one answer. A
+tool server may ignore the session a `GET` names, so the rest is looked up
+among the requests to that server of the same agent for the same person,
+never of another person. What is found there is not sure:
+
+- The answer counts for no request and ends none, or an agent could have
+  a running request taken for an answered one.
+- A request whose first events are no longer kept is possible too. So are
+  all of the session, agent and person when nobody knows the event.
+- Without a session two clients of one person may be given the same event.
+  It is not sure when a second request with that `id` is possible.
+
+The refusals hold in enforce mode. Of each answer the last 100 event ids
+are kept; of ended and of stopped requests the last 10,000 each. A new
+stream and a new request are not affected.
 
 | Cause | Stops a running request when |
 |---|---|
@@ -106,8 +117,8 @@ A request that ended before step 1 is not a stop and gets no record.
 
 | MCP version of the request | Signal | `cancel` in the record |
 |---|---|---|
-| 2026-07-28 and later, no session named | The closed connection is the signal | `not_needed` |
-| Earlier, none named, or a session named (only earlier versions have them) | `notifications/cancelled` with the request's `id`, `POST`ed with the request's own session, version and credential | `sent` when answered `2xx`, else `failed` |
+| 2026-07-28 and later, no session named, no event id given | The closed connection is the signal | `not_needed` |
+| Earlier, none named, or a session or event ids (only earlier versions have them) | `notifications/cancelled` with the request's `id`, `POST`ed with the request's own session, version and credential | `sent` when answered `2xx`, else `failed` |
 | Any, for `initialize`, a notification or a `GET` stream | None: MCP does not allow it, or there is nothing to name | `not_needed` |
 
 The message goes where the tool server sent the request on to, if that is
@@ -131,7 +142,7 @@ event or a token, words shared with an MCP proposal for ended streams.
 | In an event stream | The same result or error as a last event, then the end |
 | In an event stream of `subscriptions/listen` | `notifications/cancelled` naming that request, then the end |
 | In an event stream opened with `GET` | The end |
-| In a `GET` that fetches the rest of a stopped answer | The stopped request's result or error, as a last event |
+| In a `GET` that fetches the rest of a stopped answer | The stopped request's result or error, as a last event; the end alone if the `GET` names another session, where the `id` may be another request's |
 | In any other answer | The connection is broken off, so that a cut answer cannot pass for a whole one |
 
 An event that was passed on in part is ended with the event name `cut`,
