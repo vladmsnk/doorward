@@ -23,12 +23,14 @@ type story struct {
 	at  time.Time
 	j   *journal.Journal
 	seq int64
+	// rules is the version that decides the calls.
+	rules string
 }
 
 var noon = time.Date(2026, 11, 26, 14, 2, 7, 0, time.UTC)
 
 func newStory(t *testing.T) *story {
-	s := &story{t: t, at: noon}
+	s := &story{t: t, at: noon, rules: hash("0")}
 	s.j = journal.New(&memstore.Store{}, func() time.Time { return s.at })
 	return s
 }
@@ -45,7 +47,7 @@ func (s *story) write(after time.Duration, r record.Record) int64 {
 
 func (s *story) call(after time.Duration, attempt, agent, principal string) {
 	s.write(after, &record.Decision{Attempt: attempt, Server: "ci", Method: "tools/call", Op: "triggerBuild", Tier: "write", Readable: true,
-		Actor: record.Actor{Agent: agent, Principal: principal, Grade: "verified"}, Rules: hash("0"), Effect: "allow", Reason: "allowed", Forwarded: true})
+		Actor: record.Actor{Agent: agent, Principal: principal, Grade: "verified"}, Rules: s.rules, Effect: "allow", Reason: "allowed", Forwarded: true})
 }
 
 func (s *story) end(after time.Duration, attempt string) {
@@ -134,6 +136,45 @@ func TestReportOfAPatch(t *testing.T) {
 			t.Errorf("%+v", w)
 		}
 	}
+}
+
+// TestReportOfCallsLetInAfterwards (W-5): another instance decides by the
+// rule set or the events it knows.
+func TestReportOfCallsLetInAfterwards(t *testing.T) {
+	report := func(s *story, seq int64) string {
+		w, err := s.audit().Withdrawal(context.Background(), seq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return attempts(w.LetIn)
+	}
+	t.Run("a patch", func(t *testing.T) {
+		s := newStory(t)
+		s.call(-time.Minute, "a", "release-bot", "anna")
+		seq, digest := s.patch(0, denyAll("release-bot"))
+		s.stop("a", record.Stopped, record.CausePatch, digest, 0, 9*time.Millisecond)
+		s.call(1500*time.Millisecond, "finished", "release-bot", "anna")
+		s.end(1900*time.Millisecond, "finished")
+		s.call(1500*time.Millisecond, "running", "release-bot", "boris")
+		s.call(1500*time.Millisecond, "stopped", "release-bot", "boris")
+		s.stop("stopped", record.Stopped, record.CausePatch, digest, 0, 2*time.Second)
+		s.call(1500*time.Millisecond, "other", "deploy-bot", "anna")
+		s.rules = hash("1")
+		s.call(2*time.Second, "by the new rules", "release-bot", "anna")
+		if got := report(s, seq); got != "finished running" {
+			t.Errorf("%q", got)
+		}
+	})
+	t.Run("an event", func(t *testing.T) {
+		s := newStory(t)
+		seq := s.write(0, &record.Signal{JTI: "e-1", Issuer: "https://idp.example", Event: "account-disabled", Subject: "anna", Before: record.Time(noon), SHA256: hash("5")})
+		s.call(4*time.Second, "soon", "deploy-bot", "anna")
+		s.call(4*time.Second, "other", "deploy-bot", "boris")
+		s.call(6*time.Second, "later", "deploy-bot", "anna")
+		if got := report(s, seq); got != "soon" {
+			t.Errorf("%q", got)
+		}
+	})
 }
 
 func TestReportOfARevoke(t *testing.T) {

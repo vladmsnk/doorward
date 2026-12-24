@@ -177,3 +177,44 @@ func TestStopOfARequestForwardedAgainstTheRules(t *testing.T) {
 		}
 	}
 }
+
+// TestStopsHeldAgainstTheirSignal: every journal here is sealed anew. An
+// honest record may be written later than the event was accepted.
+func TestStopsHeldAgainstTheirSignal(t *testing.T) {
+	const signal, byEvent, byToken = `"jti":"evt-1"`, `"cause":"event"`, `"cause":"token"`
+	aboutAnna := []string{signal, `"session":"s-1"`, `"session":""`}
+	for _, x := range []struct {
+		name  string
+		want  string
+		edits [][]string // the line, then what to replace in it
+	}{
+		{"a withdrawal moved closer to the stop", "later than its signal", [][]string{{byEvent, `"withdrawn":"2026-11-26T12:00:00.000Z"`, `"withdrawn":"2026-11-26T13:00:00.000Z"`,
+			`"at":"2026-11-26T12:00:00.008Z"`, `"at":"2026-11-26T13:00:00.001Z"`, `"ms":8`, `"ms":1`}}},
+		{"accepted once more by another instance", "", [][]string{{byEvent, `"withdrawn":"2026-11-26T12:00:00.000Z"`, `"withdrawn":"2026-11-26T12:00:03.000Z"`,
+			`"at":"2026-11-26T12:00:00.008Z"`, `"at":"2026-11-26T12:00:03.008Z"`}}},
+		{"recorded an hour after it was accepted", "", [][]string{{byEvent, `"withdrawn":"2026-11-26T12:00:00.000Z"`, `"withdrawn":"2026-11-26T11:00:00.000Z"`,
+			`"at":"2026-11-26T12:00:00.008Z"`, `"at":"2026-11-26T11:00:00.008Z"`}}},
+		{"another person's request", "does not name", [][]string{aboutAnna, {`"attempt":"0000000000000003"`, `"principal":"anna"`, `"principal":"boris"`}}},
+		{"the person's request", "", [][]string{aboutAnna}},
+		{"an agent that works for itself", "", [][]string{{signal, `"session":"s-1"`, `"session":""`, `"subject":"anna"`, `"subject":"deploy-bot"`},
+			{`"attempt":"0000000000000003"`, `,"principal":"anna"`, ``}}},
+		{"another person of the named session", "", [][]string{{`"attempt":"0000000000000003"`, `"principal":"anna"`, `"principal":"boris"`}}},
+		{"ran on after it was stopped", "ran on", [][]string{{byToken, `"attempt":"0000000000000004"`, `"attempt":"0000000000000003"`, `"action":"stopped"`, `"action":"would_stop"`,
+			`"connection":"closed"`, `"connection":"left_open"`, `"at":"2026-11-26T12:00:00.008Z"`, `"at":"2026-11-26T12:00:05.008Z"`, `"ms":8`, `"ms":5008`}}},
+	} {
+		lines := golden(t, withdrawals)
+		for _, e := range x.edits {
+			i := lineWith(t, lines, e[0])
+			for p := 1; p < len(e); p += 2 {
+				if !strings.Contains(lines[i], e[p]) {
+					t.Fatalf("%s: no %s in %s", x.name, e[p], lines[i])
+				}
+				lines[i] = strings.Replace(lines[i], e[p], e[p+1], 1)
+			}
+		}
+		_, err := run(reseal(t, lines, 0))
+		if (x.want == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), x.want)) {
+			t.Errorf("%s: got %v, want %q", x.name, err, x.want)
+		}
+	}
+}

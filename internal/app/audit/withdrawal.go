@@ -30,10 +30,13 @@ type Withdrawal struct {
 	// WentOn: requests of the same agents or person that were running and
 	// got their answer later. Unclear: those without a stop and without a
 	// known end, for example because a stop still waits to be recorded.
-	// Finished: those answered in the hour before.
-	WentOn, Unclear, Finished []Affected
+	// Finished: those answered in the hour before. LetIn: those allowed
+	// after it, by an instance that had not heard of it.
+	WentOn, Unclear, Finished, LetIn []Affected
 
 	source string
+	// older are the rule set versions before a patch.
+	older []string
 	// found are the stops of a token found revoked, by their record.
 	found map[int64]bool
 	about map[string]bool
@@ -104,6 +107,7 @@ func (a *Audit) withdrawn(ctx context.Context) ([]*Withdrawal, []*record.Stop, e
 	var all []*Withdrawal
 	var stops []*record.Stop
 	rules := map[string][]policy.Rule{}
+	var versions []string
 	err := a.j.Scan(ctx, 0, []string{record.KindPatch, record.KindSignal, record.KindStop}, func(line []byte) error {
 		h, err := record.Decode(line)
 		if err != nil {
@@ -115,7 +119,10 @@ func (a *Audit) withdrawn(ctx context.Context) ([]*Withdrawal, []*record.Stop, e
 			if err := record.DecodeAs(line, &r); err != nil {
 				return err
 			}
-			all = append(all, ofPatch(r, rules))
+			w := ofPatch(r, rules)
+			versions = append(versions, r.RulesBefore)
+			w.older = slices.Clip(versions)
+			all = append(all, w)
 		case record.KindSignal:
 			var r record.Signal
 			if err := record.DecodeAs(line, &r); err != nil {
@@ -231,6 +238,24 @@ func (w *Withdrawal) who(d *record.Decision) string {
 	return d.Actor.Agent
 }
 
+// heardWithin is how long an instance may not know of an event or of a
+// token found revoked by another (W-3).
+const heardWithin = 5 * time.Second
+
+// letIn reports whether a request was allowed after the withdrawal as if
+// there had been none. After an event it may also have had a token that
+// was issued later.
+func (w *Withdrawal) letIn(d *record.Decision) bool {
+	if d.TS <= w.At || d.Effect != policy.Allow {
+		return false
+	}
+	if w.Cause == record.CausePatch {
+		return slices.Contains(w.older, d.Rules)
+	}
+	at, err := time.Parse(record.TimeLayout, w.At)
+	return err == nil && d.TS <= record.Time(at.Add(heardWithin))
+}
+
 // fill reads the decisions and outcomes behind the stops, and, for a
 // report, the other requests of the same agents.
 func (a *Audit) fill(ctx context.Context, all []*Withdrawal, stops []*record.Stop, report bool) error {
@@ -270,7 +295,7 @@ func (a *Audit) fill(ctx context.Context, all []*Withdrawal, stops []*record.Sto
 		if err := record.DecodeAs(line, &x.Decision); err != nil {
 			return err
 		}
-		if _, ok := wanted[x.Attempt]; ok || (report && x.Forwarded && x.Tier != domcat.Protocol && x.Authenticated() && x.TS <= all[0].At) {
+		if _, ok := wanted[x.Attempt]; ok || (report && x.Forwarded && x.Tier != domcat.Protocol && x.Authenticated() && (x.TS <= all[0].At || all[0].letIn(&x.Decision))) {
 			wanted[x.Attempt] = x
 			order = append(order, x)
 		}
@@ -318,7 +343,8 @@ func (w *Withdrawal) add(x Affected, stops []*record.Stop) {
 // compare sorts what the same agents or person were doing at the time.
 func (w *Withdrawal) compare(order []*Affected, stopped map[string][]*record.Stop, from string) {
 	for _, x := range order {
-		if x.TS > w.At || (!w.about[w.who(&x.Decision)] && !w.about[policy.Any]) {
+		late := x.TS > w.At
+		if (late && !w.letIn(&x.Decision)) || (!w.about[w.who(&x.Decision)] && !w.about[policy.Any]) {
 			continue
 		}
 		mine := false
@@ -334,6 +360,8 @@ func (w *Withdrawal) compare(order []*Affected, stopped map[string][]*record.Sto
 		}
 		switch {
 		case mine || last < from:
+		case late:
+			w.LetIn = append(w.LetIn, *x)
 		case x.Outcome == nil || x.Outcome.Status == record.StatusUnknown:
 			w.Unclear = append(w.Unclear, *x)
 		case last > w.At:

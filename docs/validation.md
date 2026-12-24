@@ -125,3 +125,12 @@ Reviewers who had only the task and the diff tried to break W-1 to W-6 on
 | A restart with many recorded events, or a server put in enforce mode after one, let covered tokens work | medium | All are read before serving, and checked at every rule change | e2e `TestARestartForgetsNoEvent`, `gateway` `TestEnforceFindsEarlierEvents` |
 | One token, one event or one provider in trouble delayed the others | medium | Each is asked, stopped and read by itself | `standing` `TestAFailingTokenDelaysNoOther`, `TestManyStopsDelayNoOtherEvent`, `TestAProviderThatHangs` |
 | The report called a call "not stopped" whose record was still waiting | medium | A group of its own | `audit` `TestReportOfAPatch` |
+| An answer fetched in another session, with the same ids, passed for that of a running call: the withdrawal then missed the call | high | Only an event of the call's own session counts as its answer | `httpgw` `TestAnotherSessionDoesNotHideACall`, `gateway` `TestAForgottenEventIsNotTakenForAnothers` |
+| One person's withdrawal cut and refused the streams of other people who use the same agent | high | By agent and person | `httpgw` `TestOnePersonsStopLeavesTheOthers` |
+| A flood of refused calls held every database connection: patches were read up to 26 s late, and every call was refused | high | Connections of their own | `pg` `TestWithdrawalsHaveTheirOwnConnections`, e2e `TestAFloodDelaysNoWithdrawal` |
+| The instance that accepted a patch marked its proposal first and stopped calls after | high | Stop first | `rules` `TestTheProposalDelaysNoStop` |
+| One person's unanswered calls had the calls of others refused | medium | A limit per person | `gateway` `TestOnePersonsCallsCountForNoOther` |
+| An agent with thousands of tokens delayed the check of all others past 5 s | medium | Turns by agent and person, rounds of 2 s | `gateway` `TestTokensAreAskedAboutInTurns`, `TestARoundEndsInTime` |
+| The protocol version an agent names hid its call from the stop | medium | A call that was given event ids goes on, whatever is named | `httpgw` `TestTheVersionNamedDoesNotHideACall` |
+| The report left out calls that another instance let in before it heard of the withdrawal | medium | A group of its own | `audit` `TestReportOfCallsLetInAfterwards` |
+| `doorward-verify` accepted event stops that contradict their signal's time or person | medium | Both are checked | `verify` `TestStopsHeldAgainstTheirSignal` |

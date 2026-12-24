@@ -19,23 +19,31 @@ func schemaOf(kind string) int64 {
 
 type acceptedPatch struct{ rules, ts string }
 
+type acceptedSignal struct{ session, subject, ts string }
+
+type attempt struct {
+	best int // of its decisions
+	// who the token was about, and the agent if it was about nobody else.
+	who string
+}
+
 // history is what a stop or signal record is held against: the records
 // before it.
 type history struct {
-	// attempts holds the best of each attempt's decisions.
-	attempts map[string]int
+	attempts map[string]attempt
 	// missed is how many records gaps admit to; a stop may belong to a
 	// decision among them.
 	missed  int64
 	patches map[string]acceptedPatch
-	signals map[string]bool
-	stopped map[string]bool
+	signals map[string]acceptedSignal
+	// stopped holds the time of each action on an attempt.
+	stopped map[string]string
 	// answered holds the attempts whose answer ended.
 	answered map[string]bool
 }
 
 func newHistory() *history {
-	return &history{attempts: map[string]int{}, patches: map[string]acceptedPatch{}, signals: map[string]bool{}, stopped: map[string]bool{}, answered: map[string]bool{}}
+	return &history{attempts: map[string]attempt{}, patches: map[string]acceptedPatch{}, signals: map[string]acceptedSignal{}, stopped: map[string]string{}, answered: map[string]bool{}}
 }
 
 const (
@@ -52,8 +60,12 @@ func (h *history) decision(n *node) {
 			got = allowedToo
 		}
 	}
-	attempt := n.get("attempt").text()
-	h.attempts[attempt] = max(h.attempts[attempt], got)
+	id, actor := n.get("attempt").text(), n.get("actor")
+	who := actor.get("principal").text()
+	if who == "" {
+		who = actor.get("agent").text()
+	}
+	h.attempts[id] = attempt{max(h.attempts[id].best, got), who}
 }
 
 func (h *history) outcome(n *node) error {
@@ -61,7 +73,7 @@ func (h *history) outcome(n *node) error {
 	if n.get("status").text() == "unknown" {
 		return nil
 	}
-	if h.answered[attempt] = true; h.stopped[attempt+"stopped"] {
+	if h.answered[attempt] = true; h.stopped[attempt+"stopped"] != "" {
 		return errAnswered
 	}
 	return nil
@@ -88,8 +100,9 @@ func (h *history) stop(n *node, versions map[string]bool) error {
 			return fmt.Errorf("stop with an unknown %s", name)
 		}
 	}
-	attempt, action := n.get("attempt").text(), n.get("action").text()
-	got, known := h.attempts[attempt]
+	id, action := n.get("attempt").text(), n.get("action").text()
+	of, known := h.attempts[id]
+	got := of.best
 	switch {
 	// A patch takes back only what the rules had given.
 	case known && (got == refused || (got == forwarded && n.get("cause").text() == "patch")):
@@ -98,13 +111,16 @@ func (h *history) stop(n *node, versions map[string]bool) error {
 		return errors.New("stop of a request without an earlier decision")
 	case !known:
 		h.missed--
-		h.attempts[attempt] = allowedToo
+		h.attempts[id] = attempt{best: allowedToo}
 	}
-	if h.stopped[attempt+action] {
+	if h.stopped[id+action] != "" {
 		return errors.New("the same request stopped twice")
 	}
-	if h.stopped[attempt+action] = true; action == "stopped" && h.answered[attempt] {
+	if h.stopped[id+action] = n.get("at").text(); action == "stopped" && h.answered[id] {
 		return errAnswered
+	}
+	if end, on := h.stopped[id+"stopped"], h.stopped[id+"would_stop"]; end != "" && on != "" && after(on, end, time.Second) {
+		return errors.New("a request that ran on after it was stopped")
 	}
 	if err := consistent(n); err != nil {
 		return err
@@ -112,8 +128,20 @@ func (h *history) stop(n *node, versions map[string]bool) error {
 	if !versions[n.get("rules").text()] {
 		return errors.New("stop under a rule set version no patch produced")
 	}
-	return h.cause(n)
+	return h.cause(n, of.who)
 }
+
+// after reports whether a is later than b by more than the slack, which
+// allows for a clock that was set.
+func after(a, b string, slack time.Duration) bool {
+	x, err1 := time.Parse(recordTime, a)
+	y, err2 := time.Parse(recordTime, b)
+	return err1 == nil && err2 == nil && x.Sub(y) > slack
+}
+
+// signalSlack: another instance may accept the event once more after it
+// was recorded, by a clock of its own.
+const signalSlack = time.Minute
 
 // consistent checks a stop record against itself.
 func consistent(n *node) error {
@@ -141,7 +169,7 @@ func consistent(n *node) error {
 	return nil
 }
 
-func (h *history) cause(n *node) error {
+func (h *history) cause(n *node, who string) error {
 	source, reason := n.get("source").text(), n.get("reason").text()
 	switch n.get("cause").text() {
 	case "patch":
@@ -151,8 +179,15 @@ func (h *history) cause(n *node) error {
 		}
 		return h.decided(reason, n.get("rule").text())
 	case "event":
-		if !h.signals[source] {
+		s, ok := h.signals[source]
+		if !ok {
 			return errors.New("stop whose cause is not an earlier signal")
+		}
+		if after(n.get("withdrawn").text(), s.ts, signalSlack) {
+			return errors.New("stop whose withdrawal is later than its signal")
+		}
+		if s.session == "" && who != "" && who != s.subject {
+			return errors.New("stop of a request of a person the signal does not name")
 		}
 	case "token":
 		if source != "" {
@@ -200,9 +235,9 @@ func (h *history) signal(n *node) error {
 	if _, err := time.Parse(recordTime, before); subject != "" && err != nil {
 		return errors.New("signal about a person without a time")
 	}
-	if h.signals[jti] {
+	if _, ok := h.signals[jti]; ok {
 		return errors.New("signal accepted twice")
 	}
-	h.signals[jti] = true
+	h.signals[jti] = acceptedSignal{n.get("session").text(), subject, n.get("ts").text()}
 	return nil
 }
