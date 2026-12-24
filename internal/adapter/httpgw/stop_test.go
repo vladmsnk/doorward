@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -411,13 +412,17 @@ func FuzzEvents(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, stream []byte, size int) {
 		size = max(1, size%64)
-		whole, parts := &events{id: []byte(`"a-1"`)}, &events{id: []byte(`"a-1"`)}
+		whole, parts := &events{id: []byte(`"a-1"`), given: &gateway.EventIDs{}}, &events{id: []byte(`"a-1"`), given: &gateway.EventIDs{}}
 		whole.read(stream)
 		for rest := stream; len(rest) > 0; rest = rest[min(size, len(rest)):] {
 			parts.read(rest[:min(size, len(rest))])
 		}
 		if whole.messages != parts.messages || whole.answered != parts.answered || !bytes.Equal(whole.end(), parts.end()) {
 			t.Fatalf("chunks of %d change the reading", size)
+		}
+		whole.cut()
+		if parts.cut(); !reflect.DeepEqual(whole.given, parts.given) {
+			t.Fatalf("chunks of %d change the event ids", size)
 		}
 		if n := len(messagesOf(stream)); int64(n) != whole.messages {
 			t.Fatalf("counted %d of %d messages", whole.messages, n)
