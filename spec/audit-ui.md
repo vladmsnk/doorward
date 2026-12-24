@@ -18,7 +18,7 @@ and a same-origin check.
 | Calls | Decisions, newest first, with the outcome |
 | Record | One record in full, with its hash |
 | Running now (proposed) | The requests this instance is forwarding, oldest first: agent, server, operation, object, since when. Another instance's are on its own page |
-| Withdrawals (proposed) | Every patch and event that stopped a request, newest first; one opens as a report: who withdrew, when, what stopped and how fast, what those agents had finished in the hour before, what would have stopped |
+| Withdrawals (proposed) | Every patch and event that stopped a request, newest first; one opens as a report: who withdrew, when, what stopped and how fast, what would have stopped, what the same agents or person had running and was not stopped, what they had finished in the hour before. A narrow or revoke patch or an event that stopped nothing has a report too. `doorward withdrawal` prints both |
 | Catalog | Observed operations per server, tier, confirmed or not |
 | Rules | Patches in force: class, signer, expiry, rules; revoked and expired ones apart |
 | Proposals | Pending proposals with their check codes, replay and self-test, the canonical payload and the command to sign it, and a form to submit a signed JWS |
