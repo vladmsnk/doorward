@@ -21,6 +21,7 @@ import (
 	"github.com/vladmsnk/doorward/internal/app/journal/memstore"
 	domcat "github.com/vladmsnk/doorward/internal/domain/catalog"
 	"github.com/vladmsnk/doorward/internal/domain/identity"
+	"github.com/vladmsnk/doorward/internal/domain/message"
 	"github.com/vladmsnk/doorward/internal/domain/policy"
 	"github.com/vladmsnk/doorward/internal/domain/record"
 )
@@ -55,16 +56,38 @@ type stopRig struct {
 	// waits for; left when its connection was closed.
 	reached, left chan struct{}
 	calls         atomic.Int64
+	// cancels gets each cancel message, answered with cancelStatus, or
+	// not at all when that is 0.
+	cancels      chan sent
+	cancelStatus int
+}
+
+type sent struct {
+	body   string
+	header http.Header
+}
+
+func read(body string) message.Message {
+	return message.Read("POST", []byte(body), false, message.Headers{})
 }
 
 // stopSetup runs the gateway in enforce mode before a tool server that
 // sends answer and then works until its connection closes.
 func stopSetup(t *testing.T, answer func(w http.ResponseWriter, r *http.Request)) *stopRig {
 	t.Helper()
-	g := &stopRig{store: &memstore.Store{}, rules: &changing{}, reached: make(chan struct{}, 8), left: make(chan struct{}, 8)}
+	g := &stopRig{store: &memstore.Store{}, rules: &changing{}, reached: make(chan struct{}, 8), left: make(chan struct{}, 8), cancels: make(chan sent, 8), cancelStatus: 202}
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(body), "notifications/cancelled") {
+			g.cancels <- sent{string(body), r.Header.Clone()}
+			if g.cancelStatus == 0 {
+				<-r.Context().Done()
+				return
+			}
+			w.WriteHeader(g.cancelStatus)
+			return
+		}
 		g.calls.Add(1)
-		_, _ = io.Copy(io.Discard, r.Body)
 		if answer != nil {
 			answer(w, r)
 			_ = http.NewResponseController(w).Flush()

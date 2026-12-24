@@ -215,6 +215,9 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, name string, s
 		up.Header.Set(AgentHeader, v.Agent)
 	}
 	c := newCall(w, cancel)
+	if needsCancel(v.Message, up.Header) {
+		c.tell = func(ctx context.Context) string { return cancelMessage(ctx, h.cfg.Client, up, v.Message) }
+	}
 	start := h.cfg.Now()
 	out := gateway.Outcome{Status: "unknown"}
 	defer func() {

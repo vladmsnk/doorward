@@ -26,6 +26,8 @@ type call struct {
 	agent  *http.ResponseController
 	cancel context.CancelFunc
 	told   chan gateway.Stopped
+	// tell sends the cancel message; nil when none is due.
+	tell func(context.Context) string
 
 	mu       sync.Mutex
 	sent     bool
@@ -80,13 +82,14 @@ func (c *call) progress() gateway.Progress {
 	return p
 }
 
-func (c *call) Cancel(context.Context) string {
+func (c *call) Cancel(ctx context.Context) string {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.sent {
+	sent := c.sent
+	c.mu.Unlock()
+	if !sent || c.tell == nil {
 		return record.CancelNotNeeded
 	}
-	return record.CancelFailed
+	return c.tell(ctx)
 }
 
 func (c *call) Stopped(s gateway.Stopped) { c.told <- s }

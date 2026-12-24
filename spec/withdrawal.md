@@ -67,8 +67,8 @@ A request that ended before step 1 is not a stop and gets no record.
 
 | MCP version of the request | Signal | `cancel` in the record |
 |---|---|---|
-| 2026-07-28 and later | The closed connection is the signal | `not_needed` |
-| Earlier, or none named | `notifications/cancelled` with the request's `id`, `POST`ed with the request's own session, version and credential | `sent` when answered `2xx`, else `failed` |
+| 2026-07-28 and later, no session named | The closed connection is the signal | `not_needed` |
+| Earlier, none named, or a session named (only earlier versions have them) | `notifications/cancelled` with the request's `id`, `POST`ed with the request's own session, version and credential | `sent` when answered `2xx`, else `failed` |
 | Any, for `initialize`, a notification or a `GET` stream | None: MCP does not allow it, or there is nothing to name | `not_needed` |
 
 ### Answering the agent

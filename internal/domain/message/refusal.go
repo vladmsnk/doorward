@@ -64,7 +64,15 @@ func StoppedInStream(m Message, why, attempt string, seq int64) []byte {
 	if m.Method != "subscriptions/listen" {
 		return answer(m, text)
 	}
+	return cancelled(m, text)
+}
+
+// Cancelled is the message that asks a tool server to stop a request. The
+// reason names no person, patch or record.
+func Cancelled(m Message) []byte { return cancelled(m, "access withdrawn") }
+
+func cancelled(m Message, reason string) []byte {
 	out, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": "notifications/cancelled",
-		"params": map[string]any{"requestId": json.RawMessage(m.SentID), "reason": text}})
+		"params": map[string]any{"requestId": json.RawMessage(m.SentID), "reason": reason}})
 	return out
 }
