@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -11,7 +12,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/vladmsnk/doorward/internal/domain/identity"
+	"github.com/vladmsnk/doorward/internal/domain/record"
 )
 
 // eventStream is the one event stream of a testIDP. An event stays until
@@ -231,4 +235,60 @@ func TestA11ForgedMisaddressedRepeated(t *testing.T) {
 		t.Errorf("%d stops", n)
 	}
 	e.checkJournal()
+}
+
+// signalsFrom appends events about other people, as months of them leave
+// them, and last the one that disabled anna.
+func (e *e2e) signalsFrom(n int) {
+	e.t.Helper()
+	ctx := context.Background()
+	c, err := pgx.Connect(ctx, e.dsn)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer func() { _ = c.Close(ctx) }()
+	var seq int64
+	var hash string
+	if err := c.QueryRow(ctx, "SELECT seq, hash FROM doorward_journal ORDER BY seq DESC LIMIT 1").Scan(&seq, &hash); err != nil {
+		e.t.Fatal(err)
+	}
+	i := 0
+	_, err = c.CopyFrom(ctx, pgx.Identifier{"doorward_journal"}, []string{"seq", "kind", "hash", "line"}, pgx.CopyFromFunc(func() ([]any, error) {
+		if i++; i > n {
+			return nil, nil
+		}
+		s := &record.Signal{JTI: fmt.Sprint("old-", i), Issuer: e.idp.srv.URL, Event: identity.SessionRevoked, Session: fmt.Sprint("s-", i), Before: record.Time(time.Now()), SHA256: record.HashOf(nil)}
+		if i == n {
+			s.Event, s.Session, s.Subject, s.Before = identity.AccountDisabled, "", "anna@example.com", record.Time(time.Now().Add(time.Minute))
+		}
+		line, err := record.Seal(s, seq, hash, time.Now())
+		seq, hash = s.Seq, s.Hash
+		return []any{s.Seq, s.Kind, s.Hash, string(line)}, err
+	}))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// TestARestartForgetsNoEvent (W-1), however many there are.
+func TestARestartForgetsNoEvent(t *testing.T) {
+	ci := newStepCI(t, time.Second)
+	idp := newEventIDP(t)
+	e := startOn(t, idp, ci.srv)
+	e.arrange(patchJSON("widen", `"rules":[`+buildRule+`]`))
+	token := e.token("deploy-bot", "ci", time.Hour)
+	e.cancel()
+	e.signalsFrom(40_000)
+	again := e.launch()
+	for range 20 {
+		req, _ := http.NewRequest("POST", again.front+"/mcp/ci", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _ = resp.Body.Close(); resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("%d right after a restart, with a disabled account's token", resp.StatusCode)
+		}
+	}
 }
