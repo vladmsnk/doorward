@@ -73,6 +73,11 @@ type Rules struct {
 	lastSeq   int64
 	servers   map[string]bool
 	failed    atomic.Pointer[error]
+
+	// tellMu keeps the announcements in the order of the patches.
+	tellMu  sync.Mutex
+	changed func([]policy.Change)
+	untold  []policy.Change
 }
 
 var ErrJournal = errors.New("rules: a patch record does not verify")
@@ -111,11 +116,34 @@ func sameTrust(a, b []record.TrustKey) bool {
 	return string(x) == string(y)
 }
 
+// OnChange sets what is told about every accepted patch from now on, in
+// order; patches read at once are told at once. fn runs before Submit or
+// Refresh returns but with no lock of the rule set held: a patch may stop
+// the very call that submits it.
+func (r *Rules) OnChange(fn func([]policy.Change)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.changed, r.untold = fn, nil
+}
+
+func (r *Rules) tell() {
+	r.tellMu.Lock()
+	defer r.tellMu.Unlock()
+	r.mu.Lock()
+	changes, fn := r.untold, r.changed
+	r.untold = nil
+	r.mu.Unlock()
+	if fn != nil && len(changes) > 0 {
+		fn(changes)
+	}
+}
+
 func (r *Rules) Current() *policy.State { return r.state.Load() }
 
 // Refresh reads patch and trust records another instance appended. Until
 // a refresh succeeds again, Err returns its error.
 func (r *Rules) Refresh(ctx context.Context) error {
+	defer r.tell()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	err := r.refresh(ctx)
@@ -195,16 +223,17 @@ func (r *Rules) replayRecord(ctx context.Context, pr record.Patch) error {
 	if next.Version != pr.RulesAfter {
 		return errors.New("rules_after is not the recomputed version")
 	}
-	r.accept(p, pr.Digest, next)
+	r.accept(p, pr.Digest, next, at)
 	return nil
 }
 
-func (r *Rules) accept(p patch.Patch, digest string, next *policy.State) {
+func (r *Rules) accept(p patch.Patch, digest string, next *policy.State, at time.Time) {
 	r.accepted[digest] = p.Class
 	if p.Class == patch.Revoke {
 		r.revoked[p.Revoke] = true
 	}
 	r.state.Store(next)
+	r.untold = append(r.untold, policy.Change{State: next, Patch: digest, At: at})
 }
 
 // Tier gives an operation's tier under a rule set.
@@ -245,6 +274,7 @@ var openCodes = map[error]string{patch.ErrSignature: patch.CodeBadSignature, pat
 
 // Submit checks a signed patch and, when it passes, records and applies it.
 func (r *Rules) Submit(ctx context.Context, jws string) (Result, error) {
+	defer r.tell()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for attempt := 0; ; attempt++ {
@@ -308,7 +338,8 @@ func (r *Rules) submit(ctx context.Context, jws string) (Result, error) {
 	if err := r.j.AppendUnless(ctx, []string{record.KindPatch, record.KindTrust}, r.lastSeq, rec); err != nil {
 		return Result{}, err
 	}
-	r.accept(p, digest, next)
+	at, _ := time.Parse(record.TimeLayout, rec.TS)
+	r.accept(p, digest, next, at)
 	r.lastSeq = rec.Seq
 	if r.props != nil {
 		if _, err := r.props.Get(ctx, digest); err == nil {

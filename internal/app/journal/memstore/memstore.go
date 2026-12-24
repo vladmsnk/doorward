@@ -22,6 +22,13 @@ type Store struct {
 	Fail error
 }
 
+// Break sets Fail while other goroutines append.
+func (s *Store) Break(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Fail = err
+}
+
 func (s *Store) Append(_ context.Context, seal func(int64, string) ([]byte, error)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

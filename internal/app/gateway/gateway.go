@@ -5,7 +5,6 @@ package gateway
 import (
 	"context"
 	"errors"
-	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -49,18 +48,23 @@ type Gateway struct {
 	now      func() time.Time
 	newID    func() string
 
-	mu       sync.Mutex
-	gapMu    sync.Mutex
-	enforced map[string]bool
-	sessions map[string]string
-	order    []string
-	gap      record.Gap
+	running running
+
+	mu        sync.Mutex
+	gapMu     sync.Mutex
+	flushMu   sync.Mutex
+	enforced  map[string]bool
+	sessions  map[string]string
+	order     []string
+	gap       record.Gap
+	unwritten []unwritten
 }
 
 // New builds a gateway. verifier may be nil: tokens are then read, not
 // verified.
 func New(j *journal.Journal, cat *catalog.Catalog, rules Rules, verifier Verifier, now func() time.Time, newID func() string) *Gateway {
-	return &Gateway{j: j, cat: cat, rules: rules, verifier: verifier, now: now, newID: newID, sessions: map[string]string{}}
+	return &Gateway{j: j, cat: cat, rules: rules, verifier: verifier, now: now, newID: newID, sessions: map[string]string{},
+		running: running{calls: map[string]*tracked{}}}
 }
 
 // AlwaysEnforce puts servers in enforce mode whatever the rule set says,
@@ -97,19 +101,16 @@ type Verdict struct {
 	Seq              int64
 	// Agent is the actor's agent, passed to doorward's own tool server.
 	Agent string
+
+	tracked tracked
 }
 
 // Decide reads, attributes, decides and records one request.
 func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 	m := message.Read(r.HTTPMethod, r.Body, r.TooLarge, r.Headers)
-	state := g.rules.Current()
-	if g.enforced[r.Server] && state.Mode(r.Server) != policy.Enforce {
-		forced := *state
-		forced.Modes = maps.Clone(state.Modes)
-		forced.Modes[r.Server] = policy.Enforce
-		state = &forced
-	}
 	actor, authErr := g.actor(ctx, r, m)
+	seen, now := g.running.mark(), g.now()
+	state := g.stateFor(r.Server, g.rules.Current())
 	call := policy.Call{Agent: actor.Agent, Grade: actor.Grade, Server: r.Server, Op: m.Op, Readable: m.Readable,
 		ArgsExact: m.ArgsRecord == nil || m.ArgsRecord.Withheld == ""}
 	call.Tier, call.Object, call.HasObject, call.ObjectInvalid = g.tier(state, r.Server, m)
@@ -118,7 +119,7 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 		d = policy.Decision{Effect: policy.Deny, Reason: "unauthenticated", Enforced: state.Mode(r.Server) == policy.Enforce}
 		m.ArgsRecord = nil
 	} else {
-		d = policy.Decide(call, state, g.now())
+		d = policy.Decide(call, state, now)
 	}
 	stale := authErr == nil && d.Enforced && g.rules.Err() != nil
 	if stale {
@@ -130,14 +131,15 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 		Readable: m.Readable, Unreadable: m.Unreadable, Actor: actor, Args: m.ArgsRecord, Rules: state.Version,
 		Effect: d.Effect, Rule: d.Rule, Reason: d.Reason, Enforced: d.Enforced, Forwarded: forward, Watch: d.Watch,
 	}
-	v := Verdict{Attempt: rec.Attempt, Message: m, Agent: actor.Agent}
+	v := Verdict{Attempt: rec.Attempt, Message: m, Agent: actor.Agent,
+		tracked: tracked{call: call, attempt: rec.Attempt, started: now, allowed: d.Effect == policy.Allow, seen: seen}}
 	if err := g.append(ctx, rec); err != nil {
 		if d.Enforced {
 			return Verdict{Status: 503, Body: []byte("doorward: journal unavailable\n"), Attempt: rec.Attempt, Message: m}
 		}
 		g.missed()
 	} else {
-		v.Seq = rec.Seq
+		v.Seq, v.tracked.seq = rec.Seq, rec.Seq
 	}
 	switch {
 	case authErr != nil:
@@ -279,6 +281,7 @@ type Outcome struct {
 // Done records the outcome of a forwarded request and what it taught
 // about the server.
 func (g *Gateway) Done(ctx context.Context, server string, v Verdict, o Outcome) {
+	g.running.remove(v.Attempt)
 	if v.Message.ClientName != "" && o.SessionID != "" {
 		g.remember(o.SessionID, v.Message.ClientName)
 	}
