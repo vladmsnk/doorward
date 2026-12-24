@@ -27,8 +27,10 @@ type Withdrawal struct {
 	Stopped        []Affected
 	WouldStop      []Affected
 	// WentOn: requests of the same agents or person that were running and
-	// were not stopped. Finished: those that ended in the hour before.
-	WentOn, Finished []Affected
+	// got their answer later. Unclear: those without a stop and without a
+	// known end, for example because a stop still waits to be recorded.
+	// Finished: those answered in the hour before.
+	WentOn, Unclear, Finished []Affected
 
 	source string
 	about  map[string]bool
@@ -279,18 +281,18 @@ func (w *Withdrawal) compare(order []*Affected, stopped map[string][]*record.Sto
 				x.Stop = s
 			}
 		}
-		ended := ""
+		last := x.TS
 		if x.Outcome != nil {
-			ended = x.Outcome.TS
+			last = x.Outcome.TS
 		}
 		switch {
-		case mine:
-		case ended != "" && ended <= w.At:
-			if ended >= from {
-				w.Finished = append(w.Finished, *x)
-			}
-		case ended != "" || x.TS >= from:
+		case mine || last < from:
+		case x.Outcome == nil || x.Outcome.Status == record.StatusUnknown:
+			w.Unclear = append(w.Unclear, *x)
+		case last > w.At:
 			w.WentOn = append(w.WentOn, *x)
+		default:
+			w.Finished = append(w.Finished, *x)
 		}
 	}
 	slices.SortStableFunc(w.Finished, func(a, b Affected) int { return strings.Compare(a.Outcome.TS, b.Outcome.TS) })

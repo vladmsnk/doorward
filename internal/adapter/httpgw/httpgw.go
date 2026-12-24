@@ -18,6 +18,7 @@ import (
 	"github.com/vladmsnk/doorward/internal/app/gateway"
 	"github.com/vladmsnk/doorward/internal/domain/identity"
 	"github.com/vladmsnk/doorward/internal/domain/message"
+	"github.com/vladmsnk/doorward/internal/domain/record"
 )
 
 // InternalHeader carries the secret that lets doorward's own tool server
@@ -229,7 +230,7 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, name string, s
 		up.Header.Set("Accept-Encoding", "identity")
 	}
 	start := h.cfg.Now()
-	out := gateway.Outcome{Status: "unknown"}
+	out := gateway.Outcome{Status: record.StatusUnknown}
 	defer func() {
 		c.detach()
 		out.Elapsed = h.cfg.Now().Sub(start)
@@ -241,11 +242,11 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, name string, s
 		h.exchange(w, up, c, v, &out)
 	}
 	if !c.finish() {
-		out.Status = "unknown"
+		out.Status = record.StatusUnknown
 		c.answer(w, c.why())
 	}
 	if c.waits() {
-		out.Status, out.GoesOn = "unknown", true
+		out.Status, out.GoesOn = record.StatusUnknown, true
 	}
 }
 

@@ -103,6 +103,10 @@ func TestA8StoppedAlthoughTheJournalRefusesTheRecord(t *testing.T) {
 	if h := e.health(); !strings.HasPrefix(h, "journal unavailable") {
 		t.Fatalf("healthz says %q while a record waits", h)
 	}
+	before, _, _ := strings.Cut(e.cmd("", "export", "--config", e.config), `"class":"narrow"`)
+	if r := e.cmd("", "withdrawal", "--config", e.config, fmt.Sprint(strings.Count(before, "\n")+1)); !strings.Contains(r, "No stop and no end recorded") || strings.Contains(r, "not stopped") {
+		t.Errorf("the report while the record waits:\n%s", r)
+	}
 	e.sql(`DROP TRIGGER refuse_stop ON doorward_journal`)
 	eventually(t, 5*time.Second, "the record is written", func() bool { return len(e.stops()) == 1 })
 	eventually(t, 5*time.Second, "healthz is well again", func() bool { return strings.HasPrefix(e.health(), "ok") })

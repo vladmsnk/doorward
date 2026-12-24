@@ -119,6 +119,9 @@ func (d *Decision) AboutTheCall() bool {
 	return d.Reason != ReasonRulesStale && d.Reason != ReasonUnreachable && d.Reason != ReasonResume
 }
 
+// StatusUnknown is the status of an outcome without a complete answer.
+const StatusUnknown = "unknown"
+
 type Outcome struct {
 	Head
 	Attempt string `json:"attempt"`

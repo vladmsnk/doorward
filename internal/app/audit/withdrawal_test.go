@@ -52,6 +52,11 @@ func (s *story) end(after time.Duration, attempt string) {
 	s.write(after, &record.Outcome{Attempt: attempt, Status: "ok", HTTP: 200})
 }
 
+// cut is the end of a connection without the answer.
+func (s *story) cut(after time.Duration, attempt string) {
+	s.write(after, &record.Outcome{Attempt: attempt, Status: record.StatusUnknown})
+}
+
 func (s *story) patch(after time.Duration, p patch.Patch) (seq int64, digest string) {
 	payload, err := patch.Encode(p)
 	if err != nil {
@@ -84,10 +89,10 @@ func denyAll(agent string) patch.Patch {
 	return patch.Withdraw(agent, []string{"ci"}, noon)
 }
 
-func check(t *testing.T, w Withdrawal, stopped, would, wentOn, finished string) {
+func check(t *testing.T, w Withdrawal, stopped, would, wentOn, unclear, finished string) {
 	t.Helper()
-	got := fmt.Sprintf("stopped %s, would %s, went on %s, finished %s", attempts(w.Stopped), attempts(w.WouldStop), attempts(w.WentOn), attempts(w.Finished))
-	if want := fmt.Sprintf("stopped %s, would %s, went on %s, finished %s", stopped, would, wentOn, finished); got != want {
+	got := fmt.Sprintf("stopped %s, would %s, went on %s, unclear %s, finished %s", attempts(w.Stopped), attempts(w.WouldStop), attempts(w.WentOn), attempts(w.Unclear), attempts(w.Finished))
+	if want := fmt.Sprintf("stopped %s, would %s, went on %s, unclear %s, finished %s", stopped, would, wentOn, unclear, finished); got != want {
 		t.Errorf("%s: %s, want %s", w.What, got, want)
 	}
 }
@@ -104,11 +109,18 @@ func TestReportOfAPatch(t *testing.T) {
 	s.call(-time.Minute, "a", "deploy-bot", "anna")
 	s.call(-time.Minute, "b", "deploy-bot", "bob")
 	s.call(-time.Second, "observed", "deploy-bot", "anna")
+	s.call(-time.Minute, "unwritten", "deploy-bot", "anna")
+	s.call(-time.Minute, "running", "deploy-bot", "anna")
+	s.call(-3*time.Hour, "cut long ago", "deploy-bot", "anna")
+	s.cut(-2*time.Hour, "cut long ago")
+	s.call(-time.Minute, "cut before", "deploy-bot", "anna")
+	s.cut(-time.Second, "cut before")
 	seq, digest := s.patch(0, denyAll("deploy-bot"))
 	first := s.stop("a", record.Stopped, record.CausePatch, digest, 0, 9*time.Millisecond)
 	s.stop("b", record.Stopped, record.CausePatch, digest, 0, 881*time.Millisecond)
 	s.stop("observed", record.WouldStop, record.CausePatch, digest, 0, 5*time.Millisecond)
-	s.end(2*time.Second, "a")
+	s.cut(2*time.Second, "a")
+	s.cut(2*time.Second, "unwritten")
 	s.end(3*time.Second, "long")
 	s.call(4*time.Second, "later", "deploy-bot", "anna")
 
@@ -117,7 +129,7 @@ func TestReportOfAPatch(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		check(t, w, "a b", "observed", "long", "recent")
+		check(t, w, "a b", "observed", "long", "unwritten running cut before", "recent")
 		if w.Seq != seq || w.By != "anna" || w.At != "2026-11-26T14:02:07.000Z" || w.LastMS() != 881 || w.Note != "Withdraws all access of deploy-bot" || !strings.HasPrefix(w.What, "narrow patch ") {
 			t.Errorf("%+v", w)
 		}
@@ -135,7 +147,7 @@ func TestReportOfARevoke(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	check(t, w, "", "", "", "a")
+	check(t, w, "", "", "", "", "a")
 	if !strings.HasSuffix(w.What, "of patch "+grant[:12]) {
 		t.Error(w.What)
 	}
@@ -162,14 +174,14 @@ func TestReportOfAnEventAndAToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	check(t, w, "a", "", "b", "")
+	check(t, w, "a", "", "", "b", "")
 	if w.By != "https://idp" || w.What != "account-disabled of anna, at the provider since 2026-11-26T14:02:07.000Z" {
 		t.Errorf("%+v", w)
 	}
 	if w, err = a.Withdrawal(context.Background(), token); err != nil {
 		t.Fatal(err)
 	}
-	check(t, w, "c", "", "", "")
+	check(t, w, "c", "", "", "", "")
 	list, err := a.Withdrawals(context.Background())
 	if err != nil || len(list) != 3 || list[0].Seq != next || list[1].Seq != token || list[2].Seq != event || attempts(list[2].Stopped) != "a" {
 		t.Errorf("%+v %v", list, err)
@@ -187,7 +199,7 @@ func TestReportKeepsAStopWithoutADecision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	check(t, w, "unseen", "", "", "")
+	check(t, w, "unseen", "", "", "", "")
 }
 
 func TestNotAWithdrawal(t *testing.T) {

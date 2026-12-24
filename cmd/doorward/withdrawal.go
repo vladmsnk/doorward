@@ -58,6 +58,7 @@ func writeWithdrawal(out io.Writer, w audit.Withdrawal) error {
 		{"Would have stopped (server in observe mode)", w.WouldStop},
 		{"Stopped", w.Stopped},
 		{"Running then and not stopped, by the same agents or person", w.WentOn},
+		{"No stop and no end recorded, by the same agents or person", w.Unclear},
 		{"Finished in the hour before, by the same agents or person", w.Finished},
 	} {
 		if len(x.list) == 0 {

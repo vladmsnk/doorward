@@ -15,6 +15,7 @@
 {{if .WouldStop}}<h2>Would have stopped</h2><p class="note">The server only observes.</p>{{template "requests" .WouldStop}}{{end}}
 {{if .Stopped}}<h2>Stopped</h2>{{template "requests" .Stopped}}{{end}}
 {{if .WentOn}}<h2>Running then and not stopped</h2><p class="note">By the same agents or person.</p>{{template "requests" .WentOn}}{{end}}
+{{if .Unclear}}<h2>No stop and no end recorded</h2><p class="note">By the same agents or person. They may still run, or the record of their stop or end was not written, or the connection ended without an answer.</p>{{template "requests" .Unclear}}{{end}}
 {{if .Finished}}<h2>Finished in the hour before</h2><p class="note">By the same agents or person.</p>{{template "requests" .Finished}}{{end}}
 <p class="note">Not shown here: whether a tool server stopped working. It may ignore a closed connection and a cancel message.</p>
 {{end}}{{end}}
