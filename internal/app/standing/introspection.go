@@ -35,6 +35,16 @@ type Introspection struct {
 	known  map[[32]byte]*answer
 	failed time.Time
 	purged time.Time
+	// yes and no count the answers.
+	yes, no int
+}
+
+// NeverActive reports that the provider called every token inactive so
+// far. Providers also say so to a client that may not ask about a token.
+func (i *Introspection) NeverActive() bool {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.yes == 0 && i.no > 0
 }
 
 type answer struct {
@@ -118,6 +128,11 @@ func (i *Introspection) question(ctx context.Context, token string, a *answer) {
 			a.withdrawn = now
 		}
 		a.active, a.at, i.failed = active, now, time.Time{}
+		if active {
+			i.yes++
+		} else {
+			i.no++
+		}
 	}
 	close(a.asking)
 	a.asking = nil

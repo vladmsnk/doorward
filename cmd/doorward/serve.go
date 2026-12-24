@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/vladmsnk/doorward/internal/adapter/httpgw"
-	"github.com/vladmsnk/doorward/internal/adapter/introspect"
 	"github.com/vladmsnk/doorward/internal/adapter/jwks"
 	"github.com/vladmsnk/doorward/internal/adapter/pg"
 	"github.com/vladmsnk/doorward/internal/adapter/toolserver"
@@ -24,7 +23,6 @@ import (
 	"github.com/vladmsnk/doorward/internal/app/gateway"
 	"github.com/vladmsnk/doorward/internal/app/journal"
 	"github.com/vladmsnk/doorward/internal/app/rules"
-	"github.com/vladmsnk/doorward/internal/app/standing"
 )
 
 func newID() string {
@@ -77,10 +75,12 @@ func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[st
 	defer a.db.Close()
 	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, ResponseHeaderTimeout: 60 * time.Second, MaxIdleConnsPerHost: 64}}
 	var verifier gateway.Verifier
+	var keys *jwks.Verifier
 	issuer := ""
 	if cfg.Identity != nil {
 		issuer = cfg.Identity.Issuer
-		verifier = jwks.New(issuer, cfg.Identity.JWKSURL, func(s string) string { return httpgw.Resource(cfg.PublicURL, s) }, client, now)
+		keys = jwks.New(issuer, cfg.Identity.JWKSURL, func(s string) string { return httpgw.Resource(cfg.PublicURL, s) }, client, now)
+		verifier = keys
 	}
 	gw := gateway.New(a.j, a.cat, a.rules, verifier, now, newID)
 	gw.AlwaysEnforce(ToolServer)
@@ -89,19 +89,11 @@ func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[st
 	// Once more at the end: waiting records are lost with the process.
 	defer flush()
 	defer every(2*time.Second, flush)()
-	if cfg.Identity != nil && cfg.Identity.Introspection != nil {
-		ask := cfg.Identity.Introspection
-		secret := os.Getenv(ask.ClientSecretEnv)
-		if secret == "" {
-			return fmt.Errorf("identity.introspection: %s is not set", ask.ClientSecretEnv)
-		}
-		gw.WithProvider(standing.NewIntrospection(introspect.New(ask.URL, ask.ClientID, secret, client), now))
-		defer every(time.Second, func() {
-			if err := gw.CheckTokens(ctx); err != nil {
-				log.Error("token check failed, running requests go on", "err", err)
-			}
-		})()
+	stopAsking, err := a.askProvider(ctx, gw, keys, client, log)
+	if err != nil {
+		return err
 	}
+	defer stopAsking()
 	servers := map[string]httpgw.Server{}
 	for _, s := range cfg.Servers {
 		u, _ := url.Parse(s.Upstream)

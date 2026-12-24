@@ -45,6 +45,11 @@ every check above (W-6).
 | Token introspection (RFC 7662): the provider is asked whether the token is active, an answer counts for 2 s | Not active: `401`, reason `token_revoked` | Asked every 2 s until 5 s before the token's `exp`; not active: stopped |
 | Security events (below) | Covered by an event: `401`, reason `token_revoked` | Stopped |
 
+"Not active" may also mean that the provider does not answer this client
+about this token; Keycloak wants the client in the token's audience.
+While a provider has called every token inactive, doorward says so in its
+log.
+
 After `exp` an inactive answer no longer says whether access was
 withdrawn, so a running request is not asked about any more. The 5 s
 allow for clocks and for the answer's way.
@@ -55,7 +60,9 @@ new calls the last answer counts for 30 s (F-15).
 ## Security events (proposed)
 
 A Shared Signals receiver that polls (RFC 8936), so doorward needs no
-open port. An event is a signed token (RFC 8417) and is accepted when:
+open port. It reads the transmitter's metadata, uses the event stream its
+client has or creates one, and asks every second. Credentials are sent to
+the configured addresses and to the metadata's host only. An event is a signed token (RFC 8417) and is accepted when:
 
 | Check | Refused when |
 |---|---|
@@ -69,8 +76,9 @@ open port. An event is a signed token (RFC 8417) and is accepted when:
 | Subject | `sub_id` names neither a session (`opaque`) nor a person of this issuer (`iss_sub`), or has a member the transmitter calls critical and doorward does not know |
 | Repeated | The `jti` was accepted before |
 
-A refused event stops nothing. It is logged, reported to the transmitter,
-and not written to the journal, which holds nothing an unproven sender
+A refused event stops nothing. It is logged, reported to the transmitter
+(one signed with an unknown `kid` only after 2 min, so that a key change
+loses none), and not written to the journal, which holds nothing an unproven sender
 chose. Event types other than these are acknowledged and ignored:
 
 | Event | Covers |
@@ -90,7 +98,7 @@ event covers it.
 
 An event takes effect at once, is written as a `signal` record, and is
 acknowledged only after that. Every instance reads the `signal` records,
-at start and every 2 s, so one instance that polls is enough and a
+at start and every second, so one instance that polls is enough and a
 restart forgets nothing.
 
 ## Discovery (RFC 9728)

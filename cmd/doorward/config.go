@@ -32,6 +32,7 @@ type IdentityConfig struct {
 	Issuer        string               `json:"issuer"`
 	JWKSURL       string               `json:"jwks_url"`
 	Introspection *IntrospectionConfig `json:"introspection"`
+	Events        *EventsConfig        `json:"events"`
 }
 
 // IntrospectionConfig turns token checks on: the provider is asked
@@ -42,12 +43,24 @@ type IntrospectionConfig struct {
 	ClientSecretEnv string `json:"client_secret_env"`
 }
 
+// EventsConfig turns security events on: the provider is polled for
+// ended sessions and accounts (Shared Signals).
+type EventsConfig struct {
+	MetadataURL     string `json:"metadata_url"`
+	TokenURL        string `json:"token_url"`
+	ClientID        string `json:"client_id"`
+	ClientSecretEnv string `json:"client_secret_env"`
+}
+
 func (c *IdentityConfig) check() error {
 	if c.Issuer == "" || c.JWKSURL == "" {
 		return errors.New("identity: issuer and jwks_url are both required")
 	}
 	if i := c.Introspection; i != nil && (!isHTTP(i.URL) || i.ClientID == "" || i.ClientSecretEnv == "") {
 		return errors.New("identity.introspection: an http or https url, client_id and client_secret_env are required")
+	}
+	if e := c.Events; e != nil && (!isHTTP(e.MetadataURL) || !isHTTP(e.TokenURL) || e.ClientID == "" || e.ClientSecretEnv == "") {
+		return errors.New("identity.events: an http or https metadata_url and token_url, client_id and client_secret_env are required")
 	}
 	return nil
 }

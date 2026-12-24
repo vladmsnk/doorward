@@ -178,3 +178,19 @@ func TestOldAnswersAreForgotten(t *testing.T) {
 		t.Fatalf("%d answers kept after every token expired", len(i.known))
 	}
 }
+
+func TestAProviderThatKnowsNoToken(t *testing.T) {
+	c, p := &clock{t: time.Unix(1_800_000_000, 0)}, &provider{}
+	i := NewIntrospection(p, c.now)
+	for _, x := range []struct {
+		says string
+		want bool
+	}{{"down", false}, {"no", true}, {"yes", false}, {"no", false}} {
+		p.answer.Store(x.says)
+		_ = i.Standing(context.Background(), "t", identity.Claims{})
+		if got := i.NeverActive(); got != x.want {
+			t.Errorf("after %q: %v", x.says, got)
+		}
+		c.pass(3 * time.Second)
+	}
+}

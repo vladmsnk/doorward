@@ -116,7 +116,7 @@ touch streams.
 |---|---|---|
 | Patch accepted by this instance | 1 s | The check runs at once |
 | Patch accepted by another instance or the CLI | 3 s | Read every 2 s |
-| Event at the provider | 5 s | Asked every 1 s; other instances read it every 2 s |
+| Event at the provider | 5 s | Asked every 1 s; other instances read it every 1 s |
 | Token found inactive | 5 s | Asked every 2 s |
 
 `ms` of the `stop` record holds the measured time, from `withdrawn` to
