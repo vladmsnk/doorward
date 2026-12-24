@@ -62,6 +62,7 @@ type e2e struct {
 	idp    *testIDP
 	dir    string
 	config string
+	dsn    string
 	front  string
 	ui     string
 	cancel context.CancelFunc
@@ -95,7 +96,8 @@ func startOn(t *testing.T, idp *testIDP, ci *httptest.Server) *e2e {
 	if strings.Contains(dsn, "?") {
 		sep = "&"
 	}
-	t.Setenv("E2E_DATABASE_URL", dsn+sep+"search_path="+schema)
+	dsn += sep + "search_path=" + schema
+	t.Setenv("E2E_DATABASE_URL", dsn)
 	t.Setenv("E2E_CI_TOKEN", "upstream-secret")
 
 	dir := t.TempDir()
@@ -114,12 +116,19 @@ func startOn(t *testing.T, idp *testIDP, ci *httptest.Server) *e2e {
 	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	conf, err := loadConfig(path)
+	return (&e2e{t: t, idp: idp, dir: dir, config: path, dsn: dsn}).launch()
+}
+
+// launch runs another instance with the same configuration and journal.
+func (e *e2e) launch() *e2e {
+	t := e.t
+	t.Helper()
+	conf, err := loadConfig(e.config)
 	if err != nil {
 		t.Fatal(err)
 	}
-	runCtx, cancel := context.WithCancel(ctx)
-	e := &e2e{t: t, idp: idp, dir: dir, config: path, cancel: cancel, done: make(chan error, 1)}
+	runCtx, cancel := context.WithCancel(context.Background())
+	e = &e2e{t: t, idp: e.idp, dir: e.dir, config: e.config, dsn: e.dsn, cancel: cancel, done: make(chan error, 1)}
 	ready := make(chan string, 1)
 	go func() {
 		e.done <- serve(runCtx, conf, slog.New(slog.NewTextHandler(io.Discard, nil)), func(a map[string]string) { ready <- a["gateway"] + " " + a["ui"] })

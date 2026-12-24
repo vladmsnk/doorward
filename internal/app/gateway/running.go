@@ -239,15 +239,22 @@ type unwritten struct {
 }
 
 // recordStop appends a stop record and returns its number. When that
-// fails it keeps the record for Flush and returns 0 (F-14).
+// fails it keeps the record for Flush and returns 0 (F-14). Stops are
+// written one at a time: a thousand at once would hold every connection
+// to the journal, and calls that are allowed would be refused for it.
 func (g *Gateway) recordStop(rec *record.Stop, after int64) int64 {
-	if err := g.append(context.Background(), rec); err != nil {
-		g.mu.Lock()
-		defer g.mu.Unlock()
-		g.unwritten = append(g.unwritten, unwritten{rec, after})
-		return 0
+	if g.Unwritten() == 0 {
+		g.stopMu.Lock()
+		defer g.stopMu.Unlock()
 	}
-	return rec.Seq
+	// While records wait, later ones wait behind them.
+	if g.Unwritten() == 0 && g.append(context.Background(), rec) == nil {
+		return rec.Seq
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.unwritten = append(g.unwritten, unwritten{rec, after})
+	return 0
 }
 
 // Unwritten returns how many stop records wait for the journal.
@@ -261,8 +268,8 @@ func (g *Gateway) Unwritten() int {
 // failed may have reached the journal all the same, so each is written
 // only after every stop record there was read.
 func (g *Gateway) Flush(ctx context.Context) error {
-	g.flushMu.Lock()
-	defer g.flushMu.Unlock()
+	g.stopMu.Lock()
+	defer g.stopMu.Unlock()
 	g.mu.Lock()
 	waiting := slices.Clone(g.unwritten)
 	g.mu.Unlock()

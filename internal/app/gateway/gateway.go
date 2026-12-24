@@ -52,7 +52,7 @@ type Gateway struct {
 
 	mu        sync.Mutex
 	gapMu     sync.Mutex
-	flushMu   sync.Mutex
+	stopMu    sync.Mutex
 	enforced  map[string]bool
 	sessions  map[string]string
 	order     []string

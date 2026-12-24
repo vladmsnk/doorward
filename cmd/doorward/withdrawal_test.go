@@ -250,6 +250,7 @@ func (e *e2e) mustStop(ci *stepCI, c *longCall, withdrawn time.Time, limit time.
 	if rec["kind"] != "stop" || rec["action"] != "stopped" {
 		e.t.Fatalf("record %d is not a stop: %v", seq, rec)
 	}
+	e.t.Logf("by its record: %v ms after the withdrawal, cancel %v, answer %v with %v messages", rec["ms"], rec["cancel"], rec["answer"], rec["messages"])
 	return rec
 }
 

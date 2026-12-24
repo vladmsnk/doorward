@@ -444,6 +444,46 @@ func TestA7UnrelatedPatchesStopNothing(t *testing.T) {
 	}
 }
 
+// TestA14CheckingAThousandRequests: with 200 rules in force, a patch is
+// checked against 1,000 running requests within 100 ms, and tracking a
+// request beside them costs far less than the millisecond allowed.
+func TestA14CheckingAThousandRequests(t *testing.T) {
+	f := liveSetup(t, policy.Enforce)
+	for i := range 199 {
+		r := denyOther
+		r.Agent = fmt.Sprintf("agent-%d", i)
+		f.state.Rules = append(f.state.Rules, policy.Active{ID: fmt.Sprintf("other/%d", i), Rule: r})
+	}
+	for range 1000 {
+		f.g.Track(f.decide(t), newConn())
+	}
+	unrelated, deny := f.with(f.state, denyOther), f.with(f.state, denyBuild)
+	var added []time.Duration
+	for range 500 {
+		v, c := f.decide(t), newConn()
+		start := time.Now()
+		f.g.running.mark()
+		f.g.Track(v, c)
+		f.g.running.remove(v.Attempt)
+		added = append(added, time.Since(start))
+	}
+	slices.Sort(added)
+	start := time.Now()
+	f.apply(unrelated)
+	none := time.Since(start)
+	start = time.Now()
+	f.apply(deny)
+	all := time.Since(start)
+	t.Logf("1,000 requests checked in %v, checked and closed in %v; tracking adds %v at p99", none, all, added[len(added)*99/100])
+	if none > 100*time.Millisecond || all > 100*time.Millisecond {
+		t.Errorf("more than 100 ms")
+	}
+	if added[len(added)*99/100] > time.Millisecond {
+		t.Errorf("more than 1 ms")
+	}
+	waitFor(t, func() bool { return len(f.stops(t)) == 1000 })
+}
+
 func waitFor(t *testing.T, ok func() bool) {
 	t.Helper()
 	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
