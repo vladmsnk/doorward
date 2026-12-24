@@ -38,8 +38,10 @@ var (
 
 type Claims struct {
 	Iss, Sub, ClientID, Azp, ActSub string
-	Aud                             []string
-	Exp, Nbf, Iat                   *float64
+	// Sid is the provider's session (OpenID Connect).
+	Sid           string
+	Aud           []string
+	Exp, Nbf, Iat *float64
 }
 
 // Actor names the agent and principal of claims.
@@ -70,6 +72,8 @@ func FromHeader(h string) string {
 
 type parsed struct {
 	alg, kid     string
+	typ          string
+	payload      *canonical.Value
 	claims       Claims
 	signingInput []byte
 	sig          []byte
@@ -97,6 +101,8 @@ func parse(token string) (parsed, error) {
 	return parsed{
 		alg:          str(h.Get("alg")),
 		kid:          str(h.Get("kid")),
+		typ:          strings.TrimPrefix(strings.ToLower(str(h.Get("typ"))), "application/"),
+		payload:      p,
 		claims:       claimsOf(p),
 		signingInput: []byte(parts[0] + "." + parts[1]),
 		sig:          sig,
@@ -122,8 +128,8 @@ func claimsOf(p *canonical.Value) Claims {
 	c := Claims{
 		Iss: str(p.Get("iss")), Sub: str(p.Get("sub")),
 		ClientID: str(p.Get("client_id")), Azp: str(p.Get("azp")),
-		ActSub: str(p.Get("act").Get("sub")),
-		Exp:    num(p.Get("exp")), Nbf: num(p.Get("nbf")), Iat: num(p.Get("iat")),
+		ActSub: str(p.Get("act").Get("sub")), Sid: str(p.Get("sid")),
+		Exp: num(p.Get("exp")), Nbf: num(p.Get("nbf")), Iat: num(p.Get("iat")),
 	}
 	switch aud := p.Get("aud"); {
 	case aud == nil:
@@ -157,14 +163,10 @@ func Verify(token string, keys KeySet, pol Policy, now time.Time) (Claims, error
 	if err != nil {
 		return Claims{}, err
 	}
-	if !accepted[p.alg] {
-		return Claims{}, ErrAlg
+	if p.typ == eventType || p.payload.Get("events") != nil {
+		return Claims{}, ErrEventToken
 	}
-	k, ok := keys[p.kid]
-	if p.kid == "" || !ok {
-		return Claims{}, ErrKid
-	}
-	if err := verifySig(p, k); err != nil {
+	if err := checkSignature(p, keys); err != nil {
 		return Claims{}, err
 	}
 	c := p.claims
@@ -183,6 +185,17 @@ func Verify(token string, keys KeySet, pol Policy, now time.Time) (Claims, error
 		return Claims{}, ErrNotYet
 	}
 	return c, nil
+}
+
+func checkSignature(p parsed, keys KeySet) error {
+	if !accepted[p.alg] {
+		return ErrAlg
+	}
+	k, ok := keys[p.kid]
+	if p.kid == "" || !ok {
+		return ErrKid
+	}
+	return verifySig(p, k)
 }
 
 var accepted = map[string]bool{"RS256": true, "PS256": true, "ES256": true, "EdDSA": true}

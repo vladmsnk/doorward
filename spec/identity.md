@@ -59,14 +59,14 @@ open port. An event is a signed token (RFC 8417) and is accepted when:
 
 | Check | Refused when |
 |---|---|
-| Form, `alg`, `kid`, key type, signature | As above, with the keys the transmitter names |
-| `typ` | Not `secevent+jwt` |
+| Form, `alg`, `kid`, key type, signature | As above, with the same configured keys |
+| `typ` | Not `secevent+jwt` (or the same with `application/` in front) |
 | `iss` | Not the configured issuer exactly |
-| `aud` | Does not contain the configured audience of the event stream |
-| `iat`, `jti` | Missing, or `iat` after now plus 60 s |
+| `aud` | Does not contain an audience the transmitter gave our event stream |
+| `iat`, `jti` | Missing, `jti` longer than 512 bytes, or `iat` after now plus 60 s |
 | `exp`, `sub` | Present: a token of another kind |
 | `events` | Not exactly one |
-| Subject | `sub_id` names neither a session nor a person of this issuer, or has a member the transmitter calls critical and doorward does not know |
+| Subject | `sub_id` names neither a session (`opaque`) nor a person of this issuer (`iss_sub`), or has a member the transmitter calls critical and doorward does not know |
 | Repeated | The `jti` was accepted before |
 
 A refused event stops nothing. It is logged, reported to the transmitter,
@@ -76,8 +76,12 @@ chose. Event types other than these are acknowledged and ignored:
 | Event | Covers |
 |---|---|
 | CAEP `session-revoked` naming a session | Every token whose `sid` is that session |
-| CAEP `session-revoked` naming only a person | That person's tokens issued at or before the event |
+| CAEP `session-revoked` naming only a person, or a person and the session `ALL` | That person's tokens issued at or before the event |
 | RISC `account-disabled`, `account-purged` | That person's tokens issued at or before the event |
+
+`ALL` is what Keycloak 26.8 sends when an administrator ends every
+session of a person. A token without `sid` belongs to no session doorward
+can name, so an event about a session does not cover it.
 
 The time of an event is its `event_timestamp` if that is not after `iat`,
 else `iat`. A token issued later is not affected. With events configured,

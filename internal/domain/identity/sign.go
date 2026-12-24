@@ -16,7 +16,12 @@ import (
 // Sign makes a JWT. doorward itself never issues tokens; this serves
 // tests and the demo identity provider.
 func Sign(claims map[string]any, alg, kid string, key crypto.Signer) (string, error) {
-	head, err := json.Marshal(map[string]string{"alg": alg, "kid": kid, "typ": "JWT"})
+	return SignTyped("JWT", claims, alg, kid, key)
+}
+
+// SignTyped is Sign with a typ of the caller's.
+func SignTyped(typ string, claims map[string]any, alg, kid string, key crypto.Signer) (string, error) {
+	head, err := json.Marshal(map[string]string{"alg": alg, "kid": kid, "typ": typ})
 	if err != nil {
 		return "", err
 	}
