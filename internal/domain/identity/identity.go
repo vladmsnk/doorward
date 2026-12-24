@@ -163,7 +163,7 @@ func Verify(token string, keys KeySet, pol Policy, now time.Time) (Claims, error
 	if err != nil {
 		return Claims{}, err
 	}
-	if p.typ == eventType || p.payload.Get("events") != nil {
+	if e := p.payload.Get("events"); p.typ == eventType || (e != nil && e.IsObject()) {
 		return Claims{}, ErrEventToken
 	}
 	if err := checkSignature(p, keys); err != nil {

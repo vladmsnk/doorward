@@ -248,3 +248,13 @@ func FuzzVerifyEvent(f *testing.F) {
 		}
 	})
 }
+
+// TestAPrivateClaimNamedEvents: RFC 8417 gives an event token an object
+// of that name. Anything else is the provider's own business.
+func TestAPrivateClaimNamedEvents(t *testing.T) {
+	signers, ks := keys(t)
+	raw, _ := Sign(with(claims(), obj{"events": []any{"build-finished"}}), signers[0].alg, signers[0].kid, signers[0].key)
+	if _, err := Verify(raw, ks, pol, now); err != nil {
+		t.Fatalf("a valid access token: %v", err)
+	}
+}
