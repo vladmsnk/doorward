@@ -227,6 +227,11 @@ func (e *e2e) journalLine(seq int) map[string]any {
 // at the tool server and at the agent, and returns its stop record.
 func (e *e2e) mustStop(ci *stepCI, c *longCall, withdrawn time.Time, limit time.Duration) map[string]any {
 	e.t.Helper()
+	return e.mustStopFor(ci, c, withdrawn, limit, "insufficient_authorization")
+}
+
+func (e *e2e) mustStopFor(ci *stepCI, c *longCall, withdrawn time.Time, limit time.Duration, why string) map[string]any {
+	e.t.Helper()
 	var end workEnd
 	select {
 	case end = <-ci.ended:
@@ -242,7 +247,7 @@ func (e *e2e) mustStop(ci *stepCI, c *longCall, withdrawn time.Time, limit time.
 		e.t.Errorf("stopped %v after the withdrawal, more than %v", d, limit)
 	}
 	m := stopRecord.FindStringSubmatch(text)
-	if m == nil || c.id != "job-7" {
+	if m == nil || c.id != "job-7" || m[1] != why {
 		e.t.Fatalf("the agent's answer does not name a stop record for its request: id %q, %q", c.id, text)
 	}
 	seq, _ := strconv.Atoi(m[2])

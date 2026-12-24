@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/vladmsnk/doorward/internal/adapter/httpgw"
+	"github.com/vladmsnk/doorward/internal/adapter/introspect"
 	"github.com/vladmsnk/doorward/internal/adapter/jwks"
 	"github.com/vladmsnk/doorward/internal/adapter/pg"
 	"github.com/vladmsnk/doorward/internal/adapter/toolserver"
@@ -23,6 +24,7 @@ import (
 	"github.com/vladmsnk/doorward/internal/app/gateway"
 	"github.com/vladmsnk/doorward/internal/app/journal"
 	"github.com/vladmsnk/doorward/internal/app/rules"
+	"github.com/vladmsnk/doorward/internal/app/standing"
 )
 
 func newID() string {
@@ -83,7 +85,23 @@ func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[st
 	gw := gateway.New(a.j, a.cat, a.rules, verifier, now, newID)
 	gw.AlwaysEnforce(ToolServer)
 	a.rules.OnChange(gw.RulesChanged)
-	defer keepFlushing(ctx, gw, log)()
+	flush := func() { flushStops(ctx, gw, log) }
+	// Once more at the end: waiting records are lost with the process.
+	defer flush()
+	defer every(2*time.Second, flush)()
+	if cfg.Identity != nil && cfg.Identity.Introspection != nil {
+		ask := cfg.Identity.Introspection
+		secret := os.Getenv(ask.ClientSecretEnv)
+		if secret == "" {
+			return fmt.Errorf("identity.introspection: %s is not set", ask.ClientSecretEnv)
+		}
+		gw.WithProvider(standing.NewIntrospection(introspect.New(ask.URL, ask.ClientID, secret, client), now))
+		defer every(time.Second, func() {
+			if err := gw.CheckTokens(ctx); err != nil {
+				log.Error("token check failed, running requests go on", "err", err)
+			}
+		})()
+	}
 	servers := map[string]httpgw.Server{}
 	for _, s := range cfg.Servers {
 		u, _ := url.Parse(s.Upstream)
@@ -120,28 +138,28 @@ func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[st
 		{name: "tools", ln: toolsLn, handler: tools}}, ready)
 }
 
-// keepFlushing writes the stop records the journal did not take (F-14)
-// every 2 s, and once more when the returned function is called: they are
-// lost with the process.
-func keepFlushing(ctx context.Context, gw *gateway.Gateway, log *slog.Logger) (stop func()) {
-	flush := func() {
-		c, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		defer cancel()
-		if err := gw.Flush(c); err != nil {
-			log.Error("stop records wait for the journal", "count", gw.Unwritten(), "err", err)
-		}
+// flushStops writes the stop records the journal did not take (F-14).
+func flushStops(ctx context.Context, gw *gateway.Gateway, log *slog.Logger) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if err := gw.Flush(ctx); err != nil {
+		log.Error("stop records wait for the journal", "count", gw.Unwritten(), "err", err)
 	}
+}
+
+// every runs fn at each interval d until the returned function is called,
+// which waits for a run under way.
+func every(d time.Duration, fn func()) (stop func()) {
 	quit, done := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(done)
-		tick := time.NewTicker(2 * time.Second)
+		tick := time.NewTicker(d)
 		defer tick.Stop()
 		for {
 			select {
 			case <-tick.C:
-				flush()
+				fn()
 			case <-quit:
-				flush()
 				return
 			}
 		}

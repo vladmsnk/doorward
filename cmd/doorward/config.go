@@ -29,8 +29,32 @@ type Config struct {
 }
 
 type IdentityConfig struct {
-	Issuer  string `json:"issuer"`
-	JWKSURL string `json:"jwks_url"`
+	Issuer        string               `json:"issuer"`
+	JWKSURL       string               `json:"jwks_url"`
+	Introspection *IntrospectionConfig `json:"introspection"`
+}
+
+// IntrospectionConfig turns token checks on: the provider is asked
+// whether each token is still active (RFC 7662).
+type IntrospectionConfig struct {
+	URL             string `json:"url"`
+	ClientID        string `json:"client_id"`
+	ClientSecretEnv string `json:"client_secret_env"`
+}
+
+func (c *IdentityConfig) check() error {
+	if c.Issuer == "" || c.JWKSURL == "" {
+		return errors.New("identity: issuer and jwks_url are both required")
+	}
+	if i := c.Introspection; i != nil && (!isHTTP(i.URL) || i.ClientID == "" || i.ClientSecretEnv == "") {
+		return errors.New("identity.introspection: an http or https url, client_id and client_secret_env are required")
+	}
+	return nil
+}
+
+func isHTTP(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }
 
 type ServerConfig struct {
@@ -94,11 +118,13 @@ func (c *Config) check() error {
 	if _, err := time.ParseDuration(c.ProposalTTL); err != nil {
 		return fmt.Errorf("proposal_ttl: %w", err)
 	}
-	if u, err := url.Parse(c.PublicURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	if !isHTTP(c.PublicURL) {
 		return errors.New("public_url: an http or https URL is required")
 	}
-	if c.Identity != nil && (c.Identity.Issuer == "" || c.Identity.JWKSURL == "") {
-		return errors.New("identity: issuer and jwks_url are both required")
+	if c.Identity != nil {
+		if err := c.Identity.check(); err != nil {
+			return err
+		}
 	}
 	seen := map[string]bool{}
 	for _, s := range c.Servers {
@@ -106,7 +132,7 @@ func (c *Config) check() error {
 			return fmt.Errorf("server %q: a unique lower-case name other than %q is required", s.Name, ToolServer)
 		}
 		seen[s.Name] = true
-		if u, err := url.Parse(s.Upstream); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		if !isHTTP(s.Upstream) {
 			return fmt.Errorf("server %s: upstream must be an http or https URL", s.Name)
 		}
 	}

@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -107,7 +108,12 @@ func startOn(t *testing.T, idp *testIDP, ci *httptest.Server) *e2e {
 	}
 	identity := ""
 	if idp != nil {
-		identity = fmt.Sprintf(`"identity":{"issuer":%q,"jwks_url":%q},`, idp.srv.URL, idp.srv.URL+"/jwks")
+		more := ""
+		if idp.introspection {
+			t.Setenv("E2E_INTROSPECTION_SECRET", "introspection-secret")
+			more = fmt.Sprintf(`,"introspection":{"url":%q,"client_id":"doorward","client_secret_env":"E2E_INTROSPECTION_SECRET"}`, idp.srv.URL+"/introspect")
+		}
+		identity = fmt.Sprintf(`"identity":{"issuer":%q,"jwks_url":%q%s},`, idp.srv.URL, idp.srv.URL+"/jwks", more)
 	}
 	cfg := fmt.Sprintf(`{"listen":"127.0.0.1:0","ui_listen":"127.0.0.1:0","public_url":"http://doorward.test","database_url_env":"E2E_DATABASE_URL",%s
 	 "servers":[{"name":"ci","upstream":%q,"credential_env":"E2E_CI_TOKEN","credential_prefix":"Bearer "}],
@@ -392,6 +398,10 @@ func TestGuardianProposesThroughTheGateway(t *testing.T) {
 type testIDP struct {
 	srv *httptest.Server
 	key *rsa.PrivateKey
+	// introspection makes doorward ask about tokens (RFC 7662).
+	introspection bool
+	down          atomic.Bool
+	revoked       sync.Map // agent
 }
 
 func newIDP(t *testing.T) *testIDP {
@@ -401,11 +411,27 @@ func newIDP(t *testing.T) *testIDP {
 	}
 	idp := &testIDP{key: key}
 	idp.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/introspect" {
+			idp.introspect(w, r)
+			return
+		}
 		jwk, _ := identity.PublicJWK("k1", "RS256", key.Public())
 		_ = json.NewEncoder(w).Encode(map[string]any{"keys": []any{jwk}})
 	}))
 	t.Cleanup(idp.srv.Close)
 	return idp
+}
+
+func (i *testIDP) introspect(w http.ResponseWriter, r *http.Request) {
+	id, secret, _ := r.BasicAuth()
+	if i.down.Load() || id != "doorward" || secret != "introspection-secret" { //nolint:gosec // a test value
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	c, ok := identity.ReadUnverified(r.PostFormValue("token"))
+	_, revoked := i.revoked.Load(c.ClientID)
+	w.Header().Set("Content-Type", "application/json")
+	fmt.Fprintf(w, `{"active":%v}`, ok && !revoked && *c.Exp > float64(time.Now().Unix()))
 }
 
 func (i *testIDP) token(agent, audience string, life time.Duration) string {
