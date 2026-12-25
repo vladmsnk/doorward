@@ -48,8 +48,9 @@ type Stopped struct {
 	Seq     int64
 }
 
-// WhyPatch tells an agent that a changed rule set ended its request.
-const WhyPatch = "insufficient_authorization"
+// WhyRevoked is what a stopped agent is told: more rights or a new token
+// from the same grant will not help.
+const WhyRevoked = "revoked"
 
 const cancelDeadline = time.Second
 
@@ -275,14 +276,14 @@ func (g *Gateway) judge(t *tracked, changes []policy.Change, now time.Time) {
 		}
 		d, cause = earlier, changes[i]
 	}
-	g.stop(t, stop, WhyPatch, record.Stop{Cause: record.CausePatch, Source: cause.Patch, Rules: cause.State.Version, Rule: d.Rule, Reason: d.Reason}, cause.At, nil)
+	g.stop(t, stop, record.Stop{Cause: record.CausePatch, Source: cause.Patch, Rules: cause.State.Version, Rule: d.Rule, Reason: d.Reason}, cause.At, nil)
 }
 
 // stop closes the connection and leaves the rest to a goroutine of the
 // request's own, so that no request waits for another's tool server,
 // agent or record. In observe mode it only records, and never before
 // the cause is recorded, which ready tells unless it is nil.
-func (g *Gateway) stop(t *tracked, enforced bool, why string, rec record.Stop, withdrawn time.Time, ready <-chan struct{}) {
+func (g *Gateway) stop(t *tracked, enforced bool, rec record.Stop, withdrawn time.Time, ready <-chan struct{}) {
 	if !g.running.once(t, enforced) {
 		return
 	}
@@ -319,7 +320,7 @@ func (g *Gateway) stop(t *tracked, enforced bool, why string, rec record.Stop, w
 			written <- g.recordStop(&rec, t.seq)
 		}()
 		if enforced {
-			told := Stopped{Why: why, Attempt: t.attempt}
+			told := Stopped{Why: WhyRevoked, Attempt: t.attempt}
 			select {
 			case told.Seq = <-written:
 			case <-time.After(appendDeadline):

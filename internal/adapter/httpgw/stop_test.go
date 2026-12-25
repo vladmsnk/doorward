@@ -175,7 +175,7 @@ func sends(contentType, encoding, body string) func(http.ResponseWriter, *http.R
 }
 
 func TestStoppedAnswers(t *testing.T) {
-	const why = "doorward: stopped (insufficient_authorization), record %d"
+	const why = "doorward: stopped (revoked), record %d"
 	toolStop := `{"id":"a-1","jsonrpc":"2.0","result":{"content":[{"text":"` + why + `","type":"text"}],"isError":true}}`
 	cases := []struct {
 		name     string
@@ -245,7 +245,7 @@ func TestA12DenyOfEverythingEndsStreams(t *testing.T) {
 	}{
 		{"GET stream", "GET", "", "", 403, ""},
 		{"subscriptions/listen", "POST", listen,
-			"event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"reason\":\"doorward: stopped (insufficient_authorization), record %d\",\"requestId\":\"l-1\"}}\n\n",
+			"event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"reason\":\"doorward: stopped (revoked), record %d\",\"requestId\":\"l-1\"}}\n\n",
 			200, "denied (denied_by_rule)"},
 	}
 	for _, x := range cases {
@@ -315,7 +315,7 @@ func TestStoppedBeforeForwarding(t *testing.T) {
 	resp := post(t, g.front.URL+"/mcp/ci", buildCall, map[string]string{"Authorization": "Bearer t"})
 	body, _ := io.ReadAll(resp.Body)
 	s := g.stop(t)
-	if !strings.Contains(string(body), fmt.Sprintf("stopped (insufficient_authorization), record %d", s.Seq)) {
+	if !strings.Contains(string(body), fmt.Sprintf("stopped (revoked), record %d", s.Seq)) {
 		t.Errorf("%s", body)
 	}
 	if g.calls.Load() != 0 || s.Connection != record.ConnNeverOpened || s.Answer != record.AnswerNone || s.Cancel != record.CancelNotNeeded {
@@ -367,7 +367,7 @@ func TestJournalDownNamesTheAttempt(t *testing.T) {
 	}()
 	resp := post(t, g.front.URL+"/mcp/ci", buildCall, map[string]string{"Authorization": "Bearer t"})
 	body, _ := io.ReadAll(resp.Body)
-	if !strings.Contains(string(body), "stopped (insufficient_authorization), record pending, attempt 0000000000000001") {
+	if !strings.Contains(string(body), "stopped (revoked), record pending, attempt 0000000000000001") {
 		t.Errorf("%s", body)
 	}
 	health, _ := http.Get(g.front.URL + "/healthz")

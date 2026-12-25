@@ -97,7 +97,7 @@ func TestA8StoppedAlthoughTheJournalRefusesTheRecord(t *testing.T) {
 	if end.finished || end.at.Sub(at) > time.Second {
 		t.Fatalf("not stopped within a second while the journal refused the record: %+v", end)
 	}
-	if text := c.wait(t); !strings.Contains(text, "stopped (insufficient_authorization), record pending, attempt ") {
+	if text := c.wait(t); !strings.Contains(text, "stopped (revoked), record pending, attempt ") {
 		t.Fatalf("%q", text)
 	}
 	if h := e.health(); !strings.HasPrefix(h, "journal unavailable") {
@@ -197,7 +197,7 @@ func TestA14AThousandCallsStopTogether(t *testing.T) {
 	}
 	named := 0
 	for range calls {
-		if a := <-answers; strings.Contains(a, "stopped (insufficient_authorization), record") {
+		if a := <-answers; strings.Contains(a, "stopped (revoked), record") {
 			named++
 		}
 	}

@@ -160,7 +160,7 @@ func TestACallGoesOnBetweenItsConnections(t *testing.T) {
 			want := "id: b-2\n" + step
 			if x.told {
 				want += `event: message
-data: {"id":"a-1","jsonrpc":"2.0","result":{"content":[{"text":"doorward: stopped (insufficient_authorization), record ` + fmt.Sprint(s.Seq) + `","type":"text"}],"isError":true}}
+data: {"id":"a-1","jsonrpc":"2.0","result":{"content":[{"text":"doorward: stopped (revoked), record ` + fmt.Sprint(s.Seq) + `","type":"text"}],"isError":true}}
 
 `
 			}

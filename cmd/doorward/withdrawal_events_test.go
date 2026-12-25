@@ -180,7 +180,7 @@ func TestA10DisabledAccountStopsTheCall(t *testing.T) {
 	c := e.long(token)
 	at := time.Now()
 	idp.send("evt-1", idp, nil, identity.AccountDisabled, idp.anna())
-	rec := e.mustStopFor(ci, c, at, 5*time.Second, "revoked")
+	rec := e.mustStop(ci, c, at, 5*time.Second)
 	if rec["cause"] != "event" {
 		t.Errorf("%v", rec)
 	}

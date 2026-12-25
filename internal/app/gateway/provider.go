@@ -38,9 +38,6 @@ func (Withdrawn) Error() string { return "gateway: the identity provider withdre
 
 var ErrProviderUnreachable = errors.New("gateway: the identity provider does not answer")
 
-// WhyRevoked tells an agent that the identity provider ended its request.
-const WhyRevoked = "revoked"
-
 // WithProvider has verified tokens checked with p.
 func (g *Gateway) WithProvider(p Provider) { g.provider = p }
 
@@ -179,7 +176,7 @@ func (g *Gateway) stopForToken(t *tracked, w Withdrawn) {
 	if w.Event != "" {
 		rec.Cause, rec.Source = record.CauseEvent, w.Event
 	}
-	g.stop(t, state.Mode(t.call.Server) == policy.Enforce, WhyRevoked, rec, w.At, w.Recorded)
+	g.stop(t, state.Mode(t.call.Server) == policy.Enforce, rec, w.At, w.Recorded)
 }
 
 // StopCovered stops the running requests whose token an event covers.

@@ -32,7 +32,7 @@ func TestA10RevokedTokenStopsTheCall(t *testing.T) {
 	c := e.long(token)
 	at := time.Now()
 	idp.revoked.Store("deploy-bot", true)
-	rec := e.mustStopFor(ci, c, at, 5*time.Second, "revoked")
+	rec := e.mustStop(ci, c, at, 5*time.Second)
 	if rec["cause"] != "token" || rec["reason"] != "token_revoked" || rec["source"] != "" {
 		t.Fatalf("%v", rec)
 	}

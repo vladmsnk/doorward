@@ -131,8 +131,9 @@ agents may stop another agent's request with the same id.
 
 ### Answering the agent
 
-`<why>` is `insufficient_authorization` for a patch and `revoked` for an
-event or a token, words shared with an MCP proposal for ended streams.
+`<why>` is `revoked` for a patch, an event and a token, in the sense of an
+MCP proposal for ended streams: a new token from the same grant is not
+expected to help, and the agent should not ask its user for more rights.
 
 | When | The agent gets |
 |---|---|

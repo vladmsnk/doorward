@@ -200,7 +200,7 @@ func TestWithdrawalStopsOnlyWhatLostItsRight(t *testing.T) {
 				s.Connection != record.ConnClosed || s.Cancel != record.CancelSent || s.Answer != record.AnswerPartial || s.Messages != 3 {
 				t.Errorf("record %+v", s)
 			}
-			if got != (Stopped{Why: WhyPatch, Attempt: v.Attempt, Seq: s.Seq}) {
+			if got != (Stopped{Why: WhyRevoked, Attempt: v.Attempt, Seq: s.Seq}) {
 				t.Errorf("the agent is told %+v, the record is %d", got, s.Seq)
 			}
 		})

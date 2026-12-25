@@ -149,7 +149,7 @@ wait
 state=$(build_state)
 echo "  the agent got: $(tail -n 2 demo-data/long-patch.txt)"
 echo "  the CI server says: $state"
-check "8a. anna's signed withdrawal stopped deploy-bot's running build" grep -q 'stopped (insufficient_authorization), record [0-9]' demo-data/long-patch.txt
+check "8a. anna's signed withdrawal stopped deploy-bot's running build" grep -q 'stopped (revoked), record [0-9]' demo-data/long-patch.txt
 check "8b. the CI server saw it and aborted the build" grep -q 'ABORTED' <<<"$state"
 out=$(call "$DEPLOY" "$(tool getJobs '{}')")
 check "8c. deploy-bot can do nothing new" grep -q 'denied_by_rule' <<<"$out"
