@@ -14,6 +14,10 @@ reads an exported journal (one record per line) and checks:
 | Members | A record has a member outside its kind's list, or lacks a required one. Members are read by exact name, never case-insensitively |
 | Rule set versions | A `patch` record's `rules_before` is not the version before it, or `rules_after` not the recomputed one |
 | Decisions | A `decision` names a rule set version that the patches before it never produced |
+| Schema | A record's `schema` is not the one of its kind: `2` for `stop` and `signal`, else `1` |
+| Stops (proposed) | The `attempt` is not of an earlier decision that was forwarded, and `allow` when the cause is a patch, unless an earlier `gap` admits to a missing record; the attempt was already `stopped`, or already `would_stop`, or `would_stop` more than 1 s after it was `stopped`; a value is outside its list; `would_stop` without `left_open`, or `stopped` with it; `ms` is not the time from `withdrawn` to `at`; `never_opened` with an answer or a cancel; messages with `answer` `none`; `messages` or `ms` is not a whole number; the cause is a patch and `reason` is not `not_allowed`, `identity_not_verified` or `denied_by_rule`, or `rule` is not one of an earlier patch in the last case and empty in the others; `stopped` for an attempt that has an `outcome` other than `unknown`, before or after |
+| Causes (proposed) | A `patch` cause whose `source` is not the digest of an earlier patch, or whose `rules` and `withdrawn` are not that patch's version and `ts`; an `event` cause whose `source` is not the `jti` of an earlier `signal`, whose `withdrawn` is more than 60 s after that signal's `ts` (another instance may accept an event again; earlier is honest, as the record can be late), or whose attempt was for a person other than the `subject` of a signal without a `session`; a `token` cause with a `source`; a `reason` that does not fit the cause |
+| Signals (proposed) | A `jti` accepted twice; neither session nor person named; a person without `before` |
 
 Every failure names the line. Exit status 0 when all pass, 1 otherwise.
 
@@ -24,4 +28,5 @@ really in force, not that each decision was right.
 ## Tests
 
 The same golden journals as `doorward verify`; each failure row produced
-by editing a copy.
+by editing a copy. A journal written before schema 2 gives the same
+result as before.

@@ -20,6 +20,7 @@ const (
 	OpResponse   = "rpc:response"
 	OpStream     = "rpc:stream"
 	OpSessionEnd = "rpc:session_end"
+	OpListen     = "rpc:subscriptions/listen"
 )
 
 type Kind int
@@ -39,8 +40,11 @@ type Message struct {
 	Method     string
 	Op         string
 	Protocol   bool
-	// ID is the request id as canonical JSON, for answering a refusal.
-	ID         []byte
+	// ID is the request id as canonical JSON, for finding its answer.
+	ID []byte
+	// SentID is the id with a number as the client wrote it, for messages
+	// that name the request: a long number has no exact canonical form.
+	SentID     []byte
 	Args       *canonical.Value
 	ArgsRecord *record.Args
 	ClientName string
@@ -112,6 +116,9 @@ func Read(httpMethod string, body []byte, tooLarge bool, h Headers) Message {
 		m.Kind = Notification
 	} else {
 		m.ID, _ = canonical.EncodeLossy(id)
+		if m.SentID = m.ID; id.Kind() == canonical.Number {
+			m.SentID = []byte(id.Text())
+		}
 	}
 	params := v.Get("params")
 	if params != nil && !params.IsObject() {

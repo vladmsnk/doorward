@@ -21,11 +21,17 @@ var schema string
 // across every doorward instance on one database.
 const journalLock = 0x646f6f72
 
-var ErrNotFound = errors.New("pg: not found")
+var ErrNotFound = fmt.Errorf("pg: %w", journal.ErrNotFound)
 
 type DB struct {
 	pool *pgxpool.Pool
+	// urgent has connections that no agent can keep busy.
+	urgent *DB
 }
+
+// urgentConns is more than its users take at once: the rule set, the
+// security events and the stop records, each one at a time.
+const urgentConns = 4
 
 // Open connects and creates the tables if they are missing.
 func Open(ctx context.Context, dsn string) (*DB, error) {
@@ -37,13 +43,25 @@ func Open(ctx context.Context, dsn string) (*DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("pg: %w", err)
 	}
-	db := &DB{pool: pool}
-	if err := db.migrate(ctx); err != nil {
+	own := cfg.Copy()
+	own.MaxConns, own.MinConns, own.MinIdleConns = urgentConns, 1, 0
+	urgent, err := pgxpool.NewWithConfig(ctx, own)
+	if err != nil {
 		pool.Close()
+		return nil, fmt.Errorf("pg: %w", err)
+	}
+	db := &DB{pool: pool, urgent: &DB{pool: urgent}}
+	if err := db.migrate(ctx); err != nil {
+		db.Close()
 		return nil, err
 	}
 	return db, nil
 }
+
+// Urgent is the same journal over connections of its own, for what a
+// withdrawal needs: however many calls wait to be recorded, it does not
+// wait behind them (W-3).
+func (db *DB) Urgent() *DB { return db.urgent }
 
 // ready reports whether every table and trigger exists, so a database in
 // use never sees DDL: a trigger change takes a lock that conflicts with
@@ -75,7 +93,16 @@ func (db *DB) migrate(ctx context.Context) error {
 	return tx.Commit(ctx)
 }
 
-func (db *DB) Close() { db.pool.Close() }
+func (db *DB) Close() {
+	db.pool.Close()
+	if db.urgent != nil {
+		db.urgent.Close()
+	}
+}
+
+// Reset gives up the connections made so far. When one of them hangs, as
+// after a failover, so may all the others.
+func (db *DB) Reset() { db.pool.Reset() }
 
 func (db *DB) Ping(ctx context.Context) error { return db.pool.Ping(ctx) }
 

@@ -38,6 +38,7 @@ services:
     environment:
       DOORWARD_DATABASE_URL: postgres://doorward:doorward@postgres:5432/doorward?sslmode=disable
       DOORWARD_CI_TOKEN: ci-secret
+      DOORWARD_IDP_SECRET: demo
       DOORWARD_UI_PASSWORD: demo
     volumes:
       - ./demo-data:/data

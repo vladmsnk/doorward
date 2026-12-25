@@ -38,6 +38,8 @@ var members = map[string][]string{
 	"trust":    {"keys"},
 	"catalog":  {"server", "tools"},
 	"gap":      {"missed", "from", "to"},
+	"stop":     {"attempt", "action", "cause", "source", "rules", "rule", "reason", "withdrawn", "at", "ms", "connection", "cancel", "answer", "messages"},
+	"signal":   {"jti", "issuer", "event", "session", "subject", "before", "sha256"},
 }
 
 func hasMembers(n *node, kind string) bool {
@@ -61,7 +63,17 @@ func hasMembers(n *node, kind string) bool {
 }
 
 type report struct {
-	Records, Patches, Decisions int64
+	Records, Patches, Decisions, Stops int64
+}
+
+// String leaves stops out when there are none, so that a journal of
+// before schema 2 gives the same output as ever.
+func (r report) String() string {
+	s := fmt.Sprintf("ok: %d records, %d patches, %d decisions", r.Records, r.Patches, r.Decisions)
+	if r.Stops > 0 {
+		s += fmt.Sprintf(", %d stops", r.Stops)
+	}
+	return s
 }
 
 func sum(parts ...[]byte) []byte {
@@ -86,6 +98,7 @@ func verify(r io.Reader, pinned map[string]key) (report, error) {
 		keys = pinned
 	}
 	attributable := map[int64]string{}
+	past := newHistory()
 	prev := strings.Repeat("0", 64)
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 1<<20), 16<<20)
@@ -104,8 +117,8 @@ func verify(r io.Reader, pinned map[string]key) (report, error) {
 		n := v.(*node)
 		kind := n.get("kind").text()
 		schema := n.get("schema").int()
-		if _, ok := members[kind]; !ok || schema != 1 || !hasMembers(n, kind) {
-			return fail("not a record of a known kind and schema 1 with its members")
+		if _, ok := members[kind]; !ok || schema != schemaOf(kind) || !hasMembers(n, kind) {
+			return fail("not a record of a known kind with its schema and members")
 		}
 		body, err := canonical(raw, "hash")
 		if err != nil || hex.EncodeToString(sum(body)) != n.get("hash").text() {
@@ -146,16 +159,33 @@ func verify(r io.Reader, pinned map[string]key) (report, error) {
 				return fail("rules_after is not the recomputed version")
 			}
 			versions[version] = true
+			past.patch(n)
 			rep.Patches++
 		case "decision":
 			if !versions[n.get("rules").text()] {
 				return fail("decision under a rule set version no patch produced")
 			}
 			actor := n.get("actor")
-			if n.get("reason").text() != "unauthenticated" && actor.get("grade").text() != "unknown" {
+			if r := n.get("reason").text(); r != "unauthenticated" && r != "token_revoked" && actor.get("grade").text() != "unknown" {
 				attributable[seq] = actor.get("agent").text()
 			}
+			past.decision(n)
 			rep.Decisions++
+		case "outcome":
+			if err := past.outcome(n); err != nil {
+				return fail("%v", err)
+			}
+		case "gap":
+			past.missed += n.get("missed").int()
+		case "signal":
+			if err := past.signal(n); err != nil {
+				return fail("%v", err)
+			}
+		case "stop":
+			if err := past.stop(n, versions); err != nil {
+				return fail("%v", err)
+			}
+			rep.Stops++
 		}
 	}
 	if err := sc.Err(); err != nil {
@@ -350,5 +380,5 @@ func main() {
 		fmt.Fprintln(os.Stderr, "doorward-verify:", err)
 		os.Exit(1)
 	}
-	fmt.Printf("ok: %d records, %d patches, %d decisions\n", rep.Records, rep.Patches, rep.Decisions)
+	fmt.Println(rep)
 }

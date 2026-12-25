@@ -229,11 +229,13 @@ func TestPinnedKeys(t *testing.T) {
 }
 
 func TestGuardianEvidenceMustBeAttributable(t *testing.T) {
-	lines := golden(t, "journal-patches.jsonl")
-	lines[1] = strings.Replace(lines[1], `"reason":"not_allowed"`, `"reason":"unauthenticated"`, 1)
-	lines = reseal(t, lines, 1)
-	if _, err := run(lines); err == nil || !strings.Contains(err.Error(), "line 7: guardian evidence 2") {
-		t.Fatalf("a guardian patch citing an unauthenticated call: %v", err)
+	for _, reason := range []string{"unauthenticated", "token_revoked"} {
+		lines := golden(t, "journal-patches.jsonl")
+		lines[1] = strings.Replace(lines[1], `"reason":"not_allowed"`, `"reason":"`+reason+`"`, 1)
+		lines = reseal(t, lines, 1)
+		if _, err := run(lines); err == nil || !strings.Contains(err.Error(), "line 7: guardian evidence 2") {
+			t.Fatalf("a guardian patch citing a call refused as %s: %v", reason, err)
+		}
 	}
 }
 
@@ -257,7 +259,7 @@ func TestMembersAreReadByExactName(t *testing.T) {
 }
 
 func FuzzVerify(f *testing.F) {
-	for _, l := range golden(f, "journal-patches.jsonl") {
+	for _, l := range append(golden(f, "journal-patches.jsonl"), golden(f, "journal-withdrawal.jsonl")...) {
 		f.Add([]byte(l))
 	}
 	f.Add([]byte(`{"a":1,"A":2,"ſ":[1e21,-0,"\u0001"]}`))

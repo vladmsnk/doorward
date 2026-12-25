@@ -35,6 +35,80 @@ Bearer` passes when:
 
 The checks are a pure function of the token, the key set and the time.
 
+## Withdrawn tokens (proposed)
+
+Off until configured. Both only refuse or stop; a token must still pass
+every check above (W-6).
+
+| Check | New call | Running request |
+|---|---|---|
+| Token introspection (RFC 7662): the provider is asked whether the token is active, an answer counts for 2 s | Not active: `401`, reason `token_revoked` | Asked every 2 s until 5 s before the token's `exp`; not active: stopped |
+| Security events (below) | Covered by an event: `401`, reason `token_revoked` | Stopped |
+
+"Not active" may also mean that the provider does not answer this client
+about this token; Keycloak wants the client in the token's audience.
+While the provider has called every token inactive, or does not answer,
+doorward says so in its log. A question that fails for one token changes
+nothing for the others.
+
+After `exp` an inactive answer no longer says whether access was
+withdrawn, so a running request is not asked about any more. The 5 s
+allow for clocks and for the answer's way: with a clock more than 5 s
+behind the provider's, an expiry looks like a withdrawal.
+
+An answer that did not arrive changes nothing for running requests. For
+new calls the last answer counts for 30 s (F-15).
+
+## Security events (proposed)
+
+A Shared Signals receiver that polls (RFC 8936), so doorward needs no
+open port. It reads the transmitter's metadata, uses the event stream its
+client has or creates one, and asks every second. Credentials are sent to
+the configured addresses and to the metadata's host only.
+
+An event is a signed token (RFC 8417). It is refused when:
+
+| Check | Refused when |
+|---|---|
+| Form, `alg`, `kid`, key type, signature | As above, with the same configured keys |
+| `typ` | Not `secevent+jwt` (or the same with `application/` in front) |
+| `iss` | Not the configured issuer exactly |
+| `aud` | Does not contain an audience the transmitter gave our event stream, also after its settings were read again |
+| `iat`, `jti` | Missing, `jti` longer than 512 bytes, or `iat` after now plus 60 s |
+| `exp`, `sub` | Present: a token of another kind |
+| `events` | Not exactly one |
+| Subject | `sub_id` names neither a session (`opaque`) nor a person of this issuer (`iss_sub`), or has a member the transmitter calls critical and doorward does not know |
+| Repeated | The `jti` was accepted before |
+
+A refused event stops nothing. It is logged, reported to the transmitter
+(one signed with an unknown `kid` only 2 min after the provider's keys
+could be read, so that a key change loses none), and not written to the journal, which holds nothing an
+unproven sender chose. Event types other than these are acknowledged and ignored:
+
+| Event | Covers |
+|---|---|
+| CAEP `session-revoked` naming a session | Every token whose `sid` is that session |
+| CAEP `session-revoked` naming only a person, or a person and the session `ALL` | That person's tokens issued at or before the event |
+| RISC `account-disabled`, `account-purged` | That person's tokens issued at or before the event |
+
+`ALL` is what Keycloak 26.8 sends when an administrator ends every
+session of a person. A token without `sid` belongs to no session doorward
+can name, so an event about a session does not cover it.
+
+The time of an event is its `event_timestamp` if that is not after `iat`,
+else `iat`. A token issued later is not affected. With events configured,
+a token without `iat` is refused: doorward could not tell whether an
+event covers it.
+
+An event takes effect at once, also when the journal can be neither read
+nor written. All events of a poll take effect before the first record is
+written, and the next poll does not wait more than 1 s for the records.
+Then the event is written as a `signal` record, and it is acknowledged
+only after that. Every instance reads the `signal` records: all of them
+before it serves its first request, new ones every second, also while the
+provider does not answer. So one instance that polls is enough and a
+restart forgets nothing.
+
 ## Discovery (RFC 9728)
 
 With an issuer configured, the gateway serves
@@ -50,4 +124,6 @@ Without an issuer, tokens are only read (`asserted`), never refused.
 
 One negative test per row of the verification table; actor fixtures for
 `act`, `client_id`, `azp` and a garbage token; the metadata document
-against RFC 9728 section 3.
+against RFC 9728 section 3. One negative test per row of the event table;
+a token whose `events` is an object, as an event token's is, refused as an
+access token.

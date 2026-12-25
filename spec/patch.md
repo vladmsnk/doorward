@@ -47,7 +47,7 @@ configured keys:
 | The key may sign its class | `class_not_allowed`, `guardian_widens` |
 | Its seq is not after the key's `retired_after` | `key_retired` |
 | Guardian key: `expires` at most `max_ttl` plus 1 min after the record's `ts` (R-8) | `expiry_required`, `ttl_too_long` |
-| Guardian key: evidence cites earlier decisions that are not `unauthenticated` nor grade `unknown`, and names every agent of its rules, none `"*"` (R-9) | `evidence_*`, `agent_not_in_evidence`, `wildcard_agent` |
+| Guardian key: evidence cites earlier decisions that are not `unauthenticated` or `token_revoked` nor grade `unknown`, and names every agent of its rules, none `"*"` (R-9) | `evidence_*`, `agent_not_in_evidence`, `wildcard_agent` |
 
 Otherwise the rule set does not load. Whoever can write to the database
 still needs a configured key, within its limits.
@@ -81,7 +81,8 @@ The checker is pure. A patch is refused with every code that applies:
 | `key_retired` | The key has `retired_after` set |
 | `expired` | `expires` is not after now |
 | `evidence_required`, `evidence_unknown` | Guardian without evidence, or a `seq` that is not a decision record |
-| `evidence_unverified` | Evidence refused for its token (`unauthenticated`) or with grade `unknown`; with an issuer configured, any evidence whose grade is not `verified` (T-7) |
+| `evidence_too_long` | Guardian with more than 1,000 `evidence` entries: each is read. A patch in the journal is not held to it |
+| `evidence_unverified` | Evidence refused for its token (`unauthenticated`, `token_revoked`) or with grade `unknown`; with an issuer configured, any evidence whose grade is not `verified` (T-7) |
 | `agent_not_in_evidence`, `wildcard_agent` | A guardian rule names an agent absent from its evidence, or `"*"` (R-9) |
 | `self_test_required`, `self_test_failed` | Guardian without a self-test, or a self-test call decided otherwise once the patch applies |
 | `revoke_unknown`, `revoke_twice` | Revoke target is not an accepted `widen`, `narrow` or `observe` patch, or is already revoked. Settings change by a later `settings` patch |
@@ -104,7 +105,8 @@ from the `patch` records.
 2. Append a `patch` record with `rules_before` and `rules_after`, under
    the journal lock and only if no `patch` or `trust` record was appended
    since the rule set was last read; otherwise read it again and retry.
-3. Only then does the gateway use the new rule set.
+3. Only then does the gateway use the new rule set, and check the running
+   requests against it (withdrawal.md).
 
 ## Replay
 
@@ -113,6 +115,15 @@ the candidate rule set at the record's time and lists those whose effect
 changes, with agent, server, operation and object. It changes nothing.
 A call's object is known only when it was recorded, that is after its
 object argument was confirmed.
+
+## Drafts
+
+A draft is a payload for a person to review and sign; it changes nothing.
+`doorward patch withdraw --agent NAME` drafts one `narrow` patch without
+expiry: on every configured server, doorward's own included, a `deny` of
+`["*"]` without objects, which also ends streams (withdrawal.md). It says
+beside the draft: when no call by that name is recorded, which servers
+only observe, and which servers it covers.
 
 ## Tests
 

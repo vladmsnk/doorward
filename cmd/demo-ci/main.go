@@ -27,7 +27,7 @@ var tools = `[
  {"name":"createPipeline","description":"Create a new pipeline job with the provided script","inputSchema":{"type":"object","properties":{"jobName":{"type":"string"},"pipelineScript":{"type":"string"}},"required":["jobName","pipelineScript"]},"annotations":{"readOnlyHint":false,"destructiveHint":true}}
 ]`
 
-var jobs = []string{"run-tests", "deploy-staging", "deploy-prod"}
+var jobs = []string{"run-tests", "deploy-staging", "deploy-prod", longJob}
 
 func main() {
 	listen := flag.String("listen", ":9090", "listen address")
@@ -67,6 +67,10 @@ func main() {
 		case "tools/list":
 			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"tools":%s}}`, m.ID, tools)
 		case "tools/call":
+			if m.Params.Name == "triggerBuild" && m.Params.Arguments["jobFullName"] == longJob {
+				runLong(w, r, m.ID)
+				return
+			}
 			text := call(m.Params.Name, m.Params.Arguments)
 			out, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": map[string]any{"content": []any{map[string]any{"type": "text", "text": text}}}})
 			_, _ = w.Write(out)
@@ -85,6 +89,9 @@ func call(name string, args map[string]any) string {
 		b, _ := json.Marshal(jobs)
 		return string(b)
 	case "getJob", "getBuild":
+		if job == longJob {
+			return long.String()
+		}
 		return fmt.Sprintf(`{"fullName":%q,"lastBuild":{"number":%d,"result":"SUCCESS"}}`, job, queued.Load())
 	case "triggerBuild":
 		return fmt.Sprintf(`{"queued":%q,"queueId":%d}`, job, queued.Add(1))

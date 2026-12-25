@@ -28,6 +28,19 @@ func TestConfigRefuses(t *testing.T) {
 		"half an identity":  `{"public_url":"http://x","identity":{"issuer":"https://idp"}}`,
 		"bad proposal ttl":  `{"public_url":"http://x","proposal_ttl":"soon"}`,
 	}
+	const who = `"client_id":"d","client_secret_env":"E"`
+	for name, extra := range map[string]string{ //nolint:gosec // names of settings, no secrets
+		"token checks without an address":     `"introspection":{` + who + `}`,
+		"token checks without a client":       `"introspection":{"url":"https://idp/i","client_secret_env":"E"}`,
+		"token checks without a secret":       `"introspection":{"url":"https://idp/i","client_id":"d"}`,
+		"a secret in the configuration":       `"introspection":{"url":"https://idp/i",` + who + `,"client_secret":"s"}`,
+		"events without the metadata":         `"events":{"token_url":"https://idp/t",` + who + `}`,
+		"events without the token endpoint":   `"events":{"metadata_url":"https://idp/m",` + who + `}`,
+		"events without a client":             `"events":{"metadata_url":"https://idp/m","token_url":"https://idp/t"}`,
+		"events at an address that is a file": `"events":{"metadata_url":"file:///etc/passwd","token_url":"https://idp/t",` + who + `}`,
+	} {
+		cases[name] = `{"public_url":"http://x","identity":{"issuer":"https://idp","jwks_url":"https://idp/k",` + extra + `}}`
+	}
 	for name, body := range cases {
 		if _, err := loadConfig(writeConfig(t, body)); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -49,5 +62,11 @@ func TestConfigDefaults(t *testing.T) {
 	}
 	if strings.Join(c.serverNames(), ",") != "doorward,ci" {
 		t.Fatal(c.serverNames())
+	}
+	c, err = loadConfig(writeConfig(t, `{"public_url":"http://x","identity":{"issuer":"https://idp","jwks_url":"https://idp/k",
+	 "introspection":{"url":"https://idp/i","client_id":"d","client_secret_env":"E"},
+	 "events":{"metadata_url":"https://idp/m","token_url":"https://idp/t","client_id":"d","client_secret_env":"E"}}}`))
+	if err != nil || c.Identity.Events == nil || c.Identity.Introspection == nil {
+		t.Fatalf("%+v %v", c, err)
 	}
 }

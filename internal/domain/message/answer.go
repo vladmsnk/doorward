@@ -10,7 +10,8 @@ import (
 // Answer finds the JSON-RPC response to the request with id in an answer
 // body, plain JSON or a server-sent event stream. It returns the response
 // and whether it reports an error (a JSON-RPC error or a tool result with
-// isError).
+// isError). Requests of the tool server's own number independently and may
+// have the same id.
 func Answer(body []byte, eventStream bool, id []byte) (msg []byte, isError, found bool) {
 	candidates := [][]byte{body}
 	if eventStream {
@@ -18,7 +19,7 @@ func Answer(body []byte, eventStream bool, id []byte) (msg []byte, isError, foun
 	}
 	for _, c := range candidates {
 		v, err := canonical.Parse(c)
-		if err != nil || !v.IsObject() || v.Get("id") == nil {
+		if err != nil || !v.IsObject() || v.Get("id") == nil || v.Get("method") != nil || (v.Get("result") == nil && v.Get("error") == nil) {
 			continue
 		}
 		got, err := canonical.EncodeLossy(v.Get("id"))

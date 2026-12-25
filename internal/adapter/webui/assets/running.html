@@ -1,0 +1,15 @@
+{{define "content"}}
+<h1>Running now</h1>
+<p class="note">What this instance has forwarded and not answered yet, oldest first; another instance shows its own on its own page. To stop all work of an agent, draft a patch with <code>doorward patch withdraw --agent NAME</code>, sign it and submit it.</p>
+<table>
+<thead><tr><th class="n">Record</th><th>Agent</th><th>For</th><th>Server</th><th>Operation</th><th>Object</th><th>Started</th><th>Running</th><th class="n">Messages passed on</th></tr></thead>
+<tbody>
+{{range .Running}}<tr>
+<td class="n">{{if .Seq}}<a href="/record/{{.Seq}}">{{.Seq}}</a>{{else}}<em>not written</em>{{end}}</td>
+<td>{{if .Actor.Agent}}{{.Actor.Agent}}{{else}}<em>unknown</em>{{end}} <span class="grade">{{.Actor.Grade}}</span></td><td>{{.Actor.Principal}}</td>
+<td>{{.Server}}</td><td><code>{{.Op}}</code></td><td>{{.Object}}</td><td>{{.Started.UTC.Format "2006-01-02 15:04:05 UTC"}}</td><td>{{.For}}</td>
+<td class="n">{{if .Answering}}{{.Messages}}{{else}}no answer yet{{end}}{{if .Waiting}}, no open connection{{end}}</td>
+</tr>{{else}}<tr><td colspan="9">Nothing is running.</td></tr>{{end}}
+</tbody>
+</table>
+{{end}}

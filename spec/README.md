@@ -18,6 +18,7 @@ disagree, the spec wins until it is changed.
 | [patch.md](patch.md) | Patches: format, classes, signature, checks, rule set version |
 | [guardian.md](guardian.md) | The guardian: detectors, proposals, the doorward tool server |
 | [gateway.md](gateway.md) | The gateway: forwarding, refusals, credentials |
+| [withdrawal.md](withdrawal.md) | What happens to running requests when access is withdrawn (proposed) |
 | [verifier.md](verifier.md) | The independent verifier |
 | [audit-ui.md](audit-ui.md) | The pages a person reads and signs on |
 
@@ -32,4 +33,6 @@ disagree, the spec wins until it is changed.
 
 Rewritten on 26 Nov 2026 for the plan in [docs/ROADMAP.md](../docs/ROADMAP.md).
 The R invariants were accepted by the maintainer that day. Items marked
-**proposed** wait for the maintainer. No outside review yet.
+**proposed** wait for the maintainer. On 24 Dec 2026 the withdrawal
+specification and W-1 to W-6 were added, all proposed. No outside review
+yet.

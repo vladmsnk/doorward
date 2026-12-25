@@ -54,6 +54,9 @@ type Config struct {
 	ProposalTTL time.Duration
 	// RequireVerified: an issuer is configured; evidence must be verified.
 	RequireVerified bool
+	// Decisions is where past decisions are read, which may take long. Nil
+	// means where the patches are.
+	Decisions *journal.Journal
 }
 
 type Rules struct {
@@ -73,6 +76,13 @@ type Rules struct {
 	lastSeq   int64
 	servers   map[string]bool
 	failed    atomic.Pointer[error]
+	// asked is when a refresh under way began, 0 when none is.
+	asked atomic.Int64
+
+	// tellMu keeps the announcements in the order of the patches.
+	tellMu  sync.Mutex
+	changed func([]policy.Change)
+	untold  []policy.Change
 }
 
 var ErrJournal = errors.New("rules: a patch record does not verify")
@@ -82,6 +92,9 @@ var ErrJournal = errors.New("rules: a patch record does not verify")
 func Load(ctx context.Context, j *journal.Journal, cat *catalog.Catalog, props Proposals, cfg Config, now func() time.Time) (*Rules, error) {
 	r := &Rules{j: j, cat: cat, props: props, now: now, cfg: cfg,
 		keys: map[string]patch.Key{}, accepted: map[string]string{}, revoked: map[string]bool{}, servers: map[string]bool{}}
+	if cfg.Decisions == nil {
+		r.cfg.Decisions = j
+	}
 	for _, s := range cfg.Servers {
 		r.servers[s] = true
 	}
@@ -111,11 +124,36 @@ func sameTrust(a, b []record.TrustKey) bool {
 	return string(x) == string(y)
 }
 
+// OnChange sets what is told about every accepted patch from now on, in
+// order; patches read at once are told at once. fn runs before Submit or
+// Refresh returns but with no lock of the rule set held: a patch may stop
+// the very call that submits it.
+func (r *Rules) OnChange(fn func([]policy.Change)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.changed, r.untold = fn, nil
+}
+
+func (r *Rules) tell() {
+	r.tellMu.Lock()
+	defer r.tellMu.Unlock()
+	r.mu.Lock()
+	changes, fn := r.untold, r.changed
+	r.untold = nil
+	r.mu.Unlock()
+	if fn != nil && len(changes) > 0 {
+		fn(changes)
+	}
+}
+
 func (r *Rules) Current() *policy.State { return r.state.Load() }
 
 // Refresh reads patch and trust records another instance appended. Until
 // a refresh succeeds again, Err returns its error.
 func (r *Rules) Refresh(ctx context.Context) error {
+	defer r.tell()
+	r.asked.CompareAndSwap(0, r.now().UnixNano())
+	defer r.asked.Store(0)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	err := r.refresh(ctx)
@@ -133,8 +171,16 @@ func (r *Rules) Err() error {
 	if p := r.failed.Load(); p != nil {
 		return *p
 	}
+	if at := r.asked.Load(); at != 0 && r.now().Sub(time.Unix(0, at)) > tooSlow {
+		return ErrSlow
+	}
 	return nil
 }
+
+// tooSlow is when a refresh that has not ended counts as failed (F-13).
+const tooSlow = 3 * time.Second
+
+var ErrSlow = errors.New("rules: the rule set refresh takes too long")
 
 func (r *Rules) refresh(ctx context.Context) error {
 	return r.j.Scan(ctx, r.lastSeq, []string{record.KindTrust, record.KindPatch}, func(line []byte) error {
@@ -156,7 +202,9 @@ func (r *Rules) refresh(ctx context.Context) error {
 			if err := record.DecodeAs(line, &pr); err != nil {
 				return err
 			}
-			if err := r.replayRecord(ctx, pr); err != nil {
+			if err := r.replayRecord(ctx, pr); errors.Is(err, errUnread) {
+				return err
+			} else if err != nil {
 				return fmt.Errorf("%w: record %d: %w", ErrJournal, h.Seq, err)
 			}
 		}
@@ -178,11 +226,13 @@ func (r *Rules) replayRecord(ctx context.Context, pr record.Patch) error {
 	if err != nil {
 		return errors.New("ts is not a record time")
 	}
+	found, err := evidence(ctx, r.j, p, r.keys[kid].Role)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errUnread, err)
+	}
 	before := func(seq int64) (record.Decision, bool) {
-		if seq >= pr.Seq {
-			return record.Decision{}, false
-		}
-		return r.evidence(ctx, seq)
+		d, ok := found[seq]
+		return d, ok && seq < pr.Seq
 	}
 	if codes := patch.Recheck(p, r.keys[kid], pr.Seq, at, before); len(codes) > 0 {
 		return fmt.Errorf("key %s may not have signed it: %s", kid, strings.Join(codes, ", "))
@@ -195,16 +245,17 @@ func (r *Rules) replayRecord(ctx context.Context, pr record.Patch) error {
 	if next.Version != pr.RulesAfter {
 		return errors.New("rules_after is not the recomputed version")
 	}
-	r.accept(p, pr.Digest, next)
+	r.accept(p, pr.Digest, next, at)
 	return nil
 }
 
-func (r *Rules) accept(p patch.Patch, digest string, next *policy.State) {
+func (r *Rules) accept(p patch.Patch, digest string, next *policy.State, at time.Time) {
 	r.accepted[digest] = p.Class
 	if p.Class == patch.Revoke {
 		r.revoked[p.Revoke] = true
 	}
 	r.state.Store(next)
+	r.untold = append(r.untold, policy.Change{State: next, Patch: digest, At: at})
 }
 
 // Tier gives an operation's tier under a rule set.
@@ -213,21 +264,57 @@ func (r *Rules) Tier(s *policy.State, server, op string) string {
 	return tier
 }
 
-func (r *Rules) context(ctx context.Context) patch.Context {
+func (r *Rules) context(found map[int64]record.Decision) patch.Context {
 	return patch.Context{
 		State: r.Current(), Accepted: maps.Clone(r.accepted), Revoked: maps.Clone(r.revoked), Servers: r.servers,
-		Evidence: func(seq int64) (record.Decision, bool) { return r.evidence(ctx, seq) },
+		Evidence: func(seq int64) (record.Decision, bool) { d, ok := found[seq]; return d, ok },
 		Tier:     r.Tier, ProposalTTL: r.cfg.ProposalTTL, Now: r.now(), RequireVerified: r.cfg.RequireVerified,
 	}
 }
 
-func (r *Rules) evidence(ctx context.Context, seq int64) (record.Decision, bool) {
-	line, err := r.j.Get(ctx, seq)
-	var d record.Decision
-	if err != nil || record.DecodeAs(line, &d) != nil {
-		return d, false
+var errUnread = errors.New("rules: the evidence of a patch could not be read")
+
+// evidence reads the decisions a patch names, once each, if the role of
+// its key needs them.
+func evidence(ctx context.Context, j *journal.Journal, p patch.Patch, role string) (map[int64]record.Decision, error) {
+	found := map[int64]record.Decision{}
+	if role != patch.RoleGuardian {
+		return found, nil
 	}
-	return d, true
+	asked := map[int64]bool{}
+	for _, seq := range p.Evidence {
+		if asked[seq] {
+			continue
+		}
+		asked[seq] = true
+		line, err := j.Get(ctx, seq)
+		if errors.Is(err, journal.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		var d record.Decision
+		if record.DecodeAs(line, &d) == nil {
+			found[seq] = d
+		}
+	}
+	return found, nil
+}
+
+// evidenceOf reads the evidence of a patch that is still to be checked.
+// Records do not change, so this needs no lock, and a withdrawal does not
+// wait for it.
+func (r *Rules) evidenceOf(ctx context.Context, jws string) (map[int64]record.Decision, error) {
+	payload, kid, err := patch.Open(jws, r.keys)
+	if err != nil {
+		return nil, nil //nolint:nilerr // submit says why it is refused
+	}
+	p, err := patch.Parse(payload)
+	if err != nil || len(p.Evidence) > patch.MaxEvidence {
+		return nil, nil //nolint:nilerr // as above
+	}
+	return evidence(ctx, r.cfg.Decisions, p, r.keys[kid].Role)
 }
 
 type Result struct {
@@ -245,13 +332,32 @@ var openCodes = map[error]string{patch.ErrSignature: patch.CodeBadSignature, pat
 
 // Submit checks a signed patch and, when it passes, records and applies it.
 func (r *Rules) Submit(ctx context.Context, jws string) (Result, error) {
+	// No refresh can begin while this holds the lock.
+	ctx, cancel := context.WithTimeout(ctx, submitTime)
+	defer cancel()
+	found, err := r.evidenceOf(ctx, jws)
+	if err != nil {
+		return Result{}, err
+	}
+	res, err := r.accepting(ctx, jws, found)
+	// The proposal waits: requests run on until this was told (W-3).
+	r.tell()
+	if err == nil && res.Status == StatusAccepted && r.props != nil {
+		if _, err := r.props.Get(ctx, res.Digest); err == nil {
+			_ = r.props.SetStatus(ctx, res.Digest, StatusAccepted)
+		}
+	}
+	return res, err
+}
+
+func (r *Rules) accepting(ctx context.Context, jws string, found map[int64]record.Decision) (Result, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for attempt := 0; ; attempt++ {
 		if err := r.refresh(ctx); err != nil {
 			return Result{}, err
 		}
-		res, err := r.submit(ctx, jws)
+		res, err := r.submit(ctx, jws, found)
 		if !errors.Is(err, journal.ErrConflict) || attempt == submitAttempts-1 {
 			return res, err
 		}
@@ -261,7 +367,10 @@ func (r *Rules) Submit(ctx context.Context, jws string) (Result, error) {
 	}
 }
 
-const submitAttempts = 8
+const (
+	submitAttempts = 8
+	submitTime     = 10 * time.Second
+)
 
 // backoff waits a random time up to 10 ms doubled per attempt, so that
 // instances racing to append a patch do not retry in step.
@@ -280,7 +389,7 @@ func backoff(ctx context.Context, attempt int) error {
 // submit appends the patch record only if no patch or trust record was
 // appended since the last refresh, so rules_before is the version in
 // force for every instance (R-6).
-func (r *Rules) submit(ctx context.Context, jws string) (Result, error) {
+func (r *Rules) submit(ctx context.Context, jws string, found map[int64]record.Decision) (Result, error) {
 	payload, kid, err := patch.Open(jws, r.keys)
 	if err != nil {
 		for e, code := range openCodes {
@@ -299,7 +408,7 @@ func (r *Rules) submit(ctx context.Context, jws string) (Result, error) {
 		return refused(digest, CodeAlreadyAccepted), nil
 	}
 	key := r.keys[kid]
-	if codes := patch.Check(p, digest, &key, r.context(ctx)); len(codes) > 0 {
+	if codes := patch.Check(p, digest, &key, r.context(found)); len(codes) > 0 {
 		return refused(digest, codes...), nil
 	}
 	before := r.Current()
@@ -308,13 +417,9 @@ func (r *Rules) submit(ctx context.Context, jws string) (Result, error) {
 	if err := r.j.AppendUnless(ctx, []string{record.KindPatch, record.KindTrust}, r.lastSeq, rec); err != nil {
 		return Result{}, err
 	}
-	r.accept(p, digest, next)
+	at, _ := time.Parse(record.TimeLayout, rec.TS)
+	r.accept(p, digest, next, at)
 	r.lastSeq = rec.Seq
-	if r.props != nil {
-		if _, err := r.props.Get(ctx, digest); err == nil {
-			_ = r.props.SetStatus(ctx, digest, StatusAccepted)
-		}
-	}
 	return Result{Status: StatusAccepted, Digest: digest, Seq: rec.Seq}, nil
 }
 
@@ -340,8 +445,16 @@ func (r *Rules) Propose(ctx context.Context, payload []byte, proposer string) (R
 	if err != nil {
 		return refused(digest, parseCode(err)), nil
 	}
+	var found map[int64]record.Decision
+	if len(p.Evidence) <= patch.MaxEvidence {
+		limited, cancel := context.WithTimeout(ctx, submitTime)
+		defer cancel()
+		if found, err = evidence(limited, r.cfg.Decisions, p, patch.RoleGuardian); err != nil {
+			return Result{}, err
+		}
+	}
 	r.mu.Lock()
-	codes := patch.Check(p, digest, nil, r.context(ctx))
+	codes := patch.Check(p, digest, nil, r.context(found))
 	if _, ok := r.accepted[digest]; ok {
 		codes = append(codes, CodeAlreadyAccepted)
 	}
@@ -370,7 +483,7 @@ func (r *Rules) Replay(ctx context.Context, payload []byte, since time.Time) ([]
 	before := r.Current()
 	after := patch.Apply(before, p, patch.Digest(payload))
 	var recs []record.Decision
-	err = r.j.Scan(ctx, 0, []string{record.KindDecision}, func(line []byte) error {
+	err = r.cfg.Decisions.Scan(ctx, 0, []string{record.KindDecision}, func(line []byte) error {
 		var d record.Decision
 		if err := record.DecodeAs(line, &d); err != nil {
 			return err

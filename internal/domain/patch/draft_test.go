@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/vladmsnk/doorward/internal/domain/catalog"
+	"github.com/vladmsnk/doorward/internal/domain/identity"
 	"github.com/vladmsnk/doorward/internal/domain/policy"
 	"github.com/vladmsnk/doorward/internal/domain/record"
 )
@@ -50,5 +51,29 @@ func TestBaseline(t *testing.T) {
 	}
 	if _, err := Parse(b); err != nil {
 		t.Fatalf("the draft is not a valid patch: %v", err)
+	}
+}
+
+func TestWithdraw(t *testing.T) {
+	now := time.Date(2026, 11, 26, 0, 0, 0, 0, time.UTC)
+	p := Withdraw("deploy-bot", []string{"doorward", "ci"}, now)
+	if err := p.validate(); err != nil || p.Class != Narrow || p.Expires != "" || len(p.Rules) != 2 {
+		t.Fatalf("%v %+v", err, p)
+	}
+	s := &policy.State{Modes: map[string]string{"ci": policy.Enforce}}
+	for _, r := range append([]policy.Rule{{Agent: policy.Any, Server: "ci", Ops: []string{policy.Any}, Effect: policy.Allow}}, p.Rules...) {
+		s.Rules = append(s.Rules, policy.Active{Rule: r})
+	}
+	for _, x := range []struct {
+		agent, op, tier, want string
+	}{
+		{"deploy-bot", "getJobs", catalog.Read, policy.Deny},
+		{"deploy-bot", "rpc:stream", catalog.Protocol, policy.Deny},
+		{"deploy-bot", "rpc:tools/list", catalog.Protocol, policy.Allow},
+		{"report-bot", "getJobs", catalog.Read, policy.Allow},
+	} {
+		if d := policy.Decide(policy.Call{Agent: x.agent, Server: "ci", Op: x.op, Tier: x.tier, Readable: true, ArgsExact: true, Grade: identity.GradeVerified}, s, now); d.Effect != x.want {
+			t.Errorf("%s %s: %+v", x.agent, x.op, d)
+		}
 	}
 }

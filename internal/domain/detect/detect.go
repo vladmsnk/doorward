@@ -52,7 +52,7 @@ func (f Finding) Key() string { return f.Agent + "\x00" + f.Server + "\x00" + f.
 // Attributable reports whether a record's agent may be acted on: a call
 // refused for its token names whatever agent the token claimed (T-7).
 func Attributable(d record.Decision) bool {
-	return d.Reason != "unauthenticated" && d.Actor.Grade != "unknown"
+	return d.Authenticated() && d.Actor.Grade != "unknown"
 }
 
 type entry struct {
@@ -66,7 +66,7 @@ func Find(recs []record.Decision, s *policy.State, now time.Time, c Config, cove
 	var es []entry
 	for _, d := range recs {
 		at, err := time.Parse(record.TimeLayout, d.TS)
-		if err != nil || d.Tier == catalog.Protocol || !d.Readable || d.Actor.Agent == "" || !Attributable(d) {
+		if err != nil || d.Tier == catalog.Protocol || !d.Readable || d.Actor.Agent == "" || !Attributable(d) || !d.AboutTheCall() {
 			continue
 		}
 		es = append(es, entry{d, at})

@@ -10,6 +10,7 @@ says what breaks without it.
 | TLS | Terminate HTTPS in front of the gateway port; set `public_url` to the HTTPS URL | Tokens travel in clear; RFC 9728 metadata points at the wrong place |
 | Identity provider | Register doorward as a resource (audience `public_url` + `/mcp/<server>`, RFC 8707); give each agent its own client; set `identity` | Grades stay `asserted`; enforce mode denies every call (`identity_not_verified`) |
 | Upstream credential | Move the tool server's token from the agents to doorward (`credential_env`) | Agents keep a way around the gateway (T-2) |
+| Clocks | Keep doorward's clock within 5 s of the identity provider's (NTP) | A token that expires looks withdrawn, and its call is stopped |
 | Network rule | Let only doorward reach the tool server | Same |
 | Catalog | Confirm each server's operations, from a profile where one exists | Every operation is critical; wildcard grants open nothing |
 | Grants | Sign a baseline before switching a server to enforce | Every call to it is refused |
@@ -31,9 +32,14 @@ says what breaks without it.
   database administrator cannot change, and check each export with
   `doorward-verify`. A rewrite of the whole table is caught only against
   an earlier export (T-9).
+- Each instance holds up to 4 connections for withdrawals, besides one
+  per CPU, but at least 4 (`pool_max_conns` in the URL), for everything
+  else.
 - Several instances may share one database: appends take one advisory
   lock, and each instance re-reads patches every 2 s (`/healthz` shows
-  the rule set version in force).
+  the rule set version in force). Send an MCP session to the instance it
+  began on: another one does not know its calls, so it cannot refuse the
+  rest of a stopped answer.
 
 ## Keys
 
@@ -55,6 +61,49 @@ says what breaks without it.
 - Verify exports with `doorward-verify --keys doorward.json export.jsonl`,
   so the check does not trust keys the journal brings itself.
 
+## Withdrawals at the identity provider
+
+Off until configured. Turn on both: each catches what the other misses.
+
+```json
+"identity": {"issuer": "https://login.example.com/realms/work", "jwks_url": "…",
+  "events": {"metadata_url": "https://login.example.com/realms/work/.well-known/ssf-configuration",
+             "token_url": "…/token", "client_id": "doorward", "client_secret_env": "IDP_SECRET"},
+  "introspection": {"url": "…/token/introspect", "client_id": "doorward", "client_secret_env": "IDP_SECRET"}}
+```
+
+| | `events` (Shared Signals, polled) | `introspection` (RFC 7662) |
+|---|---|---|
+| Asks | Every second, one request | About every running token every 2 s, and each new call's token (an answer counts for 2 s) |
+| Catches | Session ended, account disabled, account deleted | Whatever the provider answers "not active" for |
+| Needs | A provider that transmits Shared Signals; tokens with `sid` for events about one session, and with `iat` | An answer for tokens issued to other clients |
+| Provider unreachable for 30 s | Enforce mode refuses new calls; running ones go on | The same |
+| Open port | None | None |
+
+Keycloak (tested with 26.8.4):
+
+- Start it with `--features=ssf`; set the realm attribute
+  `ssf.transmitterEnabled` to `true`.
+- Client `doorward`: confidential, service account on, optional scopes
+  `ssf.read` and `ssf.manage`, attributes `ssf.enabled` = `true` and
+  `ssf.defaultSubjects` = `ALL`. With the default `NONE` it sends nothing
+  about anybody; doorward warns in its log.
+- Introspection answers "not active" for every token whose audience lacks
+  the asking client: add `doorward` to the audience of the agents' tokens.
+- One stream per client: give each doorward deployment its own client.
+  Instances that share a database share the stream.
+
+| Withdrawn in Keycloak 26.8.4 | Event | Introspection |
+|---|---|---|
+| The person logs out | Yes | Yes |
+| An administrator ends all sessions of a person | Yes | Yes |
+| An administrator disables or deletes the person | Yes | Yes |
+| An administrator ends one session | No | Yes |
+| The token is revoked | No | Yes |
+
+A withdrawal does not end a call that runs as an MCP task (`task` in
+`tools/call`): deny such operations if that is not acceptable.
+
 ## Pages
 
 - Without `DOORWARD_UI_PASSWORD` the pages listen only on loopback.
@@ -64,14 +113,29 @@ says what breaks without it.
 
 | Signal | Meaning |
 |---|---|
-| `/healthz` 503 | The journal is not accepting appends: observe mode forwards and counts a gap, enforce mode refuses calls |
+| `/healthz` 503 | The journal is not accepting appends: observe mode forwards and counts a gap, enforce mode refuses calls. Also while a `stop` or `signal` record waits to be written: restarting doorward then loses it |
 | `gap` records | Calls forwarded in observe mode while the journal was down |
 | `outcome` `unknown` | The upstream did not answer completely |
+| `stop` records | A running request lost its right; `doorward withdrawal` reports them by cause |
+| `cancel` `failed` in a `stop` record | The tool server did not take the cancel message; look there for work that went on |
+| Log: `token checks fail`, `security events fail` | The identity provider does not answer; after 30 s enforce mode refuses new calls (`503`, `provider_unreachable`) |
+| Log: `security event rejected` | An event failed a check; nothing was stopped for it |
 | Patch records signed by a guardian key | Narrowing the guardian applied itself |
 
 ## Limits to know
 
-- A patch takes effect on another instance within 2 s.
+- A patch takes effect on another instance within 2 s, and stops running
+  calls there within 3 s.
+- A signed `deny` of `["*"]` without objects also ends and refuses an
+  agent's streams (`GET`, `subscriptions/listen`). Patches signed before
+  this version gain that effect.
+- Stopping closes the connection and sends the cancel. A tool server may
+  ignore both.
+- A call whose agent hung up before the withdrawal: with MCP before
+  2026-07-28 it is still stopped, by the cancel; from 2026-07-28 on it
+  ended with its connection.
+- An answer fetched in parts (`Last-Event-ID`) is followed for an hour
+  after its last connection, by the instance that forwarded the call.
 - Replay knows a call's object only if the object argument was confirmed
   when the call was recorded.
 - Rules match exact agent, server, operation and object strings; there

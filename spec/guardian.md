@@ -26,7 +26,11 @@ must be configured) and a human-signed `widen` patch naming these tools.
 
 Pure functions of the decision records in a window and the rule set.
 Records of calls refused for their token, and records with grade
-`unknown`, are not counted: their agent is whatever a token claimed.
+`unknown`, are not counted: their agent is whatever a token claimed. Nor
+(proposed) are refusals that say nothing about the call: `rules_stale`,
+`provider_unreachable`, `resume_after_stop`, `too_many_unanswered`,
+`id_in_use`. An outage would otherwise propose a deny that ends the
+running calls of every agent that retries.
 Defaults: `burst_count` 30, `burst_window` 5 min, `burst_ratio` 10,
 `probe_count` 5, `ttl` 1 h. Protocol calls are not counted.
 

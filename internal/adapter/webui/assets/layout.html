@@ -11,6 +11,8 @@
   <strong>doorward</strong>
   <nav>
     <a href="/"{{if eq .Page "overview"}} aria-current="page"{{end}}>Overview</a>
+    <a href="/running"{{if eq .Page "running"}} aria-current="page"{{end}}>Running now</a>
+    <a href="/withdrawals"{{if eq .Page "withdrawals" "withdrawal"}} aria-current="page"{{end}}>Withdrawals</a>
     <a href="/calls"{{if eq .Page "calls"}} aria-current="page"{{end}}>Calls</a>
     <a href="/catalog"{{if eq .Page "catalog"}} aria-current="page"{{end}}>Catalog</a>
     <a href="/rules"{{if eq .Page "rules"}} aria-current="page"{{end}}>Rules</a>

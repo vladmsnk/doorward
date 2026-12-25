@@ -44,15 +44,20 @@ type Value struct {
 	boolean bool
 	str     string
 	num     float64
+	text    string
 	exact   bool
 	items   []*Value
 	members []Member
 }
 
-func (v *Value) Kind() Kind        { return v.kind }
-func (v *Value) Bool() bool        { return v.boolean }
-func (v *Value) Str() string       { return v.str }
-func (v *Value) Num() float64      { return v.num }
+func (v *Value) Kind() Kind   { return v.kind }
+func (v *Value) Bool() bool   { return v.boolean }
+func (v *Value) Str() string  { return v.str }
+func (v *Value) Num() float64 { return v.num }
+
+// Text is a number as it was written.
+func (v *Value) Text() string { return v.text }
+
 func (v *Value) Items() []*Value   { return v.items }
 func (v *Value) Members() []Member { return v.members }
 func (v *Value) IsString() bool    { return v.kind == String }
@@ -400,7 +405,7 @@ func (p *parser) number() (*Value, error) {
 	}
 	text := string(p.in[start:p.pos])
 	f, exact := parseExact(text)
-	return &Value{kind: Number, num: f, exact: exact}, nil
+	return &Value{kind: Number, num: f, text: text, exact: exact}, nil
 }
 
 func (p *parser) digits() bool {

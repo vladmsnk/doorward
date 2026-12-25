@@ -8,13 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/vladmsnk/doorward/internal/domain/canonical"
 )
-
-const Schema = 1
 
 const (
 	KindDecision = "decision"
@@ -23,7 +22,18 @@ const (
 	KindTrust    = "trust"
 	KindCatalog  = "catalog"
 	KindGap      = "gap"
+	KindStop     = "stop"
+	KindSignal   = "signal"
 )
+
+// schemaOf gives the one schema of each kind: a kind added later never
+// changes how an earlier one is written (I-12).
+func schemaOf(kind string) int {
+	if kind == KindStop || kind == KindSignal {
+		return 2
+	}
+	return 1
+}
 
 // Genesis is the prev of the first record.
 var Genesis = strings.Repeat("0", 64)
@@ -79,6 +89,47 @@ type Decision struct {
 	Watch      []string `json:"watch,omitempty"`
 }
 
+// Reasons of a decision about the token alone, before any rule.
+const (
+	ReasonUnauthenticated = "unauthenticated"
+	ReasonTokenRevoked    = "token_revoked"
+)
+
+// Authenticated is false for a call refused for its token: it may name an
+// agent that did not send it, and is evidence against nobody (T-7, T-19).
+func (d *Decision) Authenticated() bool {
+	return d.Reason != ReasonUnauthenticated && d.Reason != ReasonTokenRevoked
+}
+
+// Reasons of an enforced refusal that says nothing about the call.
+const (
+	// ReasonRulesStale: the rule set could not be refreshed, so a patch may
+	// be missing (F-13).
+	ReasonRulesStale = "rules_stale"
+	// ReasonUnreachable: nobody could say whether the token still stands
+	// (F-15).
+	ReasonUnreachable = "provider_unreachable"
+	// ReasonResume: the agent asked for the rest of an answer
+	// (Last-Event-ID) that was stopped.
+	ReasonResume = "resume_after_stop"
+	// ReasonUnanswered: the agent left too many calls without waiting for
+	// their answers.
+	ReasonUnanswered = "too_many_unanswered"
+	// ReasonIDInUse: a request with that id runs in the session.
+	ReasonIDInUse = "id_in_use"
+)
+
+var notAboutTheCall = []string{ReasonRulesStale, ReasonUnreachable, ReasonResume, ReasonUnanswered, ReasonIDInUse}
+
+// AboutTheCall is false for a call refused whatever it was, which any
+// agent may retry: no sign of misuse.
+func (d *Decision) AboutTheCall() bool {
+	return !slices.Contains(notAboutTheCall, d.Reason)
+}
+
+// StatusUnknown is the status of an outcome without a complete answer.
+const StatusUnknown = "unknown"
+
 type Outcome struct {
 	Head
 	Attempt string `json:"attempt"`
@@ -133,12 +184,71 @@ type Gap struct {
 	To     string `json:"to"`
 }
 
+// Values of a stop record's members (spec/record.md).
+const (
+	Stopped   = "stopped"
+	WouldStop = "would_stop"
+
+	CausePatch = "patch"
+	CauseEvent = "event"
+	CauseToken = "token"
+
+	ConnClosed      = "closed"
+	ConnNeverOpened = "never_opened"
+	ConnLeftOpen    = "left_open"
+	ConnNotOpen     = "not_open"
+
+	CancelSent      = "sent"
+	CancelFailed    = "failed"
+	CancelNotNeeded = "not_needed"
+
+	AnswerNone     = "none"
+	AnswerPartial  = "partial"
+	AnswerComplete = "complete"
+)
+
+// Stop says what doorward did to a running request that lost its right.
+// It never says what the tool server did (W-5).
+type Stop struct {
+	Head
+	Attempt    string `json:"attempt"`
+	Action     string `json:"action"`
+	Cause      string `json:"cause"`
+	Source     string `json:"source"`
+	Rules      string `json:"rules"`
+	Rule       string `json:"rule"`
+	Reason     string `json:"reason"`
+	Withdrawn  string `json:"withdrawn"`
+	At         string `json:"at"`
+	MS         int64  `json:"ms"`
+	Connection string `json:"connection"`
+	Cancel     string `json:"cancel"`
+	Answer     string `json:"answer"`
+	Messages   int64  `json:"messages"`
+}
+
+// Signal is an accepted security event from the identity provider. The
+// event itself is not kept: it may name a person in words, and a record
+// cannot be erased (I-11).
+type Signal struct {
+	Head
+	JTI     string `json:"jti"`
+	Issuer  string `json:"issuer"`
+	Event   string `json:"event"`
+	Session string `json:"session"`
+	Subject string `json:"subject"`
+	Before  string `json:"before"`
+	SHA256  string `json:"sha256"`
+}
+
 func (*Decision) kind() string { return KindDecision }
 func (*Outcome) kind() string  { return KindOutcome }
 func (*Patch) kind() string    { return KindPatch }
 func (*Trust) kind() string    { return KindTrust }
 func (*Catalog) kind() string  { return KindCatalog }
 func (*Gap) kind() string      { return KindGap }
+func (*Stop) kind() string     { return KindStop }
+func (*Signal) kind() string   { return KindSignal }
 
 // TimeLayout is the layout of a record's ts.
 const TimeLayout = "2006-01-02T15:04:05.000Z"
@@ -152,7 +262,7 @@ func Time(t time.Time) string {
 // its canonical line.
 func Seal(r Record, prevSeq int64, prevHash string, ts time.Time) ([]byte, error) {
 	h := r.head()
-	*h = Head{Schema: Schema, Seq: prevSeq + 1, Prev: prevHash, TS: Time(ts), Kind: r.kind()}
+	*h = Head{Schema: schemaOf(r.kind()), Seq: prevSeq + 1, Prev: prevHash, TS: Time(ts), Kind: r.kind()}
 	body, err := canonical.Marshal(r)
 	if err != nil {
 		return nil, fmt.Errorf("record: %w", err)
@@ -188,6 +298,8 @@ var members = map[string][]string{
 	KindTrust:    {"keys"},
 	KindCatalog:  {"server", "tools"},
 	KindGap:      {"missed", "from", "to"},
+	KindStop:     {"attempt", "action", "cause", "source", "rules", "rule", "reason", "withdrawn", "at", "ms", "connection", "cancel", "answer", "messages"},
+	KindSignal:   {"jti", "issuer", "event", "session", "subject", "before", "sha256"},
 }
 
 var headMembers = []string{"schema", "seq", "prev", "ts", "kind", "hash"}
@@ -218,7 +330,7 @@ func Decode(line []byte) (Head, error) {
 	if err := json.Unmarshal(line, &h); err != nil {
 		return Head{}, ErrMembers
 	}
-	if h.Schema != Schema {
+	if h.Schema != schemaOf(h.Kind) {
 		return Head{}, ErrMembers
 	}
 	without := v.Members()[:0:0]

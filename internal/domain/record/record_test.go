@@ -149,3 +149,43 @@ func TestPropertyAnyByteChangeFails(t *testing.T) {
 		}
 	}
 }
+
+func stopSample() *Stop {
+	return &Stop{Attempt: "00112233445566aa", Action: Stopped, Cause: CausePatch, Source: HashOf([]byte("p")), Rules: HashOf([]byte("v1")),
+		Rule: "aabbccddeeff/0", Reason: "denied_by_rule", Withdrawn: Time(t0), At: Time(t0.Add(4 * time.Millisecond)), MS: 4,
+		Connection: ConnClosed, Cancel: CancelSent, Answer: AnswerPartial, Messages: 3}
+}
+
+func TestEachKindHasOneSchema(t *testing.T) {
+	stop, err := Seal(stopSample(), 0, Genesis, t0)
+	if err != nil || !bytes.Contains(stop, []byte(`"schema":2`)) {
+		t.Fatalf("%v %s", err, stop)
+	}
+	gap, _ := Seal(&Gap{Missed: 1, From: "a", To: "b"}, 0, Genesis, t0)
+	if !bytes.Contains(gap, []byte(`"schema":1`)) {
+		t.Fatalf("a schema 1 kind changed its schema: %s", gap)
+	}
+	for name, line := range map[string][]byte{
+		"a stop as schema 1": bytes.Replace(stop, []byte(`"schema":2`), []byte(`"schema":1`), 1),
+		"a gap as schema 2":  bytes.Replace(gap, []byte(`"schema":1`), []byte(`"schema":2`), 1),
+	} {
+		if _, err := Decode(line); !errors.Is(err, ErrMembers) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestChangedOrRemovedStopIsCaught(t *testing.T) {
+	good := chainOf(t, []Record{&Gap{Missed: 1, From: "a", To: "b"}, stopSample(), &Outcome{Attempt: "00112233445566aa", Status: "unknown"}})
+	if err := verify(good); err != nil {
+		t.Fatal(err)
+	}
+	changed := append([][]byte{}, good...)
+	changed[1] = bytes.Replace(changed[1], []byte(`"cancel":"sent"`), []byte(`"cancel":"failed"`), 1)
+	if err := verify(changed); !errors.Is(err, ErrHash) {
+		t.Errorf("changed stop: %v", err)
+	}
+	if err := verify([][]byte{good[0], good[2]}); !errors.Is(err, ErrSeq) {
+		t.Errorf("removed stop: %v", err)
+	}
+}

@@ -35,11 +35,13 @@ func now() time.Time { return time.Now().UTC() }
 
 // app is everything serve and the commands share.
 type app struct {
-	cfg   *Config
-	db    *pg.DB
-	j     *journal.Journal
-	cat   *catalog.Catalog
-	rules *rules.Rules
+	cfg *Config
+	db  *pg.DB
+	j   *journal.Journal
+	// urgent is the journal for what a withdrawal needs.
+	urgent *journal.Journal
+	cat    *catalog.Catalog
+	rules  *rules.Rules
 }
 
 func open(ctx context.Context, cfg *Config) (*app, error) {
@@ -51,18 +53,18 @@ func open(ctx context.Context, cfg *Config) (*app, error) {
 	if err != nil {
 		return nil, err
 	}
-	j := journal.New(db, now)
+	j, urgent := journal.New(db, now), journal.New(db.Urgent(), now)
 	cat, err := catalog.Load(ctx, j)
 	if err != nil {
 		db.Close()
 		return nil, err
 	}
-	r, err := rules.Load(ctx, j, cat, db.Proposals(), rules.Config{Trust: cfg.trust(), Servers: cfg.serverNames(), ProposalTTL: cfg.proposalTTL(), RequireVerified: cfg.Identity != nil}, now)
+	r, err := rules.Load(ctx, urgent, cat, db.Proposals(), rules.Config{Decisions: j, Trust: cfg.trust(), Servers: cfg.serverNames(), ProposalTTL: cfg.proposalTTL(), RequireVerified: cfg.Identity != nil}, now)
 	if err != nil {
 		db.Close()
 		return nil, err
 	}
-	return &app{cfg: cfg, db: db, j: j, cat: cat, rules: r}, nil
+	return &app{cfg: cfg, db: db, j: j, urgent: urgent, cat: cat, rules: r}, nil
 }
 
 // serve runs the gateway and the pages. ready, if set, gets the address
@@ -75,13 +77,26 @@ func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[st
 	defer a.db.Close()
 	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, ResponseHeaderTimeout: 60 * time.Second, MaxIdleConnsPerHost: 64}}
 	var verifier gateway.Verifier
+	var keys *jwks.Verifier
 	issuer := ""
 	if cfg.Identity != nil {
 		issuer = cfg.Identity.Issuer
-		verifier = jwks.New(issuer, cfg.Identity.JWKSURL, func(s string) string { return httpgw.Resource(cfg.PublicURL, s) }, client, now)
+		keys = jwks.New(issuer, cfg.Identity.JWKSURL, func(s string) string { return httpgw.Resource(cfg.PublicURL, s) }, client, now)
+		verifier = keys
 	}
 	gw := gateway.New(a.j, a.cat, a.rules, verifier, now, newID)
+	gw.RecordStopsIn(a.urgent)
 	gw.AlwaysEnforce(ToolServer)
+	a.rules.OnChange(gw.RulesChanged)
+	flush := func() { flushStops(ctx, gw, log) }
+	// Once more at the end: waiting records are lost with the process.
+	defer flush()
+	defer every(2*time.Second, flush)()
+	stopAsking, err := a.askProvider(ctx, gw, keys, client, log)
+	if err != nil {
+		return err
+	}
+	defer stopAsking()
 	servers := map[string]httpgw.Server{}
 	for _, s := range cfg.Servers {
 		u, _ := url.Parse(s.Upstream)
@@ -103,7 +118,7 @@ func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[st
 	toolsURL, _ := url.Parse("http://" + toolsLn.Addr().String() + "/mcp")
 	servers[ToolServer] = httpgw.Server{Upstream: toolsURL, Internal: secret}
 	tools := toolserver.New(a.j, a.rules, a.db.Proposals(), cfg.proposalTTL(), now, secret, version)
-	pages, err := uiHandler(a, cfg.UIListen)
+	pages, err := uiHandler(a, gw, cfg.UIListen)
 	if err != nil {
 		return err
 	}
@@ -118,9 +133,62 @@ func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[st
 		{name: "tools", ln: toolsLn, handler: tools}}, ready)
 }
 
+// flushStops writes the stop records the journal did not take (F-14).
+func flushStops(ctx context.Context, gw *gateway.Gateway, log *slog.Logger) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if err := gw.Flush(ctx); err != nil {
+		log.Error("stop records wait for the journal", "count", gw.Unwritten(), "err", err)
+	}
+}
+
+const (
+	refreshEvery = 2 * time.Second
+	refreshTime  = 2 * time.Second
+)
+
+// refresh reads what other instances wrote. A database connection that
+// hangs must not hold it up, for withdrawals would go unseen (W-3): it is
+// given up, with all others, and a new one asked at once.
+func refresh(ctx context.Context, log *slog.Logger, what string, db *pg.DB, fn func(context.Context) error) {
+	var err error
+	for range 2 {
+		limited, cancel := context.WithTimeout(ctx, refreshTime)
+		err = fn(limited)
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) {
+			break
+		}
+		db.Reset()
+	}
+	if err != nil {
+		log.Error(what+" refresh failed", "err", err)
+	}
+}
+
+// every runs fn at each interval d until the returned function is called,
+// which waits for a run under way.
+func every(d time.Duration, fn func()) (stop func()) {
+	quit, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		tick := time.NewTicker(d)
+		defer tick.Stop()
+		for {
+			select {
+			case <-tick.C:
+				fn()
+			case <-quit:
+				return
+			}
+		}
+	}()
+	return func() { close(quit); <-done }
+}
+
 // uiHandler serves the pages. Without DOORWARD_UI_PASSWORD they are
 // served only on a loopback address (spec/audit-ui.md).
-func uiHandler(a *app, addr string) (http.Handler, error) {
+func uiHandler(a *app, gw *gateway.Gateway, addr string) (http.Handler, error) {
 	password := os.Getenv("DOORWARD_UI_PASSWORD")
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -129,7 +197,7 @@ func uiHandler(a *app, addr string) (http.Handler, error) {
 	if ip := net.ParseIP(host); password == "" && (ip == nil || !ip.IsLoopback()) && host != "localhost" {
 		return nil, fmt.Errorf("ui_listen %s is not a loopback address: set DOORWARD_UI_PASSWORD", addr)
 	}
-	return webui.New(audit.New(a.j, a.cat, a.rules, a.db.Proposals(), now), password)
+	return webui.New(audit.New(a.j, a.cat, a.rules, a.db.Proposals(), gw.Running, now), password)
 }
 
 type listener struct {
@@ -165,20 +233,16 @@ func run(ctx context.Context, log *slog.Logger, a *app, listeners []listener, re
 	if ready != nil {
 		ready(addrs)
 	}
-	tick := time.NewTicker(2 * time.Second)
-	defer tick.Stop()
+	// Both go on while the servers drain: a request that still runs can
+	// lose its right.
+	refreshing := context.WithoutCancel(ctx)
+	defer every(refreshEvery, func() { refresh(refreshing, log, "rule set", a.db.Urgent(), a.rules.Refresh) })()
+	defer every(refreshEvery, func() { refresh(refreshing, log, "catalog", a.db, a.cat.Refresh) })()
 	for {
 		select {
 		case err := <-errs:
 			if !errors.Is(err, http.ErrServerClosed) {
 				return err
-			}
-		case <-tick.C:
-			if err := a.rules.Refresh(ctx); err != nil {
-				log.Error("rule set refresh failed", "err", err)
-			}
-			if err := a.cat.Refresh(ctx); err != nil {
-				log.Error("catalog refresh failed", "err", err)
 			}
 		case <-ctx.Done():
 			shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)

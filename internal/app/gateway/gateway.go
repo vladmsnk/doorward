@@ -5,7 +5,6 @@ package gateway
 import (
 	"context"
 	"errors"
-	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -32,10 +31,6 @@ type Verifier interface {
 	Verify(ctx context.Context, server, token string) (identity.Claims, error)
 }
 
-// ReasonRulesStale: enforce mode refused a call because the rule set could
-// not be refreshed, so a patch may be missing (F-13).
-const ReasonRulesStale = "rules_stale"
-
 const (
 	appendDeadline = 2 * time.Second
 	maxSessions    = 10000
@@ -43,25 +38,38 @@ const (
 
 type Gateway struct {
 	j        *journal.Journal
+	stops    *journal.Journal
 	cat      *catalog.Catalog
 	rules    Rules
 	verifier Verifier
+	provider Provider
 	now      func() time.Time
 	newID    func() string
 
-	mu       sync.Mutex
-	gapMu    sync.Mutex
-	enforced map[string]bool
-	sessions map[string]string
-	order    []string
-	gap      record.Gap
+	running running
+
+	mu        sync.Mutex
+	gapMu     sync.Mutex
+	stopMu    sync.Mutex
+	known     *onceWritten         // under stopMu
+	asked     map[string]time.Time // by token, used by CheckTokens alone
+	enforced  map[string]bool
+	sessions  map[string]string
+	order     []string
+	gap       record.Gap
+	unwritten []unwritten
 }
 
 // New builds a gateway. verifier may be nil: tokens are then read, not
 // verified.
 func New(j *journal.Journal, cat *catalog.Catalog, rules Rules, verifier Verifier, now func() time.Time, newID func() string) *Gateway {
-	return &Gateway{j: j, cat: cat, rules: rules, verifier: verifier, now: now, newID: newID, sessions: map[string]string{}}
+	return &Gateway{j: j, stops: j, cat: cat, rules: rules, verifier: verifier, now: now, newID: newID, sessions: map[string]string{}, asked: map[string]time.Time{},
+		running: running{calls: map[string]*tracked{}, ids: map[requestID]*tracked{}, waiting: map[string]held{}}}
 }
+
+// RecordStopsIn sets the journal, the same one, for stops and signals: it
+// must not wait behind the records of calls (W-3).
+func (g *Gateway) RecordStopsIn(j *journal.Journal) { g.stops = j }
 
 // AlwaysEnforce puts servers in enforce mode whatever the rule set says,
 // as for doorward's own tool server, which shows the whole journal.
@@ -81,6 +89,9 @@ type Request struct {
 	Authorization string
 	UserAgent     string
 	SessionID     string
+	// Resume is set on a GET that names the last event it has, LastEvent.
+	Resume    bool
+	LastEvent string
 }
 
 // Verdict says what the adapter does next.
@@ -97,53 +108,91 @@ type Verdict struct {
 	Seq              int64
 	// Agent is the actor's agent, passed to doorward's own tool server.
 	Agent string
+	// Events takes the ids of the events the agent is given. Rest are the
+	// requests whose answer this one may carry on; RestSure when it does.
+	Events   *EventIDs
+	Rest     []Connection
+	RestSure bool
+
+	tracked *tracked
 }
 
 // Decide reads, attributes, decides and records one request.
 func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 	m := message.Read(r.HTTPMethod, r.Body, r.TooLarge, r.Headers)
-	state := g.rules.Current()
-	if g.enforced[r.Server] && state.Mode(r.Server) != policy.Enforce {
-		forced := *state
-		forced.Modes = maps.Clone(state.Modes)
-		forced.Modes[r.Server] = policy.Enforce
-		state = &forced
+	actor, claims, authErr := g.actor(ctx, r, m)
+	unreachable := errors.Is(authErr, ErrProviderUnreachable)
+	if unreachable {
+		authErr = nil
 	}
-	actor, authErr := g.actor(ctx, r, m)
+	seen, now := g.running.mark(), g.now()
+	state := g.stateFor(r.Server, g.rules.Current())
 	call := policy.Call{Agent: actor.Agent, Grade: actor.Grade, Server: r.Server, Op: m.Op, Readable: m.Readable,
 		ArgsExact: m.ArgsRecord == nil || m.ArgsRecord.Withheld == ""}
 	call.Tier, call.Object, call.HasObject, call.ObjectInvalid = g.tier(state, r.Server, m)
 	var d policy.Decision
 	if authErr != nil {
-		d = policy.Decision{Effect: policy.Deny, Reason: "unauthenticated", Enforced: state.Mode(r.Server) == policy.Enforce}
+		d = policy.Decision{Effect: policy.Deny, Reason: record.ReasonUnauthenticated, Enforced: state.Mode(r.Server) == policy.Enforce}
+		if errors.As(authErr, new(Withdrawn)) {
+			d.Reason = record.ReasonTokenRevoked
+		}
 		m.ArgsRecord = nil
 	} else {
-		d = policy.Decide(call, state, g.now())
+		d = policy.Decide(call, state, now)
+	}
+	t := &tracked{call: call, attempt: g.newID(), started: now, seen: seen, place: placeOf(r.Server, r.SessionID, identityOf(actor)), actor: actor,
+		token: identity.FromHeader(r.Authorization), claims: claims, answers: answers(m), events: &EventIDs{}}
+	t.id = requestID{r.Server, t.place.session, keyOf(string(m.ID))}
+	var sure bool
+	if r.Resume && d.Effect == policy.Allow {
+		var stopped bool
+		if t.rest, sure, stopped = g.running.restOf(t.place, r.LastEvent, now); stopped && d.Enforced {
+			d = policy.Decision{Effect: policy.Deny, Reason: record.ReasonResume, Enforced: true}
+		}
+	}
+	if d.Enforced && d.Effect == policy.Allow {
+		if t.owner = identityOf(actor); !m.Protocol && g.running.full(t.owner, now) {
+			d = policy.Decision{Effect: policy.Deny, Reason: record.ReasonUnanswered, Enforced: true}
+		}
 	}
 	stale := authErr == nil && d.Enforced && g.rules.Err() != nil
-	if stale {
-		d = policy.Decision{Effect: policy.Deny, Reason: ReasonRulesStale, Enforced: true}
+	unreachable = unreachable && d.Enforced
+	switch {
+	case stale:
+		d = policy.Decision{Effect: policy.Deny, Reason: record.ReasonRulesStale, Enforced: true}
+	case unreachable:
+		d = policy.Decision{Effect: policy.Deny, Reason: record.ReasonUnreachable, Enforced: true}
 	}
+	if d.Enforced && d.Effect == policy.Allow && !g.running.claim(t) {
+		d = policy.Decision{Effect: policy.Deny, Reason: record.ReasonIDInUse, Enforced: true}
+	}
+	t.allowed = d.Effect == policy.Allow
 	forward := authErr == nil && (!d.Enforced || d.Effect == policy.Allow)
 	rec := &record.Decision{
-		Attempt: g.newID(), Server: r.Server, Method: m.Method, Op: m.Op, Object: call.Object, Tier: call.Tier,
+		Attempt: t.attempt, Server: r.Server, Method: m.Method, Op: m.Op, Object: call.Object, Tier: call.Tier,
 		Readable: m.Readable, Unreadable: m.Unreadable, Actor: actor, Args: m.ArgsRecord, Rules: state.Version,
 		Effect: d.Effect, Rule: d.Rule, Reason: d.Reason, Enforced: d.Enforced, Forwarded: forward, Watch: d.Watch,
 	}
-	v := Verdict{Attempt: rec.Attempt, Message: m, Agent: actor.Agent}
-	if err := g.append(ctx, rec); err != nil {
+	v := Verdict{Attempt: rec.Attempt, Message: m, Agent: actor.Agent, Events: t.events, RestSure: sure, tracked: t}
+	for _, o := range t.rest {
+		v.Rest = append(v.Rest, o.conn)
+	}
+	if err := g.append(ctx, g.j, rec); err != nil {
 		if d.Enforced {
+			g.running.remove(t)
 			return Verdict{Status: 503, Body: []byte("doorward: journal unavailable\n"), Attempt: rec.Attempt, Message: m}
 		}
 		g.missed()
 	} else {
-		v.Seq = rec.Seq
+		v.Seq, t.seq = rec.Seq, rec.Seq
 	}
 	switch {
 	case authErr != nil:
 		v.Status, v.Unauthenticated = 401, true
 	case stale:
 		v.Status, v.Body = 503, []byte("doorward: rule set could not be refreshed\n")
+	case unreachable:
+		v.Status, v.Body = 503, []byte("doorward: identity provider does not answer\n")
 	case forward:
 		v.Forward = true
 		v.InjectCredential = d.Enforced
@@ -184,25 +233,27 @@ func (g *Gateway) tier(s *policy.State, server string, m message.Message) (tier,
 
 var errNoToken = errors.New("gateway: no bearer token")
 
-func (g *Gateway) actor(ctx context.Context, r Request, m message.Message) (record.Actor, error) {
+func (g *Gateway) actor(ctx context.Context, r Request, m message.Message) (record.Actor, identity.Claims, error) {
 	client := g.client(r, m)
 	tok := identity.FromHeader(r.Authorization)
 	if g.verifier != nil {
 		if tok == "" {
-			return record.Actor{Client: client, Grade: identity.GradeUnknown}, errNoToken
+			return record.Actor{Client: client, Grade: identity.GradeUnknown}, identity.Claims{}, errNoToken
 		}
 		c, err := g.verifier.Verify(ctx, r.Server, tok)
-		if err != nil {
-			unverified, _ := identity.ReadUnverified(tok)
-			a := identity.Actor(unverified, identity.GradeAsserted, client)
-			return a, err
+		if err == nil {
+			err = g.standing(ctx, tok, c)
 		}
-		return identity.Actor(c, identity.GradeVerified, client), nil
+		if err != nil && !errors.Is(err, ErrProviderUnreachable) {
+			unverified, _ := identity.ReadUnverified(tok)
+			return identity.Actor(unverified, identity.GradeAsserted, client), c, err
+		}
+		return identity.Actor(c, identity.GradeVerified, client), c, err
 	}
 	if c, ok := identity.ReadUnverified(tok); ok {
-		return identity.Actor(c, identity.GradeAsserted, client), nil
+		return identity.Actor(c, identity.GradeAsserted, client), c, nil
 	}
-	return record.Actor{Client: client, Grade: identity.GradeUnknown}, nil
+	return record.Actor{Client: client, Grade: identity.GradeUnknown}, identity.Claims{}, nil
 }
 
 func (g *Gateway) client(r Request, m message.Message) string {
@@ -220,20 +271,20 @@ func (g *Gateway) client(r Request, m message.Message) string {
 	return product
 }
 
-func (g *Gateway) append(ctx context.Context, r record.Record) error {
+func (g *Gateway) append(ctx context.Context, j *journal.Journal, r record.Record) error {
 	ctx, cancel := context.WithTimeout(ctx, appendDeadline)
 	defer cancel()
 	if g.Missed() > 0 {
-		if err := g.flushGap(ctx); err != nil {
+		if err := g.flushGap(ctx, j); err != nil {
 			return err
 		}
 	}
-	return g.j.Append(ctx, r)
+	return j.Append(ctx, r)
 }
 
 // flushGap writes the pending gap once: gapMu keeps two appends from both
 // writing it (I-5).
-func (g *Gateway) flushGap(ctx context.Context) error {
+func (g *Gateway) flushGap(ctx context.Context, j *journal.Journal) error {
 	g.gapMu.Lock()
 	defer g.gapMu.Unlock()
 	g.mu.Lock()
@@ -242,7 +293,7 @@ func (g *Gateway) flushGap(ctx context.Context) error {
 	if pending.Missed == 0 {
 		return nil
 	}
-	if err := g.j.Append(ctx, &record.Gap{Missed: pending.Missed, From: pending.From, To: pending.To}); err != nil {
+	if err := j.Append(ctx, &record.Gap{Missed: pending.Missed, From: pending.From, To: pending.To}); err != nil {
 		return err
 	}
 	g.mu.Lock()
@@ -274,11 +325,15 @@ type Outcome struct {
 	SessionID string
 	// ToolList is the JSON-RPC answer to a tools/list request, if read.
 	ToolList []byte
+	// Held is not 0 when the connection ended without the answer and the
+	// tool server may work on: the bytes the adapter keeps to cancel it.
+	Held int64
 }
 
 // Done records the outcome of a forwarded request and what it taught
 // about the server.
 func (g *Gateway) Done(ctx context.Context, server string, v Verdict, o Outcome) {
+	g.running.done(v.tracked, o.Held, g.now())
 	if v.Message.ClientName != "" && o.SessionID != "" {
 		g.remember(o.SessionID, v.Message.ClientName)
 	}
@@ -293,7 +348,7 @@ func (g *Gateway) Done(ctx context.Context, server string, v Verdict, o Outcome)
 		}
 	}
 	rec := &record.Outcome{Attempt: v.Attempt, Status: o.Status, HTTP: o.HTTP, MS: o.Elapsed.Milliseconds()}
-	if err := g.append(ctx, rec); err != nil {
+	if err := g.append(ctx, g.j, rec); err != nil {
 		g.missed()
 	}
 }

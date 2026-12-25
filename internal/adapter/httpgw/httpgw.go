@@ -7,16 +7,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/vladmsnk/doorward/internal/app/gateway"
 	"github.com/vladmsnk/doorward/internal/domain/identity"
 	"github.com/vladmsnk/doorward/internal/domain/message"
+	"github.com/vladmsnk/doorward/internal/domain/record"
 )
 
 // InternalHeader carries the secret that lets doorward's own tool server
@@ -88,7 +90,7 @@ func (h *Handler) metadata(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
-	if h.gw.Missed() > 0 || (h.cfg.Health != nil && h.cfg.Health(r.Context()) != nil) {
+	if h.gw.Missed() > 0 || h.gw.Unwritten() > 0 || (h.cfg.Health != nil && h.cfg.Health(r.Context()) != nil) {
 		http.Error(w, "journal unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -122,6 +124,9 @@ func (h *Handler) mcp(w http.ResponseWriter, r *http.Request) {
 		Headers:       headersOf(r.Header),
 		Authorization: r.Header.Get("Authorization"), UserAgent: r.UserAgent(),
 		SessionID: r.Header.Get("Mcp-Session-Id"),
+		Resume:    r.Method == http.MethodGet && len(r.Header.Values("Last-Event-Id")) > 0,
+		// Joined, several match no event that was given.
+		LastEvent: strings.Join(r.Header.Values("Last-Event-Id"), ", "),
 	}
 	v := h.gw.Decide(r.Context(), req)
 	if !v.Forward {
@@ -196,9 +201,11 @@ func copyHeaders(dst, src http.Header) {
 const maxInspect = 1 << 20
 
 func (h *Handler) forward(w http.ResponseWriter, r *http.Request, name string, srv Server, v gateway.Verdict, body io.Reader, known bool, length int64) {
-	target := *srv.Upstream
-	up, err := http.NewRequestWithContext(r.Context(), r.Method, target.String(), body)
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	up, err := http.NewRequestWithContext(ctx, r.Method, srv.Upstream.String(), body)
 	if err != nil {
+		h.gw.Done(r.Context(), name, v, gateway.Outcome{Status: "error"})
 		http.Error(w, "doorward: bad upstream", http.StatusBadGateway)
 		return
 	}
@@ -214,61 +221,84 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, name string, s
 		up.Header.Set(InternalHeader, srv.Internal)
 		up.Header.Set(AgentHeader, v.Agent)
 	}
+	c := newCall(w, cancel, v)
+	c.session = up.Header.Get("Mcp-Session-Id")
+	if cancellable(v.Message) {
+		c.closing = closingCancels(up.Header)
+		c.tell, c.keeps = canceller(h.cfg.Client, up, v.Message, c.where), sizeOf(v.Message, up.Header)
+	}
+	if c.tell != nil || r.Method == http.MethodGet {
+		// Whoever cannot read the event ids does not know the rest when
+		// it is asked for.
+		up.Header.Set("Accept-Encoding", "identity")
+	}
 	start := h.cfg.Now()
-	resp, err := h.cfg.Client.Do(up) //nolint:gosec // the URL is the configured upstream; a request cannot choose it (P-2)
+	out := gateway.Outcome{Status: record.StatusUnknown}
+	defer func() {
+		c.detach()
+		out.Elapsed = h.cfg.Now().Sub(start)
+		h.gw.Done(context.WithoutCancel(r.Context()), name, v, out)
+	}()
+	c.attach()
+	h.gw.Track(v, c)
+	if c.send() {
+		h.exchange(w, up, c, v, &out)
+	}
+	if !c.finish() {
+		out.Status = record.StatusUnknown
+		c.answer(w, c.why())
+	}
+	if held := c.held(); held > 0 {
+		out.Status, out.Held = record.StatusUnknown, held
+	}
+}
+
+// exchange sends the request, passes the answer on and notes the outcome.
+func (h *Handler) exchange(w http.ResponseWriter, up *http.Request, c *call, v gateway.Verdict, out *gateway.Outcome) {
+	var arrived atomic.Bool
+	trace := &httptrace.ClientTrace{WroteRequest: func(i httptrace.WroteRequestInfo) { arrived.Store(i.Err == nil) }}
+	resp, err := following(h.cfg.Client, c.moved).Do(up.WithContext(httptrace.WithClientTrace(up.Context(), trace)))
 	if err != nil {
-		http.Error(w, "doorward: upstream unreachable", http.StatusBadGateway)
-		h.gw.Done(context.WithoutCancel(r.Context()), name, v, gateway.Outcome{Status: "unknown", Elapsed: h.cfg.Now().Sub(start)})
+		if arrived.Load() {
+			c.breaks()
+		}
+		if c.finish() {
+			http.Error(w, "doorward: upstream unreachable", http.StatusBadGateway)
+		}
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()
-	copyHeaders(w.Header(), resp.Header)
-	w.WriteHeader(resp.StatusCode)
-	var seen bytes.Buffer
-	inspect := v.Message.Kind == message.Request && v.Message.ID != nil
-	complete := stream(w, resp.Body, &seen, inspect)
-	out := gateway.Outcome{Status: "ok", HTTP: resp.StatusCode, Elapsed: h.cfg.Now().Sub(start), SessionID: resp.Header.Get("Mcp-Session-Id")}
-	switch {
-	case !complete:
-		out.Status = "unknown"
-	case resp.StatusCode >= 400:
+	c.begin(resp)
+	seen := &bounded{}
+	complete := c.relay(w, resp, seen)
+	out.HTTP, out.SessionID = resp.StatusCode, resp.Header.Get("Mcp-Session-Id")
+	if !complete {
+		return
+	}
+	out.Status = "ok"
+	if resp.StatusCode >= 400 {
 		out.Status = "error"
-	case inspect:
-		sse := strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream")
-		if msg, isErr, found := message.Answer(seen.Bytes(), sse, v.Message.ID); found {
-			if isErr {
-				out.Status = "error"
-			} else if v.Message.Method == "tools/list" {
-				out.ToolList = msg
-			}
+		return
+	}
+	if v.Message.Kind != message.Request || v.Message.ID == nil {
+		return
+	}
+	sse := strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream")
+	if msg, isErr, found := message.Answer(seen.Bytes(), sse, v.Message.ID); found {
+		if isErr {
+			out.Status = "error"
+		} else if v.Message.Method == "tools/list" {
+			out.ToolList = msg
 		}
 	}
-	h.gw.Done(context.WithoutCancel(r.Context()), name, v, out)
 }
 
-// stream copies the answer as it arrives, flushing each chunk, and keeps
-// a bounded copy when asked.
-func stream(w http.ResponseWriter, src io.Reader, seen *bytes.Buffer, keep bool) bool {
-	flusher, _ := w.(http.Flusher)
-	buf := make([]byte, 32<<10)
-	for {
-		n, err := src.Read(buf)
-		if n > 0 {
-			if keep && seen.Len() < maxInspect {
-				seen.Write(buf[:min(n, maxInspect-seen.Len())])
-			}
-			if _, werr := w.Write(buf[:n]); werr != nil {
-				return false
-			}
-			if flusher != nil {
-				flusher.Flush()
-			}
-		}
-		if errors.Is(err, io.EOF) {
-			return true
-		}
-		if err != nil {
-			return false
-		}
+// bounded keeps the first maxInspect bytes written to it.
+type bounded struct{ bytes.Buffer }
+
+func (b *bounded) Write(p []byte) (int, error) {
+	if room := maxInspect - b.Len(); room > 0 {
+		b.Buffer.Write(p[:min(len(p), room)])
 	}
+	return len(p), nil
 }

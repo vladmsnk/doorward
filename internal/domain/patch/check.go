@@ -1,6 +1,7 @@
 package patch
 
 import (
+	"math"
 	"slices"
 	"time"
 
@@ -23,6 +24,7 @@ const (
 	CodeExpired           = "expired"
 	CodeEvidenceRequired  = "evidence_required"
 	CodeEvidenceUnknown   = "evidence_unknown"
+	CodeEvidenceTooLong   = "evidence_too_long"
 	CodeEvidenceUnproven  = "evidence_unverified"
 	CodeAgentNotEvidenced = "agent_not_in_evidence"
 	CodeWildcardAgent     = "wildcard_agent"
@@ -33,6 +35,10 @@ const (
 	CodeUnknownServer     = "unknown_server"
 	CodeKeyRetired        = "key_retired"
 )
+
+// MaxEvidence bounds the records a new patch may name: each is read. One
+// in the journal is not held to it.
+const MaxEvidence = 1000
 
 // Context is what the checker knows about the journal and configuration.
 type Context struct {
@@ -81,7 +87,7 @@ func Check(p Patch, digest string, signer *Key, c Context) []string {
 		if signer != nil {
 			maxTTL = signer.MaxTTL
 		}
-		checkGuardian(p, maxTTL, c.Now, c.Evidence, c.RequireVerified, add)
+		checkGuardian(p, maxTTL, c.Now, c.Evidence, MaxEvidence, c.RequireVerified, add)
 		if p.SelfTest == nil || len(p.SelfTest.Deny)+len(p.SelfTest.Allow) == 0 {
 			add(CodeSelfTestRequired)
 		}
@@ -136,7 +142,7 @@ func Recheck(p Patch, signer Key, seq int64, at time.Time, evidence func(seq int
 		add(CodeKeyRetired)
 	}
 	if signer.Role == RoleGuardian {
-		checkGuardian(p, signer.MaxTTL+RecordedLeeway, at, evidence, false, add)
+		checkGuardian(p, signer.MaxTTL+RecordedLeeway, at, evidence, math.MaxInt, false, add)
 	}
 	return codes
 }
@@ -150,7 +156,7 @@ func checkKey(p Patch, k Key, add func(string)) {
 	}
 }
 
-func checkGuardian(p Patch, maxTTL time.Duration, now time.Time, evidence func(int64) (record.Decision, bool), requireVerified bool, add func(string)) {
+func checkGuardian(p Patch, maxTTL time.Duration, now time.Time, evidence func(int64) (record.Decision, bool), maxEvidence int, requireVerified bool, add func(string)) {
 	expires, err := time.Parse(time.RFC3339, p.Expires)
 	switch {
 	case p.Expires == "" || err != nil:
@@ -162,6 +168,10 @@ func checkGuardian(p Patch, maxTTL time.Duration, now time.Time, evidence func(i
 		add(CodeEvidenceRequired)
 		return
 	}
+	if len(p.Evidence) > maxEvidence {
+		add(CodeEvidenceTooLong)
+		return
+	}
 	agents := map[string]bool{}
 	for _, seq := range p.Evidence {
 		d, ok := evidence(seq)
@@ -169,7 +179,7 @@ func checkGuardian(p Patch, maxTTL time.Duration, now time.Time, evidence func(i
 			add(CodeEvidenceUnknown)
 			continue
 		}
-		if d.Reason == "unauthenticated" || d.Actor.Grade == identity.GradeUnknown || (requireVerified && d.Actor.Grade != identity.GradeVerified) {
+		if !d.Authenticated() || d.Actor.Grade == identity.GradeUnknown || (requireVerified && d.Actor.Grade != identity.GradeVerified) {
 			add(CodeEvidenceUnproven)
 			continue
 		}
@@ -223,7 +233,7 @@ type Change struct {
 func Replay(before, after *policy.State, recs []record.Decision, tier func(s *policy.State, server, op string) string) []Change {
 	var out []Change
 	for _, d := range recs {
-		if !d.Readable || d.Reason == "unauthenticated" {
+		if !d.Readable || !d.Authenticated() {
 			continue
 		}
 		at, err := time.Parse(record.TimeLayout, d.TS)

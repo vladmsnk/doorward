@@ -4,7 +4,7 @@ package memstore
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"slices"
 	"sync"
 
@@ -12,7 +12,7 @@ import (
 	"github.com/vladmsnk/doorward/internal/domain/record"
 )
 
-var ErrNotFound = errors.New("memstore: not found")
+var ErrNotFound = fmt.Errorf("memstore: %w", journal.ErrNotFound)
 
 type Store struct {
 	mu    sync.Mutex
@@ -20,6 +20,13 @@ type Store struct {
 	kinds []string
 	// Fail, when set, makes every append return it.
 	Fail error
+}
+
+// Break sets Fail while other goroutines append.
+func (s *Store) Break(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Fail = err
 }
 
 func (s *Store) Append(_ context.Context, seal func(int64, string) ([]byte, error)) error {

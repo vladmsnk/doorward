@@ -11,11 +11,13 @@ import (
 	"html"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -62,16 +64,39 @@ type e2e struct {
 	idp    *testIDP
 	dir    string
 	config string
+	dsn    string
 	front  string
 	ui     string
+	log    *lines
 	cancel context.CancelFunc
 	done   chan error
+}
+
+// lines is a log that a test reads while it is written.
+type lines struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lines) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lines) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
 }
 
 func start(t *testing.T) *e2e { return startWith(t, nil) }
 
 // startWith runs the gateway, verifying tokens of idp when it is set.
-func startWith(t *testing.T, idp *testIDP) *e2e {
+func startWith(t *testing.T, idp *testIDP) *e2e { return startOn(t, idp, fakeCI(t)) }
+
+// startOn runs the gateway in front of a CI server.
+func startOn(t *testing.T, idp *testIDP, ci *httptest.Server) *e2e {
 	t.Helper()
 	dsn := os.Getenv("DOORWARD_TEST_POSTGRES_DSN")
 	if dsn == "" {
@@ -92,7 +117,8 @@ func startWith(t *testing.T, idp *testIDP) *e2e {
 	if strings.Contains(dsn, "?") {
 		sep = "&"
 	}
-	t.Setenv("E2E_DATABASE_URL", dsn+sep+"search_path="+schema)
+	dsn += sep + "search_path=" + schema
+	t.Setenv("E2E_DATABASE_URL", dsn)
 	t.Setenv("E2E_CI_TOKEN", "upstream-secret")
 
 	dir := t.TempDir()
@@ -100,10 +126,10 @@ func startWith(t *testing.T, idp *testIDP) *e2e {
 	if err := dispatch(ctx, []string{"keygen", "--kid", "anna", "--out", filepath.Join(dir, "anna.jwk")}, nil, &keyLine, slog.Default()); err != nil {
 		t.Fatal(err)
 	}
-	ci := fakeCI(t)
 	identity := ""
 	if idp != nil {
-		identity = fmt.Sprintf(`"identity":{"issuer":%q,"jwks_url":%q},`, idp.srv.URL, idp.srv.URL+"/jwks")
+		t.Setenv("E2E_PROVIDER_SECRET", providerSecret)
+		identity = `"identity":` + idp.config() + ","
 	}
 	cfg := fmt.Sprintf(`{"listen":"127.0.0.1:0","ui_listen":"127.0.0.1:0","public_url":"http://doorward.test","database_url_env":"E2E_DATABASE_URL",%s
 	 "servers":[{"name":"ci","upstream":%q,"credential_env":"E2E_CI_TOKEN","credential_prefix":"Bearer "}],
@@ -112,15 +138,22 @@ func startWith(t *testing.T, idp *testIDP) *e2e {
 	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	conf, err := loadConfig(path)
+	return (&e2e{t: t, idp: idp, dir: dir, config: path, dsn: dsn}).launch()
+}
+
+// launch runs another instance with the same configuration and journal.
+func (e *e2e) launch() *e2e {
+	t := e.t
+	t.Helper()
+	conf, err := loadConfig(e.config)
 	if err != nil {
 		t.Fatal(err)
 	}
-	runCtx, cancel := context.WithCancel(ctx)
-	e := &e2e{t: t, idp: idp, dir: dir, config: path, cancel: cancel, done: make(chan error, 1)}
+	runCtx, cancel := context.WithCancel(context.Background())
+	e = &e2e{t: t, idp: e.idp, dir: e.dir, config: e.config, dsn: e.dsn, log: &lines{}, cancel: cancel, done: make(chan error, 1)}
 	ready := make(chan string, 1)
 	go func() {
-		e.done <- serve(runCtx, conf, slog.New(slog.NewTextHandler(io.Discard, nil)), func(a map[string]string) { ready <- a["gateway"] + " " + a["ui"] })
+		e.done <- serve(runCtx, conf, slog.New(slog.NewTextHandler(e.log, nil)), func(a map[string]string) { ready <- a["gateway"] + " " + a["ui"] })
 	}()
 	select {
 	case addrs := <-ready:
@@ -140,10 +173,15 @@ func startWith(t *testing.T, idp *testIDP) *e2e {
 
 func (e *e2e) call(agent, body string) (int, string) {
 	e.t.Helper()
-	req, _ := http.NewRequest("POST", e.front+"/mcp/ci", strings.NewReader(body))
+	return e.callOn("ci", agent, body)
+}
+
+func (e *e2e) callOn(server, agent, body string) (int, string) {
+	e.t.Helper()
+	req, _ := http.NewRequest("POST", e.front+"/mcp/"+server, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
-	req.Header.Set("Authorization", "Bearer "+e.token(agent, "ci", time.Hour))
+	req.Header.Set("Authorization", "Bearer "+e.token(agent, server, time.Hour))
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		e.t.Fatal(err)
@@ -381,6 +419,34 @@ func TestGuardianProposesThroughTheGateway(t *testing.T) {
 type testIDP struct {
 	srv *httptest.Server
 	key *rsa.PrivateKey
+	// introspection makes doorward ask about tokens (RFC 7662), events
+	// makes it listen for security events (Shared Signals).
+	introspection, events bool
+	down                  atomic.Bool
+	revoked               sync.Map // agent
+	stream                eventStream
+	// written and issue, when set, stand for another provider: its
+	// configuration and its tokens.
+	written string
+	issue   func() string
+}
+
+const providerSecret = "provider-secret"
+
+// config is the identity member of doorward's configuration.
+func (i *testIDP) config() string {
+	if i.written != "" {
+		return i.written
+	}
+	who := `"client_id":"doorward","client_secret_env":"E2E_PROVIDER_SECRET"`
+	out := fmt.Sprintf(`{"issuer":%q,"jwks_url":%q`, i.srv.URL, i.srv.URL+"/jwks")
+	if i.introspection {
+		out += fmt.Sprintf(`,"introspection":{"url":%q,%s}`, i.srv.URL+"/introspect", who)
+	}
+	if i.events {
+		out += fmt.Sprintf(`,"events":{"metadata_url":%q,"token_url":%q,%s}`, i.srv.URL+"/ssf", i.srv.URL+"/token", who)
+	}
+	return out + "}"
 }
 
 func newIDP(t *testing.T) *testIDP {
@@ -390,6 +456,14 @@ func newIDP(t *testing.T) *testIDP {
 	}
 	idp := &testIDP{key: key}
 	idp.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/introspect":
+			idp.introspect(w, r)
+			return
+		case "/ssf", "/token", "/streams", "/poll":
+			idp.transmit(w, r)
+			return
+		}
 		jwk, _ := identity.PublicJWK("k1", "RS256", key.Public())
 		_ = json.NewEncoder(w).Encode(map[string]any{"keys": []any{jwk}})
 	}))
@@ -397,9 +471,31 @@ func newIDP(t *testing.T) *testIDP {
 	return idp
 }
 
+func (i *testIDP) introspect(w http.ResponseWriter, r *http.Request) {
+	id, secret, _ := r.BasicAuth()
+	if i.down.Load() || id != "doorward" || secret != providerSecret {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	c, ok := identity.ReadUnverified(r.PostFormValue("token"))
+	_, revoked := i.revoked.Load(c.ClientID)
+	w.Header().Set("Content-Type", "application/json")
+	fmt.Fprintf(w, `{"active":%v}`, ok && !revoked && *c.Exp > float64(time.Now().Unix()))
+}
+
 func (i *testIDP) token(agent, audience string, life time.Duration) string {
-	tok, err := identity.Sign(map[string]any{"iss": i.srv.URL, "aud": audience, "sub": "anna@example.com", "client_id": agent,
-		"iat": time.Now().Unix(), "exp": time.Now().Add(life).Unix()}, "RS256", "k1", i.key)
+	if i.issue != nil {
+		return i.issue()
+	}
+	return i.tokenOf(audience, life, map[string]any{"client_id": agent})
+}
+
+// tokenOf issues a token with more or other claims.
+func (i *testIDP) tokenOf(audience string, life time.Duration, more map[string]any) string {
+	claims := map[string]any{"iss": i.srv.URL, "aud": audience, "sub": "anna@example.com",
+		"iat": time.Now().Unix(), "exp": time.Now().Add(life).Unix()}
+	maps.Copy(claims, more)
+	tok, err := identity.Sign(claims, "RS256", "k1", i.key)
 	if err != nil {
 		panic(err)
 	}

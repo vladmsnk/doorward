@@ -11,7 +11,7 @@ plumbing without touching a rule.
 |---|---|---|---|
 | Domain | `internal/domain/...` | Records, actors, tools, rules and decisions, as types and pure functions. No I/O, no clock, no globals. | the standard library, the domain |
 | Use cases | `internal/app/...` | One package per thing doorward does: handle a call, verify a journal, build a report. Each declares the ports it needs as interfaces. | the standard library, the domain, other use cases |
-| Adapters | `internal/adapter/...` | One package per technology: `httpgw` (the gateway's HTTP), `pg`, `jwks`, `webui`, `toolserver`, `mcpclient`, `llm`. They implement ports and translate formats. They hold no rules. | anything except another adapter |
+| Adapters | `internal/adapter/...` | One package per technology: `httpgw` (the gateway's HTTP), `pg`, `jwks`, `webui`, `toolserver`, `mcpclient`, `llm`, `introspect` and `ssf` (the identity provider). They implement ports and translate formats. They hold no rules. | anything except another adapter |
 | Composition root | `cmd/doorward` | Reads the configuration and the command line, builds the adapters, hands them to the use cases. | everything |
 
 Dependencies point inward: adapter → use case → domain.

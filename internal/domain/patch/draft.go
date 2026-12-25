@@ -20,7 +20,7 @@ func Baseline(server string, recs []record.Decision, tier func(op string) (strin
 	objects := map[key]map[string]bool{}
 	var leftOut []string
 	for _, d := range recs {
-		if d.Server != server || !d.Readable || d.Tier == catalog.Protocol || d.Actor.Agent == "" || d.Reason == "unauthenticated" {
+		if d.Server != server || !d.Readable || d.Tier == catalog.Protocol || d.Actor.Agent == "" || !d.Authenticated() {
 			continue
 		}
 		t, hasObject := tier(d.Op)
@@ -88,4 +88,14 @@ func compare(a, b string) int {
 		return 1
 	}
 	return 0
+}
+
+// Withdraw drafts a narrow patch that denies an agent everything on each
+// server, open streams included. It does not expire.
+func Withdraw(agent string, servers []string, issued time.Time) Patch {
+	p := Patch{Type: Type, Class: Narrow, Issued: issued.UTC().Format(time.RFC3339), Note: "Withdraws all access of " + agent}
+	for _, s := range servers {
+		p.Rules = append(p.Rules, policy.Rule{Agent: agent, Server: s, Ops: []string{policy.Any}, Effect: policy.Deny})
+	}
+	return p
 }
