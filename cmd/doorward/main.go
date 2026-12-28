@@ -30,6 +30,8 @@ var version = "dev"
 
 const usage = `usage: doorward <command> [flags]
 
+  init       --from .mcp.json --issuer URL --public-url URL --kid NAME [--dir .]
+                                           write a configuration for the servers agents use now
   serve      --config doorward.json        run the gateway
   check      --config doorward.json [--server S] [--token-env V | --token-file F]
                                            try the database, the identity provider and every
@@ -96,6 +98,11 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer, l
 	var ops, objects list
 	fs.Var(&ops, "op", "operation to grant; may be repeated")
 	fs.Var(&objects, "object", "object the grant is limited to; may be repeated")
+	inf := initFlags{}
+	fs.StringVar(&inf.from, "from", "", "the agents' MCP client file")
+	fs.StringVar(&inf.issuer, "issuer", "", "identity provider's issuer URL")
+	fs.StringVar(&inf.publicURL, "public-url", "", "URL agents reach doorward at")
+	fs.StringVar(&inf.dir, "dir", ".", "directory to write to")
 	var gf guardianFlags
 	fs.StringVar(&gf.gateway, "gateway", "", "gateway base URL")
 	fs.StringVar(&gf.tokenEnv, "token-env", "", "variable holding a bearer token")
@@ -122,6 +129,9 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer, l
 	case "version":
 		fmt.Fprintln(out, version)
 		return nil
+	case "init":
+		inf.kid = *kid
+		return initialize(ctx, inf, out)
 	case "serve":
 		cfg, err := loadConfig(*configPath)
 		if err != nil {
