@@ -81,8 +81,9 @@ func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[st
 	issuer := ""
 	if cfg.Identity != nil {
 		issuer = cfg.Identity.Issuer
-		keys = jwks.New(issuer, cfg.Identity.JWKSURL, func(s string) string { return httpgw.Resource(cfg.PublicURL, s) }, client, now)
-		verifier = keys
+		audience := func(s string) string { return httpgw.Resource(cfg.PublicURL, s) }
+		keys = jwks.New(issuer, cfg.Identity.JWKSURL, audience, client, now)
+		verifier = &explaining{Verifier: keys, issuer: issuer, audience: audience, log: log, now: now, said: map[string]time.Time{}}
 	}
 	gw := gateway.New(a.j, a.cat, a.rules, verifier, now, newID)
 	gw.RecordStopsIn(a.urgent)

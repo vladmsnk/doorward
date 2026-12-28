@@ -3,6 +3,23 @@
 A checklist for running doorward in front of real tool servers. Each item
 says what breaks without it.
 
+## Try the setup
+
+`doorward check --config doorward.json --token-file agent.token` changes
+nothing, prints one line for each part and ends with exit code 1 when a
+part fails:
+
+```
+ok    database: connected, the tables exist
+ok    identity: 1 signing keys at https://login.example.com/keys
+ok    server ci: 23 tools at https://ci.internal/mcp
+FAIL  token for ci: refused: its aud is "account", and must contain "https://doorward.example.com/mcp/ci"; have the identity provider add that audience to the agent's tokens
+```
+
+It sends each server's credential to that server. It takes a token from
+a file or a variable, not from the command line, which other users of the
+machine can read.
+
 ## Before enforce mode
 
 | Item | How | Without it |
@@ -119,6 +136,7 @@ A withdrawal does not end a call that runs as an MCP task (`task` in
 | `stop` records | A running request lost its right; `doorward withdrawal` reports them by cause |
 | `cancel` `failed` in a `stop` record | The tool server did not take the cancel message; look there for work that went on |
 | Log: `token checks fail`, `security events fail` | The identity provider does not answer; after 30 s enforce mode refuses new calls (`503`, `provider_unreachable`) |
+| Log: `token refused` | Why agents get `401`, once a minute for each server and reason |
 | Log: `security event rejected` | An event failed a check; nothing was stopped for it |
 | Patch records signed by a guardian key | Narrowing the guardian applied itself |
 

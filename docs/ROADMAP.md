@@ -1,6 +1,6 @@
 # Roadmap
 
-Doorward restarted on 26 Nov 2026 from an empty tree. All 25 steps are done.
+Doorward restarted on 26 Nov 2026 from an empty tree. The 25 steps of the MVP are done.
 Milestones 1 to 3 are demonstrated by the end-to-end tests in
 `cmd/doorward` (with a burst of 40 builds), milestone 4 by `make demo`. The earlier
 implementation and its roadmap are in the history up to commit `43cdff3`.
@@ -92,6 +92,23 @@ proposal a person signs without edits.
 token refused, ungranted server refused, ungranted operation refused,
 ungranted object refused, no way around the gateway, a burst stopped by a
 signed guardian patch that expires on its own, legitimate work untouched.
+
+### Stage 5: integration
+
+A company that has Keycloak, MCP servers and agents puts doorward in front
+of them without writing JSON by hand or reading the source.
+
+| # | Step | State |
+|---|---|---|
+| 26 | `doorward check`; the log says why a token is refused | done |
+| 27 | Drafts for a server without a profile; what enforce mode would refuse | planned |
+| 28 | `doorward init`: a configuration from the agents' MCP client file | planned |
+| 29 | Observe with doorward's credential (changes I-10) | waits for the maintainer |
+| 30 | Tokens as Keycloak, Entra ID and Okta issue them (changes spec/identity.md) | waits for the maintainer |
+| 31 | Container image, Helm chart, secrets from files | planned |
+
+**Milestone 5, seamless.** From an existing Keycloak, a tool server and an
+agent to an enforcing server, with documented commands only.
 
 ## After the MVP, on demand
 
