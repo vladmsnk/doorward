@@ -142,6 +142,11 @@ func (c *checker) server(ctx context.Context, s ServerConfig) {
 		return
 	}
 	c.ok(what, fmt.Sprintf("%d tools at %s", len(tools), s.Upstream))
+	if s.ObserveWithCredential {
+		c.warn(what, "observe_with_credential: until it enforces, every agent with a valid token can do all the credential can")
+	} else if header != "" {
+		c.warn(what, "in observe mode agents' own tokens go to it; if it does not know them it answers 401 (observe_with_credential)")
+	}
 	if header == "" {
 		c.warn(what, "no credential configured: the agents' own tokens go to it, also in enforce mode")
 	} else if _, err := mcpclient.NewWith(s.Upstream, "doorward-check", "", c.client).List(ctx); err == nil {

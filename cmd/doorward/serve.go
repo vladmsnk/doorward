@@ -101,7 +101,7 @@ func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[st
 	servers := map[string]httpgw.Server{}
 	for _, s := range cfg.Servers {
 		u, _ := url.Parse(s.Upstream)
-		srv := httpgw.Server{Upstream: u}
+		srv := httpgw.Server{Upstream: u, Observed: s.ObserveWithCredential}
 		if s.CredentialEnv != "" {
 			secret := os.Getenv(s.CredentialEnv)
 			if secret == "" {

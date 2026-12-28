@@ -27,6 +27,7 @@ machine can read.
 | TLS | Terminate HTTPS in front of the gateway port; set `public_url` to the HTTPS URL | Tokens travel in clear; RFC 9728 metadata points at the wrong place |
 | Identity provider | Register doorward as a resource (audience `public_url` + `/mcp/<server>`, RFC 8707); give each agent its own client; set `identity` | Grades stay `asserted`; enforce mode denies every call (`identity_not_verified`) |
 | Upstream credential | Move the tool server's token from the agents to doorward (`credential_env`) | Agents keep a way around the gateway (T-2) |
+| Observing | If the tool server does not know the agents' identity-provider tokens, set `observe_with_credential` on it, with a credential no wider than the agents had | It answers `401` to every call, and there is no use to draft grants from |
 | Clocks | Keep doorward's clock within 5 s of the identity provider's (NTP) | A token that expires looks withdrawn, and its call is stopped |
 | Network rule | Let only doorward reach the tool server | Same |
 | Catalog | Confirm each server's operations, from a profile where one exists | Every operation is critical; wildcard grants open nothing |

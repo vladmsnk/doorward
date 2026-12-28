@@ -34,6 +34,8 @@ type Server struct {
 	// Credential is the whole header value the upstream gets in enforce
 	// mode, such as "Bearer …". Empty: none configured.
 	Credential string
+	// Observed: the upstream gets Credential in observe mode too (I-10a).
+	Observed bool
 	// Internal is set only for doorward's own tool server.
 	Internal string
 }
@@ -214,7 +216,7 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, name string, s
 	if known {
 		up.ContentLength = length
 	}
-	if v.InjectCredential && srv.Credential != "" {
+	if (v.InjectCredential || srv.Observed) && srv.Credential != "" {
 		up.Header.Set("Authorization", srv.Credential)
 	}
 	if srv.Internal != "" {

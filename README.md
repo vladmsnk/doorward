@@ -218,7 +218,7 @@ role, network, keys and their retirement, backups.
 - It is not an identity provider: it verifies the tokens yours issues (OIDC, JWKS).
 - It sees only calls that pass through it. Without the credential and network rule of step 5, an agent can go around it.
 - It decides which operation on which object, not what an allowed call carries, such as the code in a branch it builds.
-- In observe mode the agent's own `Authorization` header reaches the server (I-10); enforce mode replaces it with doorward's credential.
+- In observe mode the agent's own `Authorization` header reaches the server (I-10); enforce mode replaces it with doorward's credential. `observe_with_credential` on a server does so in observe mode too: agents then need no token of the server, and can do all that credential can until the server enforces.
 
 ## How it compares
 
