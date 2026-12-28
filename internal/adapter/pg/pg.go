@@ -127,6 +127,18 @@ func (db *DB) Append(ctx context.Context, seal func(lastSeq int64, lastHash stri
 // AppendUnless appends under the journal lock, unless a record of kinds
 // was appended after seq after; kinds empty means no condition.
 func (db *DB) AppendUnless(ctx context.Context, kinds []string, after int64, seal func(lastSeq int64, lastHash string) ([]byte, error)) error {
+	return db.append(ctx, kinds, after, func(lastSeq int64, lastHash string) ([][]byte, error) {
+		line, err := seal(lastSeq, lastHash)
+		return [][]byte{line}, err
+	})
+}
+
+// AppendAll appends every line seal gives, or none.
+func (db *DB) AppendAll(ctx context.Context, seal func(lastSeq int64, lastHash string) ([][]byte, error)) error {
+	return db.append(ctx, nil, 0, seal)
+}
+
+func (db *DB) append(ctx context.Context, kinds []string, after int64, seal func(lastSeq int64, lastHash string) ([][]byte, error)) error {
 	tx, err := db.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("pg: %w", err)
@@ -149,16 +161,19 @@ func (db *DB) AppendUnless(ctx context.Context, kinds []string, after int64, sea
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("pg: last: %w", err)
 	}
-	line, err := seal(seq, hash)
+	lines, err := seal(seq, hash)
 	if err != nil {
 		return err
 	}
-	h, err := record.Decode(line)
-	if err != nil {
-		return err
+	inserts := &pgx.Batch{}
+	for _, line := range lines {
+		h, err := record.Decode(line)
+		if err != nil {
+			return err
+		}
+		inserts.Queue("INSERT INTO doorward_journal (seq, kind, hash, line) VALUES ($1, $2, $3, $4)", h.Seq, h.Kind, h.Hash, string(line))
 	}
-	if _, err := tx.Exec(ctx, "INSERT INTO doorward_journal (seq, kind, hash, line) VALUES ($1, $2, $3, $4)",
-		h.Seq, h.Kind, h.Hash, string(line)); err != nil {
+	if err := tx.SendBatch(ctx, inserts).Close(); err != nil {
 		return fmt.Errorf("pg: insert: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {

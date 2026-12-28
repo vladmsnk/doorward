@@ -31,7 +31,7 @@ func TestRequestIDIsNamedAsItWasSent(t *testing.T) {
 			id = `"ab"`
 		}
 		want := []byte(`"id":` + id + `,`)
-		if _, body := Refusal(m, "x", 1); !bytes.Contains(body, want) {
+		if _, body := Refusal(m, "x", "a", 1); !bytes.Contains(body, want) {
 			t.Errorf("refusal: want %s in %s", want, body)
 		}
 		if _, body := Stopped(m, "x", "aa", 1); !bytes.Contains(body, want) {

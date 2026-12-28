@@ -164,7 +164,7 @@
 <li>The agent sends an MCP <code>tools/call</code> to doorward with its own bearer token.</li>
 <li>Doorward verifies the token against the identity provider's keys and learns which agent is calling.</li>
 <li>It decides from the signed rules, the operation's risk tier and the object named in the call. What no rule allows is denied; a deny beats an allow.</li>
-<li>It writes the decision to the journal before the agent gets any answer.</li>
+<li>It writes the decision to the journal before the call runs; a refusal is answered first.</li>
 <li>If allowed, it forwards the same bytes with its own credential and records the outcome. If denied, the refusal names the journal record.</li>
 </ol>
 

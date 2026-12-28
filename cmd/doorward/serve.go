@@ -98,6 +98,9 @@ func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[st
 		gw.ReviewWith(review)
 	}
 	gw.RecordStopsIn(a.urgent)
+	defer gw.RefuseFirst(func(waiting int, err error) {
+		log.Error("refusals wait for the journal", "count", waiting, "err", err)
+	})()
 	gw.AlwaysEnforce(ToolServer)
 	a.rules.OnChange(gw.RulesChanged)
 	flush := func() { flushStops(ctx, gw, log) }

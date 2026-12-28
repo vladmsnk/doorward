@@ -84,7 +84,7 @@
 <main>
 <p class="crumbs"><a href="../../">Doorward</a> › <a href="../../#guides">Guides</a></p>
 <h1>How to audit AI agent tool calls</h1>
-<p class="lead">Record every call at a gateway before it is forwarded, chain the records by hash, and check the chain with a program that shares no code with the gateway. Doorward writes a decision record before the agent gets any answer and an outcome record after the tool server replies; <code>doorward-verify</code> checks an export offline.</p>
+<p class="lead">Record every call at a gateway before it is forwarded, chain the records by hash, and check the chain with a program that shares no code with the gateway. Doorward writes a decision record before it forwards a call (of a refused call, just after the refusal) and an outcome record after the tool server replies; <code>doorward-verify</code> checks an export offline.</p>
 <h2>What one record holds</h2>
 <p>Each tool call produces a <code>decision</code> record, and each forwarded call an <code>outcome</code> record linked to it.</p><div class="scroll"><table>
 <tr><th>Question</th><th>Fields</th></tr>

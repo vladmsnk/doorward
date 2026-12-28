@@ -106,7 +106,7 @@ func (h *Handler) metadata(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
-	if h.gw.Missed() > 0 || h.gw.Unwritten() > 0 || (h.cfg.Health != nil && h.cfg.Health(r.Context()) != nil) {
+	if h.gw.Missed() > 0 || h.gw.Unwritten() > 0 || h.gw.RefusalsStuck() || (h.cfg.Health != nil && h.cfg.Health(r.Context()) != nil) {
 		http.Error(w, "journal unavailable", http.StatusServiceUnavailable)
 		return
 	}

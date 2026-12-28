@@ -2,7 +2,7 @@
 
 | ID | Failure | Observe | Enforce |
 |---|---|---|---|
-| F-1 | Journal append fails or exceeds 2 s | Forward; count a gap; write the `gap` record when an append succeeds again | Refuse `503`; do not forward |
+| F-1 | Journal append fails or exceeds 2 s | Forward; count a gap; write the `gap` record when an append succeeds again | Refuse `503`; do not forward. Refusals are answered as ever; up to 1024 records of them wait, tried again every second, `/healthz` 503 until written |
 | F-2 | Body unreadable | Forward untouched; record `unreadable` | Refuse `400` |
 | F-3 | Body over 4 MiB | Forward the read prefix and the rest of the stream unchanged; record `too_large` | Refuse `400` |
 | F-4 | Token invalid, issuer configured | `401` | `401` |
@@ -17,6 +17,7 @@
 | F-13 | The rule set cannot be refreshed (a patch record does not verify, the database is unreachable) | Forward; `/healthz` 503 | Refuse `503`, record `rules_stale`: a narrowing or revoking patch may be missing |
 | F-21 | The server does not answer a lookup in 5 s, or not usably (catalog.md) | Forward; the record says `object_invalid` | Refuse |
 | F-22 | The model does not answer in `checker.timeout`, or not usably (checker.md) | It is not asked | Refuse, reason `model_unavailable`; with `on_failure: "pass"` forward, and the record says `failed` |
+| F-23 (proposed) | Doorward is killed before the records of refusals are written | The same for requests without a valid token | Up to 1024 refusals are not on record, and nothing says so but the attempt id the agent was told. An orderly end writes them first |
 
 Withdrawal, proposed with W-1 to W-6:
 

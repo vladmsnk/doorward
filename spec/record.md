@@ -11,7 +11,7 @@ exported as its canonical form (one line each). Package
 | `schema` | integer | `1`; `2` for `stop` and `signal`; `3` for a `decision` with `targets` or `check` and an `outcome` with `answer` |
 | `seq` | integer | 1, 2, 3 … with no holes |
 | `prev` | hex string | `hash` of the record before; 64 zeros for `seq` 1 |
-| `ts` | string | Server time, RFC 3339 UTC with milliseconds |
+| `ts` | string | Server time, RFC 3339 UTC with milliseconds. Of a refusal recorded after its answer, the time of the decision: it may be earlier than the `ts` before it |
 | `kind` | string | Schema 1: `decision`, `outcome`, `patch`, `trust`, `catalog`, `gap`. Schema 2: `stop`, `signal` |
 | `hash` | hex string | SHA-256 of the canonical form of the record without `hash` |
 

@@ -1,5 +1,5 @@
-// Package gateway decides one MCP request and records it before it is
-// forwarded (spec/gateway.md). Forwarding itself is the HTTP adapter's.
+// Package gateway decides one MCP request and records it, before it is
+// forwarded or after it is refused (spec/gateway.md). Forwarding itself is the HTTP adapter's.
 package gateway
 
 import (
@@ -52,7 +52,8 @@ type Gateway struct {
 	// names says which claims name the agent and the person of a token.
 	names identity.Names
 
-	running running
+	running  running
+	refusals refusals
 
 	mu        sync.Mutex
 	gapMu     sync.Mutex
@@ -203,14 +204,16 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 	for _, o := range t.rest {
 		v.Rest = append(v.Rest, o.conn)
 	}
-	if err := g.append(ctx, g.j, rec); err != nil {
-		if d.Enforced {
-			g.running.remove(t)
-			return Verdict{Status: 503, Body: []byte("doorward: journal unavailable\n"), Attempt: rec.Attempt, Message: m}
+	if forward || !g.recordLater(ctx, rec, now, len(r.Body)) {
+		if err := g.append(ctx, g.j, rec); err != nil {
+			if d.Enforced {
+				g.running.remove(t)
+				return Verdict{Status: 503, Body: []byte("doorward: journal unavailable\n"), Attempt: rec.Attempt, Message: m}
+			}
+			g.missed()
+		} else {
+			v.Seq, t.seq = rec.Seq, rec.Seq
 		}
-		g.missed()
-	} else {
-		v.Seq, t.seq = rec.Seq, rec.Seq
 	}
 	switch {
 	case authErr != nil:
@@ -223,7 +226,7 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 		v.Forward = true
 		v.InjectCredential = d.Enforced
 	default:
-		v.Status, v.Body = message.Refusal(m, d.Reason, v.Seq)
+		v.Status, v.Body = message.Refusal(m, d.Reason, v.Attempt, v.Seq)
 	}
 	return v
 }

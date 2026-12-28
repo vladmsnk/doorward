@@ -27,14 +27,18 @@ running requests ([withdrawal.md](withdrawal.md)).
    the confirmation says so (catalog.md).
 4. Decide by the rules (rules.md); a call they allow may be put to a
    model (checker.md).
-5. Append the `decision` record, with a 2 s deadline (R-5).
+5. Append the `decision` record, with a 2 s deadline (R-5). A refusal is
+   answered first and appended after, up to 64 in one append (R-5a,
+   proposed); its `ts` is when it was decided. These are still recorded
+   first: what the model held back, for a person approves it by its number;
+   a request over 64 KiB. With 1024 waiting, a refusal waits for a place.
 6. Forward or refuse, by mode:
 
 | Situation | Observe | Enforce |
 |---|---|---|
 | Decision `allow` | Forward | Forward |
 | Decision `deny` | Forward | Refuse |
-| Append failed | Forward; count a gap (I-5) | Refuse with `503` |
+| Append failed | Forward; count a gap (I-5) | Refuse with `503`; a refusal stays the answer it was, and its record waits |
 
 7. Track the request, and decide again if anything changed since step 4
    ([withdrawal.md](withdrawal.md)). Then stream the answer back
@@ -47,7 +51,7 @@ running requests ([withdrawal.md](withdrawal.md)).
 
 | Request | Answer |
 |---|---|
-| `tools/call` | `200`, JSON-RPC result `{"content":[{"type":"text","text":"doorward: denied (<reason>), record <seq>"}],"isError":true}` with the request's `id` |
+| `tools/call` | `200`, JSON-RPC result `{"content":[{"type":"text","text":"doorward: denied (<reason>), record <seq>"}],"isError":true}` with the request's `id`; `record pending, attempt <id>` while the record is not written |
 | Other request | `200`, JSON-RPC error code `-32001`, message `doorward: denied (<reason>)` |
 | Notification, response, `GET`, `DELETE` | `403` |
 | Unreadable | `400`, JSON-RPC error `-32700`, `id` null |

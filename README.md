@@ -44,14 +44,14 @@ sequenceDiagram
     D->>I: keys (JWKS, cached)
     D->>D: verify token → agent "deploy-bot"
     D->>D: decide: rules × catalog tier × object
-    D->>J: decision record (before any answer)
+    D->>J: decision record (before the call runs)
     alt allowed
         D->>S: same bytes, doorward's credential
         S-->>D: result
         D->>J: outcome record
         D-->>A: result
     else denied
-        D-->>A: refusal naming the journal record
+        D-->>A: refusal, recorded just after
     end
 ```
 
@@ -100,7 +100,7 @@ MCP versions that need one, tells the agent, and writes a `stop` record.
 |---|---|---|
 | R-1, R-2 | Default deny; a matching deny wins | Rule engine, property tests |
 | R-3, R-4 | A model never widens: it can only hold back a call the rules allow, and what it drafts counts once a person signs it. The rules are deterministic | Signature of `policy.Decide`, tests over every verdict |
-| R-5 | The decision is recorded before the agent gets an answer; in enforce mode, no record means no call | Gateway tests with a failing journal |
+| R-5 | The decision is recorded before the call runs; in enforce mode, no record means no call. A refusal is answered first and recorded just after | Gateway tests with a failing journal |
 | R-6 | Rules change only through a recorded, signed patch | Rule set rebuilt and rechecked from the journal on every start |
 | R-7, R-8, R-9 | The guardian never widens access; its patches expire and name only agents in their evidence | Checker, rechecked on replay and by the verifier |
 | W-1 to W-6 (proposed) | Withdrawn access stops running work within a stated time, and only that work; every stop is recorded with its cause | Withdrawal tests, `doorward-verify` |
