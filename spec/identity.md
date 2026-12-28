@@ -35,6 +35,38 @@ Bearer` passes when:
 
 The checks are a pure function of the token, the key set and the time.
 
+## Tokens of providers that name things otherwise (proposed, not built)
+
+The verification above fits a provider that puts any URL in `aud` and
+names the client `client_id` or `azp`. Two do not:
+
+| Provider | `aud` | Client |
+|---|---|---|
+| Entra ID, v2.0 tokens | Always the client ID (a GUID) of the registered API | `azp` |
+| Entra ID, v1.0 tokens | The client ID or the resource URI | `appid` |
+| Okta | The audience set on the authorization server | `cid` |
+
+Two settings, both unset by default, and then nothing changes:
+
+| Setting | Effect | Refused at start |
+|---|---|---|
+| `servers[].audience` | `aud` must contain this exact string, in place of the resource URL. The `resource` in the metadata stays the URL: a client compares it with the address it called | Empty; two servers with the same audience, unless `identity.shared_audience` is `true` |
+| `identity.agent_claim` | The agent is this claim and no other. One of `client_id`, `azp`, `appid`, `cid`, `sub` | Any other name |
+
+- With `agent_claim`, a token without that claim is refused: a fallback
+  would let a token choose which claim names the agent. `act.sub` is not
+  read.
+- `sub` is for providers whose subject is the workload, such as Kubernetes
+  service accounts. For tokens of people it would make every person an
+  agent.
+- A shared audience lets a token meant for one server be used at another.
+  Rules still decide by server.
+
+| Question for the maintainer | Proposed |
+|---|---|
+| May servers share an audience at all? Okta has one per authorization server | Only with the explicit setting |
+| Should `act.sub` still win when `agent_claim` is set? | No |
+
 ## Withdrawn tokens (proposed)
 
 Off until configured. Both only refuse or stop; a token must still pass
