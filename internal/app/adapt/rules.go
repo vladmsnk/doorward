@@ -55,18 +55,14 @@ func (a *Agent) allRules(ctx context.Context, in Input, s survey, d Draft) (Draf
 		}
 	})
 	for i, one := range drafts {
-		if errors.Is(errs[i], ErrModel) {
-			d.Doubts = append(d.Doubts, s.Agents[i]+": the model gave no usable rules, so this agent has none")
-			errs[i] = nil
+		if errs[i] != nil {
+			d.Doubts = append(d.Doubts, fmt.Sprintf("%s: no rules were drafted, so everything stays closed to it: %v", s.Agents[i], errs[i]))
 		}
 		d.Rules, d.Open, d.Failed = append(d.Rules, one.Rules...), append(d.Open, one.Open...), append(d.Failed, one.Failed...)
 		d.Passed += one.Passed
 	}
-	if err := errors.Join(errs...); err != nil {
-		return d, err
-	}
 	if len(d.Rules) == 0 {
-		return d, fmt.Errorf("%w: %s", ErrModel, strings.Join(d.Doubts, "; "))
+		return d, errors.Join(append(errs, ErrModel)...)
 	}
 	return d, nil
 }

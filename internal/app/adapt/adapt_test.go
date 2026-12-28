@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/vladmsnk/doorward/internal/domain/catalog"
@@ -16,9 +17,14 @@ const list = `{"tools":[
 	{"name":"delete_page","inputSchema":{"type":"object","properties":{"id":{"type":"string"}}}}]}`
 
 // wiki answers for pages p1 in the space hr and p2 in the space eng.
-type wiki struct{ called []string }
+type wiki struct {
+	mu     sync.Mutex
+	called []string
+}
 
 func (w *wiki) Text(_ context.Context, tool string, args any) ([]byte, string, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	w.called = append(w.called, tool)
 	b, _ := json.Marshal(args)
 	switch {
@@ -34,9 +40,17 @@ func (w *wiki) Text(_ context.Context, tool string, args any) ([]byte, string, e
 type scripted struct {
 	survey, describe, rules, cases []string
 	asked                          map[string][]string
+	mu                             sync.Mutex
+	// mute gets no answer to a question that holds it.
+	mute string
 }
 
 func (m *scripted) Answer(_ context.Context, system string, turns []string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.mute != "" && strings.Contains(turns[0], m.mute) {
+		return "", errors.New("no answer")
+	}
 	if m.asked == nil {
 		m.asked = map[string][]string{}
 	}
@@ -142,6 +156,15 @@ func TestAnOperationOfAnotherFormIsToldApart(t *testing.T) {
 	d, err := (&Agent{Model: m, Server: &wiki{}}).Draft(context.Background(), input(t))
 	if err != nil || len(d.Profile.Operations) != 2 || !strings.Contains(m.asked["describe"][1], "delete_page") {
 		t.Fatalf("%v %+v", err, m.asked["describe"])
+	}
+}
+
+func TestOneAgentWithoutAnAnswerKeepsTheOthers(t *testing.T) {
+	two := strings.Replace(surveyed, `["bot"]`, `["bot","eng"]`, 1)
+	m := &scripted{survey: []string{two}, describe: slicesOf(operations("read", "critical"), 2), cases: []string{twoCases}, rules: []string{narrow}, mute: `"agent":"eng"`}
+	d, err := (&Agent{Model: m, Server: &wiki{}}).Draft(context.Background(), input(t))
+	if err != nil || len(d.Rules) != 1 || !strings.Contains(strings.Join(d.Doubts, "\n"), "eng: no rules were drafted, so everything stays closed to it") {
+		t.Errorf("%v %+v", err, d)
 	}
 }
 
