@@ -78,7 +78,7 @@ func (a *Agent) readAgain(ctx context.Context, server string, s survey, p catalo
 	if len(out.Operations) != 1 || out.Operations[0].Op != old.Op || len(out.Operations[0].Compare(tools).Errors) > 0 {
 		return old, nil
 	}
-	op, _ := p.Place(out.Operations[0])
+	op, _ := p.Place(out.Operations[0].OnlyNamed())
 	if len(a.unread(ctx, server, with(p, op), cases)) >= len(before) {
 		return old, nil
 	}

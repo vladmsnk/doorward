@@ -36,6 +36,33 @@ func (p Profile) Place(op ProfileOp) (ProfileOp, [][]string) {
 	return op, added
 }
 
+// OnlyNamed makes a further object count only when the call names its
+// thing. "user/-" beside the page a call changes says nothing, yet every
+// rule for the page would have to allow it. An optional thing that stands
+// for a word keeps it, and so does an operation without another object.
+func (op ProfileOp) OnlyNamed() ProfileOp {
+	if len(op.ObjectArgs) == 0 {
+		return op
+	}
+	also := make([][]string, 0, len(op.AlsoObjects))
+	for _, object := range op.AlsoObjects {
+		object = slices.Clone(object)
+		for i := len(object) - 1; i >= 0; i-- {
+			p, _ := partOf(object[i])
+			if p.constant != "" {
+				continue
+			}
+			if p.lookup == "" {
+				object[i] = strings.TrimSuffix(object[i], optionalMark)
+			}
+			break
+		}
+		also = append(also, object)
+	}
+	op.AlsoObjects = also
+	return op
+}
+
 // placed gives the object with its container looked up as in other, when
 // both have the same form and object takes the container from the call.
 func placed(object, other []string) (found []string, lookup string, ok bool) {

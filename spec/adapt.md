@@ -20,7 +20,9 @@ person signs it or does not (R-3, R-6).
 
 An operation that takes both a container and a thing from the call would
 believe the caller. Where another operation looks the container of such a
-thing up, the program adds that lookup itself: it only narrows.
+thing up, the program adds that lookup itself: it only narrows. Beside
+its main object, a further object counts only when the call names its
+thing: the program takes a bare `?` off that part.
 
 Up to 3 corrections for each list of tools; a tool still described wrongly
 then stays undescribed, and with that closed. 6 rounds for the rules.

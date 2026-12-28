@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 )
 
@@ -41,5 +42,18 @@ func TestPlacedCallNeedsBothPlaces(t *testing.T) {
 	got, why := op.confirm("s", "d").Read(args(t, `{"to":"eng","id":"a"}`), Sources{Find: where})
 	if why != "" || len(got) != 2 || got[0].Object != "folder/eng/page/a" || got[1].Object != "folder/ops/page/a" {
 		t.Fatalf("%+v %q", got, why)
+	}
+}
+
+func TestOnlyNamedThingsCount(t *testing.T) {
+	op := ProfileOp{Reading: Reading{ObjectArgs: []string{"space?", "id?"},
+		AlsoObjects: [][]string{{"=user", "user?"}, {"@space:from?", "from?"}, {"=source", "source?default"}, {"to?", "=page"}, {"=x"}}}}
+	want := [][]string{{"=user", "user"}, {"@space:from?", "from"}, {"=source", "source?default"}, {"to", "=page"}, {"=x"}}
+	if got := op.OnlyNamed(); !slices.EqualFunc(got.AlsoObjects, want, slices.Equal) || op.AlsoObjects[0][1] != "user?" || got.ObjectArgs[1] != "id?" {
+		t.Errorf("%+v", got)
+	}
+	op.ObjectArgs = nil
+	if got := op.OnlyNamed(); got.AlsoObjects[0][1] != "user?" {
+		t.Errorf("without another object: %q", got.AlsoObjects)
 	}
 }

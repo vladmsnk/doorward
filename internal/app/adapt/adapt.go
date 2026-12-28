@@ -223,7 +223,7 @@ func (a *Agent) describeAll(ctx context.Context, s survey, left []catalog.Descri
 	all := catalog.Profile{Operations: slices.Concat(d.Profile.Operations, drafted)}
 	for i, op := range drafted {
 		var added [][]string
-		if drafted[i], added = all.Place(op); len(added) > 0 {
+		if drafted[i], added = all.Place(op.OnlyNamed()); len(added) > 0 {
 			d.Doubts = append(d.Doubts, fmt.Sprintf("%s took the container from the call alone; the program added %v, so the place a thing lies in counts too", op.Op, added))
 		}
 	}
