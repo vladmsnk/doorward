@@ -27,6 +27,7 @@
 | ID | Threat | Mitigation | Remaining |
 |---|---|---|---|
 | T-1 | Agent calls an operation it was not given | Default deny (R-1); enforce mode | None in enforce; in observe it only shows |
+| T-2a (proposed) | An agent uses doorward's credential on a server that is only observed (I-10a) | Off by default; only verified tokens for that server; every call recorded | Until enforce mode, everything the credential can do. Give doorward a credential no wider than the agents had |
 | T-2 | Agent goes around the gateway | Credential only at the gateway (enforce) | Agent keeps any other credential or network path the customer did not close |
 | T-3 | Agent uses a permitted operation at harmful volume | Guardian `burst` proposal | Calls before the patch is signed get through |
 | T-4 | Agent probes for openings | Guardian `probing` proposal; every denial recorded | Same window |

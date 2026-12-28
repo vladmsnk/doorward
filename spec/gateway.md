@@ -56,7 +56,7 @@ running requests ([withdrawal.md](withdrawal.md)).
 
 | Header | Upstream gets |
 |---|---|
-| `Authorization` | Observe, or no credential configured: the agent's, unchanged (I-10). Enforce with a credential configured: removed, replaced by the configured credential |
+| `Authorization` | Observe, or no credential configured: the agent's, unchanged (I-10). Enforce with a credential configured: removed, replaced by the configured credential. Observe with `observe_with_credential` (proposed, I-10a): the same as enforce |
 | `Accept-Encoding` (proposed) | `identity` on a `GET` and on a request that may need a cancel (withdrawal.md): doorward has to read their event ids. Else unchanged |
 | Every other header | Unchanged |
 | Hop-by-hop headers | Removed (RFC 9110 section 7.6.1) |
@@ -68,6 +68,20 @@ configured URL, query included, and nothing a request chose (P-2).
 
 The credential comes from an environment variable or file named in the
 configuration. It never appears in a record or a log (I-10).
+
+## Observing with the gateway's credential (proposed)
+
+Agents that sign in at the company's identity provider hold no token the
+tool server knows, so observe mode as in I-10 gets them `401` from the
+server and shows nothing to grant. `observe_with_credential` on a server
+sends the configured credential in observe mode too.
+
+| While such a server is observed | |
+|---|---|
+| Who gets in | Every agent with a verified token for this server; without one, `401` |
+| What it can do | Everything the credential can: the decision is recorded and stops nothing |
+| Journal down, or provider silent | As observe mode: forwarded (I-5), now with the credential |
+| Refused at start | The setting without `identity`, or without a credential |
 
 ## Tests
 
