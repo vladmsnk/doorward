@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -74,7 +75,7 @@ func TestEveryAlgorithmVerifies(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", s.alg, err)
 		}
-		if a := Actor(c, GradeVerified, "claude-code"); a.Agent != "deploy-bot" || a.Principal != "anna@example.com" {
+		if a := AgentClaim("").Actor(c, GradeVerified, "claude-code"); a.Agent != "deploy-bot" || a.Principal != "anna@example.com" {
 			t.Fatalf("%+v", a)
 		}
 	}
@@ -129,6 +130,49 @@ func TestVerifyRefuses(t *testing.T) {
 	}
 }
 
+func TestAgentClaimIsTheOnlyOne(t *testing.T) {
+	signers, ks := keys(t)
+	rs := signers[0]
+	const act = "deploy-bot" // act.sub of claims()
+	for _, x := range []struct {
+		name  string
+		by    AgentClaim
+		set   map[string]any
+		agent string // empty: refused
+	}{
+		{"claim missing, others present", "cid", map[string]any{"client_id": "app", "azp": "app", "appid": "app"}, ""},
+		{"claim empty", "azp", map[string]any{"azp": "", "client_id": "app"}, ""},
+		{"claim not a string", "appid", map[string]any{"appid": []string{"app"}}, ""},
+		{"claim no one may configure", "email", map[string]any{"email": "app"}, ""},
+		{"Entra v2.0, act.sub ignored", "azp", map[string]any{"azp": "guid", "client_id": "other"}, "guid"},
+		{"Entra v1.0", "appid", map[string]any{"appid": "guid", "azp": "other"}, "guid"},
+		{"Okta", "cid", map[string]any{"cid": "0oa1", "client_id": "other"}, "0oa1"},
+		{"client_id", "client_id", map[string]any{"client_id": "app", "azp": "other"}, "app"},
+		{"workload", "sub", map[string]any{"sub": "system:serviceaccount:ci:bot"}, "system:serviceaccount:ci:bot"},
+		{"unset", "", map[string]any{"cid": "0oa1", "appid": "guid"}, act},
+	} {
+		c := claims()
+		maps.Copy(c, x.set)
+		tok, err := Sign(c, rs.alg, rs.kid, rs.key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := pol
+		p.AgentClaim = x.by
+		got, err := Verify(tok, ks, p, now)
+		if x.agent == "" {
+			unverified, _ := ReadUnverified(tok)
+			if a := x.by.Actor(unverified, GradeAsserted, ""); !errors.Is(err, ErrAgent) || a.Agent != "" {
+				t.Errorf("%s: %v, agent %q", x.name, err, a.Agent)
+			}
+			continue
+		}
+		if a := x.by.Actor(got, GradeVerified, ""); err != nil || a.Agent != x.agent {
+			t.Errorf("%s: %v, agent %q", x.name, err, a.Agent)
+		}
+	}
+}
+
 func TestActorOrder(t *testing.T) {
 	cases := []struct {
 		c     Claims
@@ -142,12 +186,12 @@ func TestActorOrder(t *testing.T) {
 		{Claims{Sub: "anna"}, "", "anna"},
 	}
 	for _, c := range cases {
-		if a := Actor(c.c, GradeAsserted, ""); a.Agent != c.agent || a.Principal != c.princ {
+		if a := AgentClaim("").Actor(c.c, GradeAsserted, ""); a.Agent != c.agent || a.Principal != c.princ {
 			t.Errorf("%+v: %+v", c.c, a)
 		}
 	}
 	tok, _ := Sign(map[string]any{"sub": "anna", "act": map[string]any{"sub": "deploy-bot"}}, "EdDSA", "k", ed25519.NewKeyFromSeed(make([]byte, 32)))
-	if c, ok := ReadUnverified(tok); !ok || Actor(c, GradeAsserted, "").Agent != "deploy-bot" {
+	if c, ok := ReadUnverified(tok); !ok || AgentClaim("").Actor(c, GradeAsserted, "").Agent != "deploy-bot" {
 		t.Fatalf("act claim: %+v", c)
 	}
 	if _, ok := ReadUnverified("garbage"); ok {

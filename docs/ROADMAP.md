@@ -105,7 +105,7 @@ of them without writing JSON by hand or reading the source.
 | 28 | `doorward init`: a configuration from the agents' MCP client file | done |
 | 29 | Observe with doorward's credential (changes I-10) | done, waits for the maintainer |
 | 30 | Scopes that get MCP clients the right token | done |
-| 30a | Audiences and agent claims as Entra ID and Okta issue them (changes spec/identity.md) | spec proposed, waits for the maintainer |
+| 30a | Audiences and agent claims as Entra ID and Okta issue them (changes spec/identity.md) | done |
 | 31 | Container image, Helm chart, secrets from files | planned |
 | 32 | Objects from several arguments, operations told apart by an argument (changes the trusted core) | needs a spec |
 

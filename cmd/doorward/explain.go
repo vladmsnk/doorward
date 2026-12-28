@@ -16,7 +16,7 @@ import (
 // explainToken says in one line why a token was refused and what to
 // change. The claims are as the sender wrote them; the token itself never
 // appears.
-func explainToken(err error, c identity.Claims, issuer, audience string) string {
+func explainToken(err error, c identity.Claims, issuer, audience string, by identity.AgentClaim) string {
 	switch {
 	case errors.Is(err, identity.ErrForm):
 		return "it is not a JWT; send an access token of " + issuer + ", not the tool server's own token"
@@ -31,6 +31,8 @@ func explainToken(err error, c identity.Claims, issuer, audience string) string 
 		return "it expired at " + time.Unix(int64(*c.Exp), 0).UTC().Format(time.RFC3339)
 	case errors.Is(err, identity.ErrNotYet):
 		return "its nbf or iat is in the future; compare the clocks of doorward and the identity provider"
+	case errors.Is(err, identity.ErrAgent):
+		return fmt.Sprintf("it has no claim %q, which identity.agent_claim takes the agent's name from", by)
 	case errors.Is(err, identity.ErrKid):
 		return "it is signed with a key that is not in identity.jwks_url, or that address could not be read"
 	case errors.Is(err, identity.ErrAlg), errors.Is(err, identity.ErrKeyType):
@@ -60,10 +62,11 @@ func quoted(values ...string) string {
 // server and reason, whatever is sent.
 type explaining struct {
 	gateway.Verifier
-	issuer   string
-	audience func(server string) string
-	log      *slog.Logger
-	now      func() time.Time
+	issuer     string
+	agentClaim identity.AgentClaim
+	audience   func(server string) string
+	log        *slog.Logger
+	now        func() time.Time
 
 	mu   sync.Mutex
 	said map[string]time.Time
@@ -73,7 +76,7 @@ func (e *explaining) Verify(ctx context.Context, server, token string) (identity
 	c, err := e.Verifier.Verify(ctx, server, token)
 	if err != nil && e.due(server+" "+err.Error()) {
 		unproven, _ := identity.ReadUnverified(token)
-		e.log.Warn("token refused", "server", server, "why", explainToken(err, unproven, e.issuer, e.audience(server)))
+		e.log.Warn("token refused", "server", server, "why", explainToken(err, unproven, e.issuer, e.audience(server), e.agentClaim))
 	}
 	return c, err
 }

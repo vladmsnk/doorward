@@ -48,6 +48,26 @@ audience `account` until told otherwise. For each server, here `ci`:
 
 `doorward check --token-file agent.token` says whether a token fits.
 
+## Tokens from Entra ID and Okta
+
+Written from the providers' documentation, not tested against either.
+
+| | Entra ID, v2.0 tokens | Okta |
+|---|---|---|
+| Register | One app per server, Application ID URI = the server's address `https://doorward.example.com/mcp/ci` | One custom authorization server; its audience is one for all |
+| `identity.issuer` | `https://login.microsoftonline.com/<tenant>/v2.0` | `https://<domain>/oauth2/<server id>` |
+| `identity.jwks_url` | `jwks_uri` of the issuer's `/.well-known/openid-configuration` | The same |
+| `identity.agent_claim` | `azp` (v1.0 tokens: `appid`) | `cid` |
+| `servers[].audience` | The app's client ID, a GUID | The authorization server's audience |
+| `identity.shared_audience` | Leave unset | `true` with more than one server: a token for one then opens the others, and only the rules keep them apart |
+
+- In grants, `agent` is the client's ID as the token has it.
+- Entra ID gives a person a different `sub` for each app: the journal's
+  `principal` cannot be compared between servers.
+- doorward's own server `/mcp/doorward` keeps its address as the audience.
+  v2.0 tokens of Entra ID never have an address there, so the guardian
+  cannot use it with them.
+
 ## Database
 
 - PostgreSQL 16. doorward creates its tables on first start.
