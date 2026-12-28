@@ -27,13 +27,13 @@ const (
 )
 
 // schemaOf gives the schema of a kind: a kind added later never changes
-// how an earlier one is written (I-12). A decision that says more than
-// schema 1 can hold is written as schema 3.
+// how an earlier one is written (I-12). A decision or an
+// outcome that says more than schema 1 can hold is written as schema 3.
 func schemaOf(kind string, extended bool) int {
 	switch {
 	case kind == KindStop || kind == KindSignal:
 		return 2
-	case kind == KindDecision && extended:
+	case (kind == KindDecision || kind == KindOutcome) && extended:
 		return 3
 	}
 	return 1
@@ -147,9 +147,12 @@ const (
 	ReasonUnanswered = "too_many_unanswered"
 	// ReasonIDInUse: a request with that id runs in the session.
 	ReasonIDInUse = "id_in_use"
+	// ReasonAnswerUnchecked: the agent asked for the rest of an answer on a
+	// server whose answers are looked at (spec/answers.md).
+	ReasonAnswerUnchecked = "answer_unchecked"
 )
 
-var notAboutTheCall = []string{ReasonRulesStale, ReasonUnreachable, ReasonResume, ReasonUnanswered, ReasonIDInUse}
+var notAboutTheCall = []string{ReasonRulesStale, ReasonUnreachable, ReasonResume, ReasonUnanswered, ReasonIDInUse, ReasonAnswerUnchecked}
 
 // AboutTheCall is false for a call refused whatever it was, which any
 // agent may retry: no sign of misuse.
@@ -166,6 +169,30 @@ type Outcome struct {
 	Status  string `json:"status"`
 	HTTP    int    `json:"http"`
 	MS      int64  `json:"ms"`
+	// Answer is what became of an answer whose things were looked at.
+	Answer *Answer `json:"answer,omitempty"`
+}
+
+func (o *Outcome) extended() bool { return o.Answer != nil }
+
+const (
+	AnswerPassed        = "passed"
+	AnswerWithheld      = "withheld"
+	AnswerWouldWithhold = "would_withhold"
+
+	// AnswerNotAllowed: the answer holds a thing the rules do not open.
+	AnswerNotAllowed = "answer_not_allowed"
+)
+
+// Answer names the first thing that was not allowed, and the rule that
+// denies it, if one does.
+type Answer struct {
+	Effect string `json:"effect"`
+	Reason string `json:"reason,omitempty"`
+	Things int64  `json:"things"`
+	Op     string `json:"op,omitempty"`
+	Object string `json:"object,omitempty"`
+	Rule   string `json:"rule,omitempty"`
 }
 
 type Patch struct {
@@ -292,8 +319,8 @@ func Time(t time.Time) string {
 // its canonical line.
 func Seal(r Record, prevSeq int64, prevHash string, ts time.Time) ([]byte, error) {
 	h := r.head()
-	d, isDecision := r.(*Decision)
-	*h = Head{Schema: schemaOf(r.kind(), isDecision && d.extended()), Seq: prevSeq + 1, Prev: prevHash, TS: Time(ts), Kind: r.kind()}
+	more, can := r.(interface{ extended() bool })
+	*h = Head{Schema: schemaOf(r.kind(), can && more.extended()), Seq: prevSeq + 1, Prev: prevHash, TS: Time(ts), Kind: r.kind()}
 	body, err := canonical.Marshal(r)
 	if err != nil {
 		return nil, fmt.Errorf("record: %w", err)
@@ -357,6 +384,9 @@ func Decode(line []byte) (Head, error) {
 	extended := kind.Str() == KindDecision && (v.Get("targets") != nil || v.Get("check") != nil)
 	if extended {
 		want = append(slices.Clone(want), "targets?", "check?")
+	}
+	if kind.Str() == KindOutcome && v.Get("answer") != nil {
+		extended, want = true, append(slices.Clone(want), "answer")
 	}
 	if !hasMembers(v, append(append([]string{}, headMembers...), want...)) {
 		return Head{}, ErrMembers

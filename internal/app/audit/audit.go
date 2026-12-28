@@ -68,6 +68,9 @@ func (a *Audit) Calls(ctx context.Context, limit int) ([]Call, error) {
 			if err := record.DecodeAs(line, &o); err == nil {
 				if i, ok := index[o.Attempt]; ok {
 					calls[i].Outcome = o.Status
+					if o.Answer != nil && o.Answer.Effect != record.AnswerPassed {
+						calls[i].Outcome += ", answer " + strings.ReplaceAll(o.Answer.Effect, "_", " ")
+					}
 				}
 			}
 			return nil

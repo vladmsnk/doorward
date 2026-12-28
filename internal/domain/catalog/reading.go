@@ -114,6 +114,11 @@ func (c Confirmation) Valid() error {
 	if err := c.validVariants(); err != nil {
 		return err
 	}
+	for _, a := range c.Answers {
+		if err := a.valid(c.Variants); err != nil {
+			return err
+		}
+	}
 	for _, object := range c.AlsoObjects {
 		if len(object) == 0 {
 			return unfit("also_objects has an object without parts")

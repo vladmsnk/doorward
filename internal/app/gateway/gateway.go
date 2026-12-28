@@ -164,6 +164,8 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 		var stopped bool
 		if t.rest, sure, stopped = g.running.restOf(t.place, r.LastEvent, now); stopped && d.Enforced {
 			d = policy.Decision{Effect: policy.Deny, Reason: record.ReasonResume, Enforced: true}
+		} else if d.Enforced && g.checksAnswers(state, r.Server) {
+			d = policy.Decision{Effect: policy.Deny, Reason: record.ReasonAnswerUnchecked, Enforced: true}
 		}
 	}
 	if d.Enforced && d.Effect == policy.Allow {
@@ -184,6 +186,7 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 		d = policy.Decision{Effect: policy.Deny, Reason: record.ReasonIDInUse, Enforced: true}
 	}
 	t.allowed = d.Effect == policy.Allow
+	t.described = g.described(state, call)
 	forward := authErr == nil && (!d.Enforced || d.Effect == policy.Allow)
 	rec := &record.Decision{
 		Attempt: t.attempt, Server: r.Server, Method: m.Method, Op: call.Op, Object: call.Object, Tier: call.Tier,
@@ -342,6 +345,8 @@ type Outcome struct {
 	SessionID string
 	// ToolList is the JSON-RPC answer to a tools/list request, if read.
 	ToolList []byte
+	// Answer is what the check of the answer found, nil without one.
+	Answer *record.Answer
 	// Held is not 0 when the connection ended without the answer and the
 	// tool server may work on: the bytes the adapter keeps to cancel it.
 	Held int64
@@ -364,7 +369,7 @@ func (g *Gateway) Done(ctx context.Context, server string, v Verdict, o Outcome)
 			_ = g.cat.Saw(ctx, server, tools)
 		}
 	}
-	rec := &record.Outcome{Attempt: v.Attempt, Status: o.Status, HTTP: o.HTTP, MS: o.Elapsed.Milliseconds()}
+	rec := &record.Outcome{Attempt: v.Attempt, Status: o.Status, HTTP: o.HTTP, MS: o.Elapsed.Milliseconds(), Answer: o.Answer}
 	if err := g.append(ctx, g.j, rec); err != nil {
 		g.missed()
 	}

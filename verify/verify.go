@@ -33,7 +33,7 @@ var headMembers = []string{"schema", "seq", "prev", "ts", "kind", "hash"}
 // members lists each kind's members after the head; "?" marks optional.
 var members = map[string][]string{
 	"decision": {"attempt", "server", "method", "op", "object?", "tier", "readable", "unreadable?", "actor", "args?", "rules", "effect", "rule", "reason", "enforced", "forwarded", "watch?", "targets?", "check?"},
-	"outcome":  {"attempt", "status", "http", "ms"},
+	"outcome":  {"attempt", "status", "http", "ms", "answer?"},
 	"patch":    {"digest", "jws", "kid", "class", "rules_before", "rules_after"},
 	"trust":    {"keys"},
 	"catalog":  {"server", "tools"},

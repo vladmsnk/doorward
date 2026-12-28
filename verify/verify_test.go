@@ -37,12 +37,12 @@ func TestCheckedJournalVerifies(t *testing.T) {
 		t.Fatalf("%v %+v", err, rep)
 	}
 	for i, l := range lines {
-		changed := strings.Replace(l, `"verdict":"deny"`, `"verdict":"pass"`, 1)
+		changed := strings.Replace(strings.Replace(l, `"verdict":"deny"`, `"verdict":"pass"`, 1), `"effect":"withheld"`, `"effect":"passed"`, 1)
 		if changed == l {
 			continue
 		}
 		if _, err := run(slices.Replace(slices.Clone(lines), i, i+1, changed)); err == nil {
-			t.Fatal("a changed verdict went unnoticed")
+			t.Fatal("a changed verdict or finding went unnoticed")
 		}
 	}
 }

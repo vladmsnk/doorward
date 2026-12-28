@@ -19,6 +19,7 @@ breach.
 | R-9 | **Guardian patches name only their evidence.** A guardian patch names only agents that appear in the records it cites. | decided | `checker` negative tests |
 | R-10 | **Unknown is critical.** An operation that is not in the catalog, or whose confirmation no longer matches what the server describes, is treated as critical. | decided | `catalog` and `policy` tests |
 | R-11 | **The guardian goes through the gateway.** The guardian reads and proposes only through doorward's own tool server, behind the gateway; its calls are recorded like any agent's. | decided | `guardian` integration test reads its calls back from the journal |
+| R-12 | **An answer gives no more than a question would.** In enforce mode, where a confirmation describes what an operation's answers hold, an agent gets an answer only if the rules allow it every thing in it; one that cannot be read is withheld. | proposed | `httpgw` hold tests; `catalog` and `message` fuzz targets |
 
 ## Evidence (carried from the earlier specification)
 

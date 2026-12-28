@@ -373,10 +373,10 @@ func (c *call) whole() {
 	c.complete = c.complete || (c.events == nil && !c.cut && !c.gaveUp)
 }
 
-// relay copies the answer as it arrives, flushing each chunk, and keeps a
-// bounded copy when asked. It reports whether the whole answer was passed
+// relay copies the answer as it arrives, as far as ed lets it, flushing
+// each chunk, and keeps a bounded copy. It reports whether the whole answer was passed
 // on.
-func (c *call) relay(w http.ResponseWriter, resp *http.Response, seen io.Writer) bool {
+func (c *call) relay(w http.ResponseWriter, resp *http.Response, seen io.Writer, ed edit) bool {
 	begun := false
 	begin := func() {
 		if !begun {
@@ -388,13 +388,17 @@ func (c *call) relay(w http.ResponseWriter, resp *http.Response, seen io.Writer)
 	buf := make([]byte, 32<<10)
 	for {
 		n, err := resp.Body.Read(buf)
-		if n > 0 {
-			if !c.pass(buf[:n]) {
+		out, done := ed(buf[:n], errors.Is(err, io.EOF))
+		if done {
+			err = io.EOF
+		}
+		if len(out) > 0 {
+			if !c.pass(out) {
 				return false
 			}
 			begin()
-			_, _ = seen.Write(buf[:n])
-			if _, werr := w.Write(buf[:n]); werr != nil {
+			_, _ = seen.Write(out)
+			if _, werr := w.Write(out); werr != nil {
 				c.breaks()
 				return false
 			}

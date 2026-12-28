@@ -46,6 +46,7 @@ A `settings` patch signed by a human (patch.md) confirms an operation:
 | `also_objects` | Further objects of a call that names them, each a list of parts. All must be allowed |
 | `lookups` | How to ask the server itself where an object is |
 | `refuse` | Arguments no call may carry |
+| `answers` | The things its answers hold ([answers.md](answers.md)) |
 | `text` | `{arg, as}`: an argument that holds `sql` or `kubernetes` manifests; every table or resource in it is an object |
 
 | Part | Meaning |

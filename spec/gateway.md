@@ -38,7 +38,9 @@ running requests ([withdrawal.md](withdrawal.md)).
 
 7. Track the request, and decide again if anything changed since step 4
    ([withdrawal.md](withdrawal.md)). Then stream the answer back
-   unchanged; for a `tools/list` answer, read a copy for the catalog.
+   unchanged, after its things were looked at where the confirmation
+   describes them ([answers.md](answers.md)); for a `tools/list` answer,
+   read a copy for the catalog.
 8. Append the `outcome` record. A stopped request's is `unknown`.
 
 ## Refusal

@@ -13,7 +13,7 @@ import (
 
 // TestGoldenCheckedJournal writes spec/examples/journal-checked.jsonl: the
 // schema 3 decisions, one for each verdict and one that does two things,
-// and an approval, for both verifiers to check.
+// and an approval, and outcomes with a finding, for both verifiers to check.
 func TestGoldenCheckedJournal(t *testing.T) {
 	g, ctx := setup(t), context.Background()
 	g.config.Trust[0].Classes = append(g.config.Trust[0].Classes, patch.Approve)
@@ -51,5 +51,11 @@ func TestGoldenCheckedJournal(t *testing.T) {
 	decide(policy.Deny, policy.ReasonNotAllowed, func(d *record.Decision) {
 		d.Targets = []record.Target{{Op: "copy", Object: "eng/a", Tier: "write"}, {Op: "copy", Object: "ops/a", Tier: "write"}}
 	})
+	for _, a := range []*record.Answer{{Effect: record.AnswerPassed, Things: 3},
+		{Effect: record.AnswerWithheld, Reason: record.AnswerNotAllowed, Things: 2, Op: "getJobs", Object: "pay/deploy"}} {
+		if err := g.j.Append(ctx, &record.Outcome{Attempt: "0000000000000001", Status: "ok", HTTP: 200, MS: 12, Answer: a}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	golden(t, g, "journal-checked.jsonl")
 }

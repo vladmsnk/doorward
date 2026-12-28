@@ -17,6 +17,7 @@ disagree, the spec wins until it is changed.
 | [rules.md](rules.md) | Rules, the decision, modes |
 | [patch.md](patch.md) | Patches: format, classes, signature, checks, rule set version |
 | [checker.md](checker.md) | A model looks at calls the rules allow, and can only hold them back |
+| [answers.md](answers.md) | What an answer may hold: only what the agent could have asked for (proposed) |
 | [adapt.md](adapt.md) | A model drafts tiers, readings and rules for a new server; a person signs |
 | [guardian.md](guardian.md) | The guardian: detectors, proposals, the doorward tool server |
 | [gateway.md](gateway.md) | The gateway: forwarding, refusals, credentials |

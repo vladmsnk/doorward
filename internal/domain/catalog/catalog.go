@@ -48,6 +48,8 @@ type Reading struct {
 	Lookups        map[string]Lookup   `json:"lookups,omitempty"`
 	// Refuse are arguments no call may carry.
 	Refuse []string `json:"refuse,omitempty"`
+	// Answers are the things its answers hold (spec/answers.md).
+	Answers []Answer `json:"answers,omitempty"`
 }
 
 func ValidTier(t string) bool { return t == Read || t == Write || t == Critical }

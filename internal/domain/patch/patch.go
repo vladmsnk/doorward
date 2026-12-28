@@ -74,7 +74,8 @@ var (
 	modeMembers    = set("server", "mode")
 	approveMembers = set("agent", "person", "server", "tool", "args")
 	confirmMembers = set("server", "op", "digest", "tier", "object_arg", "object_args", "op_arg", "variants", "text",
-		"op_default", "op_present", "variant_objects", "also_objects", "lookups", "refuse")
+		"op_default", "op_present", "variant_objects", "also_objects", "lookups", "refuse", "answers")
+	answerMembers = set("variants", "each", "object", "as")
 	textMembers   = set("arg", "as")
 	lookupMembers = set("tool", "arg", "with", "take", "absent")
 )
@@ -144,7 +145,7 @@ func Parse(payload []byte) (Patch, error) {
 			if text := c.Get("text"); text != nil && !only(text, textMembers) {
 				return p, ErrMalformed
 			}
-			if !validLookups(c.Get("lookups")) {
+			if !validLookups(c.Get("lookups")) || !eachOnly(c.Get("answers"), answerMembers) {
 				return p, ErrMalformed
 			}
 		}
