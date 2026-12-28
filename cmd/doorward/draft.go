@@ -89,8 +89,11 @@ func (s ServerConfig) authorization() (string, error) {
 	if s.CredentialEnv == "" {
 		return "", nil
 	}
-	secret, err := secretFrom("server "+s.Name, s.CredentialEnv)
-	return s.CredentialPrefix + secret, err
+	value, err := secretFor("server "+s.Name, s.CredentialEnv)
+	if err != nil {
+		return "", err
+	}
+	return s.CredentialPrefix + value, nil
 }
 
 func (a *app) recent(ctx context.Context, since time.Duration) ([]record.Decision, error) {

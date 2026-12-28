@@ -69,9 +69,12 @@ func check(ctx context.Context, cfg *Config, server, token string, out io.Writer
 }
 
 func (c *checker) database(ctx context.Context) {
-	dsn := os.Getenv(c.cfg.DatabaseURLEnv)
-	if dsn == "" {
-		c.fail("database", c.cfg.DatabaseURLEnv+" is not set")
+	dsn, err := secret(c.cfg.DatabaseURLEnv)
+	if err == nil && dsn == "" {
+		err = errors.New(c.cfg.DatabaseURLEnv + " is not set")
+	}
+	if err != nil {
+		c.fail("database", err.Error())
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
@@ -111,8 +114,9 @@ func (c *checker) identity(ctx context.Context) identity.KeySet {
 }
 
 func (c *checker) secret(what, env string) {
-	if _, err := secretFrom(what, env); err != nil {
-		c.fail(what, env+" is not set")
+	if _, err := secretFor(what, env); err != nil {
+		c.failed = true
+		fmt.Fprintf(c.out, "FAIL  %s\n", err)
 	}
 }
 
@@ -129,7 +133,8 @@ func (c *checker) server(ctx context.Context, s ServerConfig) {
 	what := "server " + s.Name
 	header, err := s.authorization()
 	if err != nil {
-		c.fail(what, s.CredentialEnv+" is not set")
+		c.failed = true
+		fmt.Fprintf(c.out, "FAIL  %s\n", err)
 		return
 	}
 	tools, err := mcpclient.NewWith(s.Upstream, "doorward-check", header, c.client).List(ctx)

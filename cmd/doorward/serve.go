@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"time"
 
 	"github.com/vladmsnk/doorward/internal/adapter/httpgw"
@@ -45,9 +44,9 @@ type app struct {
 }
 
 func open(ctx context.Context, cfg *Config) (*app, error) {
-	dsn := os.Getenv(cfg.DatabaseURLEnv)
-	if dsn == "" {
-		return nil, fmt.Errorf("%s is not set", cfg.DatabaseURLEnv)
+	dsn, err := secretFor("database", cfg.DatabaseURLEnv)
+	if err != nil {
+		return nil, err
 	}
 	db, err := pg.Open(ctx, dsn)
 	if err != nil {
@@ -102,12 +101,8 @@ func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[st
 	for _, s := range cfg.Servers {
 		u, _ := url.Parse(s.Upstream)
 		srv := httpgw.Server{Upstream: u, Observed: s.ObserveWithCredential, Scopes: s.Scopes}
-		if s.CredentialEnv != "" {
-			secret := os.Getenv(s.CredentialEnv)
-			if secret == "" {
-				return fmt.Errorf("server %s: %s is not set", s.Name, s.CredentialEnv)
-			}
-			srv.Credential = s.CredentialPrefix + secret
+		if srv.Credential, err = s.authorization(); err != nil {
+			return err
 		}
 		servers[s.Name] = srv
 	}
@@ -115,10 +110,10 @@ func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[st
 	if err != nil {
 		return err
 	}
-	secret := newID() + newID()
+	internal := newID() + newID()
 	toolsURL, _ := url.Parse("http://" + toolsLn.Addr().String() + "/mcp")
-	servers[ToolServer] = httpgw.Server{Upstream: toolsURL, Internal: secret}
-	tools := toolserver.New(a.j, a.rules, a.db.Proposals(), cfg.proposalTTL(), now, secret, version)
+	servers[ToolServer] = httpgw.Server{Upstream: toolsURL, Internal: internal}
+	tools := toolserver.New(a.j, a.rules, a.db.Proposals(), cfg.proposalTTL(), now, internal, version)
 	pages, err := uiHandler(a, gw, cfg.UIListen)
 	if err != nil {
 		return err
@@ -190,7 +185,10 @@ func every(d time.Duration, fn func()) (stop func()) {
 // uiHandler serves the pages. Without DOORWARD_UI_PASSWORD they are
 // served only on a loopback address (spec/audit-ui.md).
 func uiHandler(a *app, gw *gateway.Gateway, addr string) (http.Handler, error) {
-	password := os.Getenv("DOORWARD_UI_PASSWORD")
+	password, err := secret("DOORWARD_UI_PASSWORD")
+	if err != nil {
+		return nil, err
+	}
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, fmt.Errorf("ui_listen: %w", err)

@@ -74,7 +74,7 @@ func TestCheckFindsWhatIsWrong(t *testing.T) {
 		{"no identity", server(strict.URL, cred) + signer, "", "warn  identity: not configured"},
 		{"keys unreachable", `"identity":{"issuer":"https://idp","jwks_url":"http://127.0.0.1:1/k"},` + signer, "", "FAIL  identity: cannot read the keys"},
 		{"nobody can sign", id + `"keys":[]`, "", "FAIL  keys: no person's key"},
-		{"credential not set", id + server(strict.URL, `,"credential_env":"CHECK_UNSET"`) + signer, "", "FAIL  server ci: CHECK_UNSET is not set"},
+		{"credential not set", id + server(strict.URL, `,"credential_env":"CHECK_UNSET"`) + signer, "", "FAIL  server ci: neither CHECK_UNSET nor CHECK_UNSET_FILE is set"},
 		{"wrong credential", id + server(strict.URL, `,"credential_env":"CHECK_WRONG","credential_prefix":"Bearer "`) + signer, "", "HTTP 401 from " + strict.URL + "; check the credential"},
 		{"server unreachable", id + server("http://127.0.0.1:1/mcp", cred) + signer, "", "FAIL  server ci: "},
 		{"both pages of tools", good, "", "ok    server ci: 2 tools"},

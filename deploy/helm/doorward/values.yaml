@@ -1,0 +1,31 @@
+image:
+  repository: ghcr.io/vladmsnk/doorward
+  # Defaults to the chart's appVersion.
+  tag: ""
+
+# An MCP session stays on the instance it began on: with more than one,
+# the Service sends each client address to the same pod. An ingress in
+# front hides that address and needs affinity of its own.
+replicas: 1
+
+# doorward.json, as doorward init writes it. No secrets.
+config: {}
+#  public_url: https://doorward.example.com
+#  identity: {issuer: https://login.example.com, jwks_url: https://login.example.com/keys}
+#  servers: [{name: ci, upstream: http://ci.tools.svc:8080/mcp, credential_env: CI_TOKEN, credential_prefix: "Bearer "}]
+#  keys: [{kid: you, role: human, classes: [widen, narrow, observe, revoke, settings], public_key: "…"}]
+
+# An existing Secret. Each key is a variable of doorward.env, such as
+# DOORWARD_DATABASE_URL and CI_TOKEN. Mounted as files.
+secretName: doorward
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: ""
+  tlsSecretName: ""
+
+resources:
+  requests: {cpu: 100m, memory: 64Mi}
+  limits: {memory: 512Mi}
