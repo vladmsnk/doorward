@@ -16,12 +16,12 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/vladmsnk/doorward/internal/domain/canonical"
-	domcat "github.com/vladmsnk/doorward/internal/domain/catalog"
 	"github.com/vladmsnk/doorward/internal/domain/patch"
 	"github.com/vladmsnk/doorward/internal/domain/record"
 )
@@ -46,10 +46,16 @@ const usage = `usage: doorward <command> [flags]
   patch propose --config F [patch.json]    store an unsigned patch for review
   patch list    --config F                 list proposals: digest, status, proposer
   patch show    --config F DIGEST          print a proposal's patch, ready to sign
-  catalog draft  --config F --server S --profile profiles/ci.json
-                                           draft the confirmations of a server's tools
+  catalog draft  --config F --server S [--profile profiles/ci.json]
+                                           draft the confirmations of a server's tools, from
+                                           a reviewed profile or from the server's own hints
   baseline draft --config F --server S [--since 168h]
                                            draft a grant of what agents were seen using
+  grant draft    --config F --agent A --server S --op O [--op O2] [--object X] [--expires-in 720h]
+                                           draft a grant
+  enforce draft  --config F --server S [--since 168h]
+                                           draft the switch to enforce mode, and say which
+                                           recorded calls it would refuse
   guardian   --gateway URL [--token-env V | --token-file F] [--key guardian.jwk] [--every 30s] [--once]
                                            propose patches from what the gateway records
   version
@@ -73,7 +79,7 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer, l
 		return errUsage
 	}
 	cmd, rest := args[0], args[1:]
-	if (cmd == "patch" || cmd == "catalog" || cmd == "baseline") && len(rest) > 0 {
+	if slices.Contains([]string{"patch", "catalog", "baseline", "grant", "enforce"}, cmd) && len(rest) > 0 {
 		cmd, rest = cmd+" "+rest[0], rest[1:]
 	}
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
@@ -86,6 +92,10 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer, l
 	agent := fs.String("agent", "", "agent name")
 	profilePath := fs.String("profile", "", "service profile")
 	since := fs.Duration("since", 7*24*time.Hour, "how far back to look")
+	expiresIn := fs.Duration("expires-in", 0, "how long a grant lasts; 0 for no end")
+	var ops, objects list
+	fs.Var(&ops, "op", "operation to grant; may be repeated")
+	fs.Var(&objects, "object", "object the grant is limited to; may be repeated")
 	var gf guardianFlags
 	fs.StringVar(&gf.gateway, "gateway", "", "gateway base URL")
 	fs.StringVar(&gf.tokenEnv, "token-env", "", "variable holding a bearer token")
@@ -189,7 +199,11 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer, l
 		gf.key = *keyFile
 		return runGuardian(ctx, gf, out, log)
 	case "catalog draft":
-		return withApp(func(a *app) error { return catalogDraft(a, *server, *profilePath, out) })
+		return withApp(func(a *app) error { return catalogDraft(ctx, a, *server, *profilePath, out, os.Stderr) })
+	case "grant draft":
+		return withApp(func(a *app) error { return grantDraft(a, *agent, *server, ops, objects, *expiresIn, out, os.Stderr) })
+	case "enforce draft":
+		return withApp(func(a *app) error { return enforceDraft(ctx, a, *server, *since, out, os.Stderr) })
 	case "baseline draft":
 		return withApp(func(a *app) error { return baselineDraft(ctx, a, *server, *since, out) })
 	}
@@ -197,50 +211,12 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer, l
 	return errUsage
 }
 
-func catalogDraft(a *app, server, profilePath string, out io.Writer) error {
-	raw, err := os.ReadFile(profilePath) //nolint:gosec // the operator names the file
-	if err != nil {
-		return err
-	}
-	prof, err := domcat.ParseProfile(raw)
-	if err != nil {
-		return err
-	}
-	tools := a.cat.Tools(server)
-	if len(tools) == 0 {
-		return fmt.Errorf("no tool list seen for server %q yet: let a client list its tools through doorward first", server)
-	}
-	confirmed, unknown := domcat.Draft(server, prof, tools)
-	for _, u := range unknown {
-		fmt.Fprintf(os.Stderr, "not in the profile, stays unconfirmed: %s\n", u)
-	}
-	p := patch.Patch{Type: patch.Type, Class: patch.Settings, Issued: now().Format(time.RFC3339), Catalog: confirmed,
-		Note: "Confirmations drafted from profile " + prof.Profile + "; review before signing"}
-	return writePatch(out, p)
-}
-
 func baselineDraft(ctx context.Context, a *app, server string, since time.Duration, out io.Writer) error {
-	from := record.Time(now().Add(-since))
-	var recs []record.Decision
-	err := a.j.Scan(ctx, 0, []string{record.KindDecision}, func(line []byte) error {
-		var d record.Decision
-		if err := record.DecodeAs(line, &d); err != nil {
-			return err
-		}
-		if d.TS >= from {
-			recs = append(recs, d)
-		}
-		return nil
-	})
+	recs, err := a.recent(ctx, since)
 	if err != nil {
 		return err
 	}
-	state := a.rules.Current()
-	tier := func(op string) (string, bool) {
-		t, arg := domcat.TierOf(a.cat.Tool(server, op), state.Confirmation(server, op))
-		return t, arg != ""
-	}
-	p, leftOut := patch.Baseline(server, recs, tier, now())
+	p, leftOut := patch.Baseline(server, recs, a.tierIn(a.rules.Current(), server), now())
 	for _, op := range leftOut {
 		fmt.Fprintf(os.Stderr, "left out (critical or unconfirmed): %s\n", op)
 	}

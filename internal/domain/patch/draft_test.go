@@ -1,6 +1,7 @@
 package patch
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -74,6 +75,59 @@ func TestWithdraw(t *testing.T) {
 	} {
 		if d := policy.Decide(policy.Call{Agent: x.agent, Server: "ci", Op: x.op, Tier: x.tier, Readable: true, ArgsExact: true, Grade: identity.GradeVerified}, s, now); d.Effect != x.want {
 			t.Errorf("%s %s: %+v", x.agent, x.op, d)
+		}
+	}
+}
+
+func TestRefusals(t *testing.T) {
+	now := time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)
+	rec := func(agent, op, object, grade string) record.Decision {
+		return record.Decision{Head: record.Head{TS: "2026-12-27T00:00:00.000Z"}, Server: "ci", Op: op, Object: object, Readable: true, Tier: "unconfirmed",
+			Actor: record.Actor{Agent: agent, Grade: grade}}
+	}
+	tier := func(op string) (string, bool) { return catalog.Write, op == "triggerBuild" }
+	grant := func(ops, objects []string, expires time.Time) policy.Active {
+		return policy.Active{Expires: expires, Rule: policy.Rule{Agent: "bot", Server: "ci", Ops: ops, Objects: objects, Effect: policy.Allow}}
+	}
+	s := policy.Genesis()
+	s.Rules = []policy.Active{grant([]string{"getJobs"}, nil, time.Time{}), grant([]string{"triggerBuild"}, []string{"tests"}, time.Time{}),
+		grant([]string{"getLog"}, nil, now.Add(-time.Hour))}
+	refusedToken := rec("bot", "getJobs", "", identity.GradeAsserted)
+	refusedToken.Reason = record.ReasonUnauthenticated
+	protocol := rec("bot", "rpc:tools/list", "", identity.GradeVerified)
+	protocol.Tier = catalog.Protocol
+	elsewhere := rec("bot", "getLog", "", identity.GradeVerified)
+	elsewhere.Server = "crm"
+	unreadable := rec("bot", "", "", identity.GradeVerified)
+	unreadable.Readable = false
+	verified := identity.GradeVerified
+	calls, got := Refusals(s, "ci", []record.Decision{
+		rec("bot", "getJobs", "", verified), rec("bot", "triggerBuild", "tests", verified),
+		rec("bot", "triggerBuild", "prod", verified), rec("bot", "triggerBuild", "prod", verified),
+		rec("bot", "triggerBuild", "", verified), rec("bot", "getLog", "", verified), rec("bot", "getJobs", "", identity.GradeAsserted),
+		rec("other", "getJobs", "", verified), unreadable, refusedToken, protocol, elsewhere,
+	}, tier, now)
+	want := []Refusal{
+		{"bot", "triggerBuild", "prod", policy.ReasonNotAllowed, 2, "2026-12-27T00:00:00.000Z"},
+		{"bot", "", "", "unreadable", 1, "2026-12-27T00:00:00.000Z"},
+		{"bot", "getJobs", "", "identity_not_verified", 1, "2026-12-27T00:00:00.000Z"},
+		{"bot", "getLog", "", policy.ReasonNotAllowed, 1, "2026-12-27T00:00:00.000Z"},
+		{"bot", "triggerBuild", "", ReasonObjectUnknown, 1, "2026-12-27T00:00:00.000Z"},
+		{"other", "getJobs", "", policy.ReasonNotAllowed, 1, "2026-12-27T00:00:00.000Z"},
+	}
+	if calls != 9 || !slices.Equal(got, want) {
+		t.Fatalf("%d calls\n%+v", calls, got)
+	}
+	if s.Mode("ci") != policy.Observe {
+		t.Fatal("looking ahead changed the rule set")
+	}
+}
+
+func TestDraftsAreValidPatches(t *testing.T) {
+	now := time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)
+	for _, p := range []Patch{Grant("bot", "ci", []string{"getJobs"}, nil, now, time.Time{}), Grant("bot", "ci", []string{"a", "b"}, []string{"x,y"}, now, now.Add(time.Hour)), EnforceMode("ci", now)} {
+		if err := p.validate(); err != nil {
+			t.Errorf("%+v: %v", p, err)
 		}
 	}
 }

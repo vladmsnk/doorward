@@ -15,6 +15,10 @@ or an SSE stream). For each tool:
 | `read_only` | `annotations.readOnlyHint` is `true` |
 | `destructive` | `annotations.destructiveHint` is `true` |
 
+When no such answer was seen yet, `doorward catalog draft` asks the server
+for its tools with doorward's credential and records the answer the same
+way.
+
 The hints are untrusted: MCP says so, and they only suggest a tier. A
 changed set is written as a `catalog` record.
 
@@ -64,7 +68,8 @@ A profile is a reviewed JSON file for one kind of service, under
 `doorward catalog draft` turns the latest observed catalog and a profile
 into a `settings` patch for a human to review and sign. Operations the
 server offers but the profile does not name stay unconfirmed, and the
-draft lists them.
+draft lists them. Without a profile the draft confirms every operation at
+its suggested tier, and says so.
 
 ## Tests
 
