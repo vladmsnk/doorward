@@ -17,7 +17,9 @@ var (
 		AlsoObjects: [][]string{{"@folder:dashboard.uid?general", "dashboard.uid"}, {"=source", "dashboard.panels[].source.uid"}},
 		Lookups:     folder, Refuse: []string{"dashboard.id"},
 	}}
-	rule   = Confirmation{Op: "rule", Tier: Write, Reading: Reading{AlsoObjects: [][]string{{"=source", "data[].source?default"}}}}
+	rule = Confirmation{Op: "rule", Tier: Write, Reading: Reading{AlsoObjects: [][]string{{"=source", "data[].source?default"}}}}
+	edit = Confirmation{Op: "edit", Tier: Write, Reading: Reading{ObjectArgs: []string{"folder?", "uid?"}, Lookups: folder,
+		AlsoObjects: [][]string{{"@folder:uid?general", "uid"}, {"@folder:from", "from"}}}}
 	remote = Confirmation{Op: "http", Tier: Critical, Reading: Reading{ObjectArgs: []string{"path"}, OpArg: "method", OpDefault: "GET", Variants: map[string]string{"GET": Read}}}
 )
 
@@ -80,6 +82,13 @@ func TestFoundObjects(t *testing.T) {
 		{"stays where it is", `{"dashboard":{"uid":"a"},"folder":"ops"}`, save, []string{"ops/a"}},
 		{"changed in place", `{"operations":[],"uid":"a"}`, save, []string{"ops/a"}},
 		{"changed in no folder", `{"operations":[],"uid":"loose"}`, save, []string{"general/loose"}},
+		{"no folder said", `{"uid":"a"}`, edit, []string{"ops/a"}},
+		{"no folder said, in none", `{"uid":"loose"}`, edit, []string{"general/loose"}},
+		{"no folder said, not there", `{"uid":"gone"}`, edit, []string{"-/gone"}},
+		{"another folder said", `{"uid":"a","folder":"eng"}`, edit, []string{"eng/a", "ops/a"}},
+		{"nothing said", `{}`, edit, []string{"-/-"}},
+		{"the folder of another thing", `{"uid":"gone","from":"a"}`, edit, []string{"-/gone", "ops/a"}},
+		{"a new thing beside another", `{"from":"a"}`, edit, []string{"-/-", "ops/a"}},
 		{"with sources", `{"dashboard":{"panels":[{"source":{"uid":"m"}},{},{"source":null},{"source":{"uid":"f"}},{"source":{"uid":"m"}}]}}`, save,
 			[]string{"general/-", "source/m", "source/f"}},
 		{"a word for a missing one", `{"data":[{"source":"m"},{}]}`, rule, []string{"source/m", "source/default"}},

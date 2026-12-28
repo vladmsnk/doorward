@@ -217,16 +217,7 @@ func (a *Agent) checkLookups(ctx context.Context, s survey, tools map[string]cat
 func (a *Agent) describeAll(ctx context.Context, s survey, left []catalog.Described, tools map[string]catalog.Described, d *Draft) error {
 	lists := slices.Collect(slices.Chunk(left, batch))
 	ops, doubts, errs := make([][]catalog.ProfileOp, len(lists)), make([][]string, len(lists)), make([]error, len(lists))
-	var wg sync.WaitGroup
-	free := make(chan struct{}, atOnce)
-	for i, some := range lists {
-		wg.Go(func() {
-			free <- struct{}{}
-			defer func() { <-free }()
-			ops[i], doubts[i], errs[i] = a.describe(ctx, s, some, tools)
-		})
-	}
-	wg.Wait()
+	each(len(lists), func(i int) { ops[i], doubts[i], errs[i] = a.describe(ctx, s, lists[i], tools) })
 	drafted := slices.Concat(ops...)
 	d.Doubts = append(d.Doubts, slices.Concat(doubts...)...)
 	all := catalog.Profile{Operations: slices.Concat(d.Profile.Operations, drafted)}
@@ -242,6 +233,20 @@ func (a *Agent) describeAll(ctx context.Context, s survey, left []catalog.Descri
 		return errors.Join(append(errs, ErrModel)...)
 	}
 	return errors.Join(errs...)
+}
+
+// each runs n questions, a few at the same time.
+func each(n int, do func(i int)) {
+	var wg sync.WaitGroup
+	free := make(chan struct{}, atOnce)
+	for i := range n {
+		wg.Go(func() {
+			free <- struct{}{}
+			defer func() { <-free }()
+			do(i)
+		})
+	}
+	wg.Wait()
 }
 
 func (a *Agent) describe(ctx context.Context, s survey, some []catalog.Described, tools map[string]catalog.Described) ([]catalog.ProfileOp, []string, error) {
@@ -387,6 +392,18 @@ func argumentsOf(t catalog.Described) []string {
 	var names []string
 	for _, m := range properties.Members() {
 		names = append(names, m.Name)
+	}
+	return names
+}
+
+func requiredOf(t catalog.Described) []string {
+	list := t.Schema().Get("required")
+	if list == nil {
+		return nil
+	}
+	var names []string
+	for _, i := range list.Items() {
+		names = append(names, stringOf(i))
 	}
 	return names
 }

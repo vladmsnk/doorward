@@ -31,7 +31,7 @@ type adaptAsked struct {
 	look, refused                bool
 }
 
-const draftTimeout = 10 * time.Minute
+const draftTimeout = 3 * time.Minute
 
 func textReaders() map[string]domcat.TextReader {
 	return map[string]domcat.TextReader{domcat.TextSQL: sqltext.Read, domcat.TextKubernetes: manifest.Read}

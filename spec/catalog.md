@@ -79,6 +79,7 @@ credential and takes the value at `take` from the JSON answer.
 | No answer in 5 s, an error, no value at `take` | The call is refused |
 | The error contains `absent`, and the value itself does not | There is no such thing: an `also_objects` entry is left out, any other object refuses the call |
 | More than 16 lookups for one call | The call is refused |
+| The object's container is an optional part the call left out (`-`), and an `also_objects` entry looks it up for the same thing | The object with `-` is dropped: the server said what the call did not |
 
 Nothing is kept between calls. The object can still move between the
 answer and the call: a lookup narrows that gap to one round trip, it does

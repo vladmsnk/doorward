@@ -15,7 +15,8 @@ person signs it or does not (R-3, R-6).
 | 1 Survey | Chooses one way to name the server's objects and the lookups that needs | Checks each lookup against the schemas and asks the server for a thing that does not exist |
 | 2 Describe | Gives each tool a tier and a reading (catalog.md) | Every argument must exist, every value of a verb must have a tier, no tool may be left out; names nobody reads and tiers below the server's own hints go back once as doubts |
 | 3 Cases | A separate question that sees the policy but no rules writes example calls and what the policy says of each | Drops calls to tools that do not exist |
-| 4 Rules | Writes the rules, each agent's by itself | Refuses an allow for every agent, every operation or a tool with variants, and patterns no object can match. Decides the cases with the gateway's own code and gives the model those that disagree |
+| 4 Read again | Looks again at each description that refuses, unread, a call the policy grants | Takes the new one only if it has no errors and reads more of those calls. No operation of a reviewed profile is changed |
+| 5 Rules | Writes the rules, each agent's by itself | Refuses an allow for every agent, every operation or a tool with variants, and patterns no object can match. Decides the cases with the gateway's own code and gives the model those that disagree |
 
 An operation that takes both a container and a thing from the call would
 believe the caller. Where another operation looks the container of such a
@@ -46,7 +47,7 @@ trust that far, or on a copy of it.
 
 - `--profile` keeps the operations of a reviewed profile as they are and
   describes only the tools it does not name.
-- Recorded refusals are given to step 4, so that a grant the policy means
+- Recorded refusals are given to step 5, so that a grant the policy means
   and the rules lack is found. It is a draft again.
 
 ## Limits
@@ -59,6 +60,6 @@ trust that far, or on a copy of it.
 ## Tests
 
 Each kind of wrong description is refused with words that say what is
-wrong; a tool not marked read-only is never called; an answer with
+wrong; a second reading that is worse than the first is dropped; a tool not marked read-only is never called; an answer with
 members nobody asked for, or that stays wrong, gives no draft; a
 disagreement is left to the person.

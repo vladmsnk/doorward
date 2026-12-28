@@ -280,6 +280,9 @@ func (c Confirmation) targets(t Target, variant string, args *canonical.Value, f
 				targets = append(targets, more)
 			}
 		}
+		if len(object) > 0 && len(targets) > 1 && names(targets[0].Object, objects, also) {
+			targets = targets[1:]
+		}
 	}
 	switch {
 	case len(targets) > maxTargets:
@@ -288,6 +291,25 @@ func (c Confirmation) targets(t Target, variant string, args *canonical.Value, f
 		targets = []Target{t}
 	}
 	return targets, ""
+}
+
+// names reports that one of the objects is the given one with its unsaid
+// container looked up. The unsaid form then tells nothing more: the call
+// left out what the server answered.
+func names(unsaid string, objects, form []string) bool {
+	return slices.ContainsFunc(objects, func(object string) bool {
+		a, b := strings.Split(unsaid, Separator), strings.Split(object, Separator)
+		if len(a) != len(b) || a[len(a)-1] == Unsaid {
+			return false
+		}
+		for i := range a {
+			p, _ := partOf(form[min(i, len(form)-1)])
+			if a[i] != b[i] && (a[i] != Unsaid || p.lookup == "") {
+				return false
+			}
+		}
+		return unsaid != object
+	})
 }
 
 // maxTargets and maxLookups bound the work one call may cause.

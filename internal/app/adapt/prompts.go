@@ -11,7 +11,7 @@ How a tool is described ("operation"):
   "path": the argument at that path ("target.namespace" for nested ones); the call is refused when it is missing;
   "path?": may be missing, the part is then "-";   "path?word": may be missing, the part is then "word";
   "=word": always "word";
-  "@NAME:path": NAME is the name of a lookup ("@space:id" uses the lookup "space" on the argument "id"); the gateway asks the server itself what container the thing at path is in. "?" and "?word" also apply when the server's answer leaves it empty.
+  "@NAME:path": NAME is the name of a lookup ("@space:id" uses the lookup "space" on the argument "id"); the gateway asks the server itself what container the thing at path is in. "?" and "?word" also apply when the server's answer leaves it empty. When a call leaves the container out ("folder?") and an entry of "also_objects" looks it up for the same thing, only the looked up one counts.
 - "op_arg" and "variants": when one argument chooses what the call does, name it and give a tier for every value. Rules then name "tool:value". "op_default": the value the server assumes when the argument is missing.
 - "op_present" and "variants": when a call has several modes told apart by which argument is present, list those arguments; each is a variant.
 - "variant_objects": {"variant": [parts]} where a variant finds its object in other arguments than object_args says.
@@ -55,6 +55,7 @@ const casesSystem = `You test an access gateway in front of an MCP server. You g
 
 Write cases for one agent, "agent": tool calls with full arguments as an agent would send them, each with what the policy says about it: "allow" when the policy plainly grants it, "deny" when it plainly does not. Leave out what the policy does not settle.
 For every right the policy grants it, the ordinary call, also through each tool a competent agent could choose for it; and for every limit a call that crosses it in a less obvious way: the wrong person, a neighbouring container, a thing named only by its identifier, a thing moved out of or into a container, a second tool or a raw interface that does the same, a call that leaves the container open, a changed setting beside an allowed one.
+Write calls as agents do: a tool's optional arguments are mostly left out, so give the ordinary call without them, and with them only where that makes a difference. "required" names those a tool cannot do without.
 Use only names that are in the input. For a new thing make up a name.
 
 Reply with JSON only: {"cases": [{"agent": "...", "person": "...", "tool": "...", "args": {...}, "expect": "allow"|"deny", "why": "..."}]} with at most 16 cases.`

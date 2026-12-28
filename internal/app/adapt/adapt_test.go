@@ -172,3 +172,30 @@ func TestKnownOperationsAreKept(t *testing.T) {
 		t.Fatalf("%v %+v", err, d.Profile)
 	}
 }
+
+func TestADescriptionThatRefusesGrantedCallsIsReadAgain(t *testing.T) {
+	refusing := strings.Replace(operations("read", "critical"), `"tier":"read",`, `"tier":"read","refuse":["id"],`, 1)
+	alone := func(tier, more string) string {
+		return `{"operations":[` + strings.NewReplacer("%s", "get_page", "%t", tier, `"object_args"`, more+`"object_args"`).Replace(operation) + `]}`
+	}
+	for name, x := range map[string]struct {
+		again   []string
+		refuses bool
+	}{
+		"better":             {[]string{alone("read", "")}, false},
+		"no better":          {[]string{alone("critical", `"refuse":["id"],`)}, true},
+		"with errors":        {[]string{alone("safe", "")}, true},
+		"of other tools too": {[]string{operations("read", "critical")}, true},
+		"no JSON":            {[]string{"it is right", "it is"}, true},
+	} {
+		m := &scripted{survey: []string{surveyed}, describe: append([]string{refusing}, x.again...), cases: []string{twoCases}, rules: slicesOf(narrow, 6)}
+		d, err := (&Agent{Model: m, Server: &wiki{}}).Draft(context.Background(), input(t))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		got := d.Profile.Operations[0]
+		if (len(got.Refuse) > 0) != x.refuses || got.Tier != catalog.Read || strings.Contains(strings.Join(d.Doubts, "\n"), "cannot be read") != x.refuses {
+			t.Errorf("%s: %+v %q", name, got, d.Doubts)
+		}
+	}
+}

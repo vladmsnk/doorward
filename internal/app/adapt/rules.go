@@ -8,7 +8,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/vladmsnk/doorward/internal/app/lookup"
@@ -45,17 +44,16 @@ type written struct {
 
 // allRules drafts for each agent by itself, all at the same time.
 func (a *Agent) allRules(ctx context.Context, in Input, s survey, d Draft) (Draft, error) {
-	drafts, errs := make([]Draft, len(s.Agents)), make([]error, len(s.Agents))
-	var wg sync.WaitGroup
-	free := make(chan struct{}, atOnce)
-	for i, agent := range s.Agents {
-		wg.Go(func() {
-			free <- struct{}{}
-			defer func() { <-free }()
-			drafts[i], errs[i] = a.rules(ctx, in, s, agent, d.Profile)
-		})
+	drafts, cases, errs := make([]Draft, len(s.Agents)), make([][]Case, len(s.Agents)), make([]error, len(s.Agents))
+	each(len(s.Agents), func(i int) { cases[i], errs[i] = a.cases(ctx, in, s, s.Agents[i]) })
+	if err := a.reread(ctx, in, s, slices.Concat(cases...), &d); err != nil {
+		return d, err
 	}
-	wg.Wait()
+	each(len(s.Agents), func(i int) {
+		if errs[i] == nil {
+			drafts[i], errs[i] = a.rules(ctx, in, s, s.Agents[i], d.Profile, cases[i])
+		}
+	})
 	for i, one := range drafts {
 		if errors.Is(errs[i], ErrModel) {
 			d.Doubts = append(d.Doubts, s.Agents[i]+": the model gave no usable rules, so this agent has none")
@@ -73,23 +71,23 @@ func (a *Agent) allRules(ctx context.Context, in Input, s survey, d Draft) (Draf
 	return d, nil
 }
 
-func (a *Agent) rules(ctx context.Context, in Input, s survey, agent string, profile catalog.Profile) (Draft, error) {
-	var d Draft
-	cases, err := a.cases(ctx, in, s, agent)
-	if err != nil {
-		return d, err
-	}
+func (a *Agent) rules(ctx context.Context, in Input, s survey, agent string, profile catalog.Profile, cases []Case) (Draft, error) {
+	var best Draft
+	drafted := false
 	turns := []string{encode(map[string]any{"agent": agent, "policy": in.Policy, "scheme": s.Scheme, "facts": s.Facts, "operations": nameable(profile), "recently_refused": in.Refused})}
 	for round := range 2 * corrections {
 		var w written
 		text, err := a.ask(ctx, rulesSystem, turns, &w)
+		if errors.Is(err, ErrModel) && drafted {
+			return best, nil
+		}
 		if err != nil {
-			return d, err
+			return best, err
 		}
 		problems := checkRules(w.Rules, agent, profile)
 		if len(problems) > 0 {
-			if round == 2*corrections-1 {
-				return d, fmt.Errorf("%w: %s", ErrModel, strings.Join(problems, "; "))
+			if round == 2*corrections-1 && !drafted {
+				return best, fmt.Errorf("%w: %s", ErrModel, strings.Join(problems, "; "))
 			}
 			turns = append(turns[:1], text, "Correct this and reply with all rules again:\n"+strings.Join(problems, "\n"))
 			continue
@@ -98,7 +96,7 @@ func (a *Agent) rules(ctx context.Context, in Input, s survey, agent string, pro
 			w.Rules[i].Server = in.Name
 		}
 		cases = without(cases, w.Wrong)
-		d.Rules, d.Open, d.Failed, d.Passed = w.Rules, w.Open, nil, 0
+		d := Draft{Rules: w.Rules, Open: w.Open}
 		for i, o := range a.outcomes(ctx, in.Name, profile, w.Rules, cases) {
 			if o.Decided == o.Expect {
 				d.Passed++
@@ -108,12 +106,32 @@ func (a *Agent) rules(ctx context.Context, in Input, s survey, agent string, pro
 			}
 		}
 		a.say("%s: %d of %d example calls decided as the policy says", agent, d.Passed, len(cases))
+		if !drafted || better(d, best) {
+			best, drafted = d, true
+		}
 		if len(d.Failed) == 0 {
-			return d, nil
+			break
 		}
 		turns = append(turns[:1], text, disagreement+encode(d.Failed))
 	}
-	return d, nil
+	return best, nil
+}
+
+// better prefers the rules that wrongly open less, then those that
+// agree with it more often.
+func better(d, than Draft) bool {
+	opened := func(d Draft) (n int) {
+		for _, o := range d.Failed {
+			if o.Decided == "allow" {
+				n++
+			}
+		}
+		return n
+	}
+	if a, b := opened(d), opened(than); a != b {
+		return a < b
+	}
+	return len(d.Failed) < len(than.Failed)
 }
 
 const disagreement = `Someone who saw only the policy wrote example calls. The rules decide these differently from what they expect. For each, read the policy again. Where the rules are wrong, correct them. Where the case is wrong or the policy does not settle it, put its number in "wrong_cases". Never open more than the policy grants only to satisfy a case; a call refused as "object_invalid" or "call_not_read" cannot be opened by a rule. Reply with all rules again: {"rules": [...], "open": [...], "wrong_cases": [numbers]}
@@ -132,7 +150,7 @@ func without(cases []Case, wrong []int) []Case {
 func (a *Agent) cases(ctx context.Context, in Input, s survey, agent string) ([]Case, error) {
 	short := make([]map[string]any, 0, len(in.Tools))
 	for _, t := range in.Tools {
-		short = append(short, map[string]any{"tool": t.Name, "says": clip(stringOf(t.Raw.Get("description")), 200), "arguments": argumentsOf(t)})
+		short = append(short, map[string]any{"tool": t.Name, "says": clip(stringOf(t.Raw.Get("description")), 200), "arguments": argumentsOf(t), "required": requiredOf(t)})
 	}
 	var out struct {
 		Cases []Case `json:"cases"`
