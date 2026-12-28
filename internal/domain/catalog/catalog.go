@@ -27,12 +27,27 @@ type Confirmation struct {
 	Digest    string `json:"digest"`
 	Tier      string `json:"tier"`
 	ObjectArg string `json:"object_arg,omitempty"`
-	// How to read a call whose object or operation is not one argument
-	// (spec/catalog.md).
+	Reading
+}
+
+// Reading says how to read a call whose object or operation is not one
+// argument (spec/catalog.md).
+type Reading struct {
 	ObjectArgs []string          `json:"object_args,omitempty"`
 	OpArg      string            `json:"op_arg,omitempty"`
 	Variants   map[string]string `json:"variants,omitempty"`
 	Text       *Text             `json:"text,omitempty"`
+	// OpDefault is the variant of a call without OpArg.
+	OpDefault string `json:"op_default,omitempty"`
+	// OpPresent names the variant by which one of these arguments is there.
+	OpPresent []string `json:"op_present,omitempty"`
+	// VariantObjects are the object_args of single variants, AlsoObjects
+	// further objects of a call that has them.
+	VariantObjects map[string][]string `json:"variant_objects,omitempty"`
+	AlsoObjects    [][]string          `json:"also_objects,omitempty"`
+	Lookups        map[string]Lookup   `json:"lookups,omitempty"`
+	// Refuse are arguments no call may carry.
+	Refuse []string `json:"refuse,omitempty"`
 }
 
 func ValidTier(t string) bool { return t == Read || t == Write || t == Critical }
@@ -71,8 +86,8 @@ func (c *Confirmation) Reads() string {
 		return ""
 	case c.Text != nil:
 		return c.Text.As + " in " + c.Text.Arg
-	case c.OpArg != "":
-		return strings.TrimSpace("by " + c.OpArg + ": " + c.ObjectArg + strings.Join(c.ObjectArgs, Separator))
+	case len(c.Variants) > 0:
+		return strings.TrimSpace("by " + c.OpArg + strings.Join(c.OpPresent, " or ") + ": " + c.ObjectArg + strings.Join(c.ObjectArgs, Separator))
 	}
 	return c.ObjectArg + strings.Join(c.ObjectArgs, Separator)
 }
@@ -80,7 +95,7 @@ func (c *Confirmation) Reads() string {
 // BuildsObject reports whether objects are built from parts, which
 // patterns apply to.
 func (c *Confirmation) BuildsObject() bool {
-	return c != nil && (len(c.ObjectArgs) > 0 || c.Text != nil)
+	return c != nil && (c.builds() || c.Text != nil)
 }
 
 // Suggest is the tier offered to the person who confirms; never used to

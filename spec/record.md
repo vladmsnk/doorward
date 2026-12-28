@@ -8,7 +8,7 @@ exported as its canonical form (one line each). Package
 
 | Field | Type | Meaning |
 |---|---|---|
-| `schema` | integer | `1`; `2` for `stop` and `signal` |
+| `schema` | integer | `1`; `2` for `stop` and `signal`; `3` for a `decision` with `targets` or `check` |
 | `seq` | integer | 1, 2, 3 … with no holes |
 | `prev` | hex string | `hash` of the record before; 64 zeros for `seq` 1 |
 | `ts` | string | Server time, RFC 3339 UTC with milliseconds |
@@ -38,10 +38,12 @@ written and read as before, and each kind belongs to one schema.
 | `rules` | hex string | Rule set version the decision was made under |
 | `effect` | string | `allow` or `deny` |
 | `rule` | string | Deciding rule id; empty for default deny and protocol |
-| `reason` | string | `allowed`, `protocol`, `not_allowed`, `denied_by_rule`, `identity_not_verified`, `unreadable`, `args_not_exact`, `object_invalid`, `rules_stale`, `provider_unreachable` (F-15), `resume_after_stop`, `too_many_unanswered`, `id_in_use` (withdrawal.md); `unauthenticated` when an issuer is configured and the token is missing or invalid, `token_revoked` when the provider withdrew it (both answered `401` before any rule, grade `asserted`) |
+| `reason` | string | `allowed`, `protocol`, `not_allowed`, `denied_by_rule`, `identity_not_verified`, `unreadable`, `args_not_exact`, `object_invalid`, `call_not_read`, `denied_by_model`, `needs_person`, `model_unavailable` (checker.md), `rules_stale`, `provider_unreachable` (F-15), `resume_after_stop`, `too_many_unanswered`, `id_in_use` (withdrawal.md); `unauthenticated` when an issuer is configured and the token is missing or invalid, `token_revoked` when the provider withdrew it (both answered `401` before any rule, grade `asserted`) |
 | `enforced` | bool | Whether the server was in enforce mode |
 | `forwarded` | bool | Whether doorward decided to send the request upstream; the outcome record says whether it arrived |
 | `watch` | array of strings | Observe rules that matched |
+| `targets` | array | Schema 3, only when the call does more than one thing: `op`, `tier`, `object` of each |
+| `check` | object | Schema 3, only when a model looked or a person had approved the call: `verdict` (`pass`, `deny`, `ask`, `failed`, `approved`), `model`, `reason`, `task` (SHA-256), `ms` |
 
 `shape` replaces every value by its type: `"string"`, `"number"`,
 `"boolean"`, `"null"`, an object of shapes, or an array holding the shape
@@ -144,6 +146,6 @@ previous plus one, `prev` is the previous hash.
 
 | Kind | Checks |
 |---|---|
-| Golden | `spec/examples/journal.jsonl` verifies and its hashes match; `journal-withdrawal.jsonl` holds the schema 2 kinds; the two schema 1 files never change |
+| Golden | `spec/examples/journal.jsonl` verifies and its hashes match; `journal-withdrawal.jsonl` holds the schema 2 kinds, `journal-checked.jsonl` the schema 3 decisions; the two schema 1 files never change |
 | Negative | Changed byte, removed line, swapped lines, wrong `prev`, unknown member: each refused with the position |
 | Property | A chain of random records verifies; changing any byte of any line makes it fail |

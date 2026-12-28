@@ -40,8 +40,16 @@ func (e *Explainer) Explain(ctx context.Context, f detect.Finding) (string, erro
 }
 
 func (c chat) complete(ctx context.Context, system, user string, options map[string]any) (string, error) {
-	ask := map[string]any{"model": c.model, "temperature": 0,
-		"messages": []map[string]string{{"role": "system", "content": system}, {"role": "user", "content": user}}}
+	return c.converse(ctx, system, []string{user}, options)
+}
+
+// converse sends turns that are the user's and the model's in alternation.
+func (c chat) converse(ctx context.Context, system string, turns []string, options map[string]any) (string, error) {
+	messages := []map[string]string{{"role": "system", "content": system}}
+	for i, t := range turns {
+		messages = append(messages, map[string]string{"role": []string{"user", "assistant"}[i%2], "content": t})
+	}
+	ask := map[string]any{"model": c.model, "temperature": 0, "messages": messages}
 	maps.Copy(ask, options)
 	body, _ := json.Marshal(ask)
 	req, err := http.NewRequestWithContext(ctx, "POST", c.url, bytes.NewReader(body))

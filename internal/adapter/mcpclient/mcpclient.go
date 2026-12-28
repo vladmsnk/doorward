@@ -4,12 +4,15 @@ package mcpclient
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -138,23 +141,35 @@ const maxPages = 100
 
 // List returns the tools the server offers, every page of them.
 func (c *Client) List(ctx context.Context) ([]record.Tool, error) {
+	described, err := c.Describe(ctx)
+	tools := make([]record.Tool, 0, len(described))
+	for _, d := range described {
+		tools = append(tools, d.Tool)
+	}
+	return tools, err
+}
+
+// Describe returns the tools with all the server says of each.
+func (c *Client) Describe(ctx context.Context) ([]catalog.Described, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err := c.start(ctx); err != nil {
 		return nil, err
 	}
-	var tools []record.Tool
+	byName := map[string]catalog.Described{}
 	params := map[string]any{}
 	for range maxPages {
 		res, err := c.rpc(ctx, "tools/list", params)
 		if err != nil {
 			return nil, err
 		}
-		page, err := catalog.ToolsFromAnswer(append(append([]byte(`{"result":`), res...), '}'))
+		page, err := catalog.DescribedFrom(res)
 		if err != nil {
 			return nil, err
 		}
-		tools = catalog.Merge(tools, page)
+		for _, t := range page {
+			byName[t.Name] = t
+		}
 		var next struct {
 			Cursor string `json:"nextCursor"`
 		}
@@ -162,42 +177,68 @@ func (c *Client) List(ctx context.Context) ([]record.Tool, error) {
 			return nil, err
 		}
 		if next.Cursor == "" {
-			return tools, nil
+			return slices.SortedFunc(maps.Values(byName), func(a, b catalog.Described) int { return strings.Compare(a.Name, b.Name) }), nil
 		}
 		params["cursor"] = next.Cursor
 	}
 	return nil, fmt.Errorf("mcpclient: the tool list has more than %d pages", maxPages)
 }
 
-// Tool calls one tool and returns its structured content.
-func (c *Client) Tool(ctx context.Context, name string, args any) (json.RawMessage, error) {
+type toolResult struct {
+	Structured json.RawMessage `json:"structuredContent"`
+	IsError    bool            `json:"isError"`
+	Content    []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	} `json:"content"`
+}
+
+func (r toolResult) text() string {
+	if len(r.Content) > 0 {
+		return r.Content[0].Text
+	}
+	return ""
+}
+
+func (c *Client) call(ctx context.Context, name string, args any) (toolResult, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	var r toolResult
 	if err := c.start(ctx); err != nil {
-		return nil, err
+		return r, err
 	}
 	res, err := c.rpc(ctx, "tools/call", map[string]any{"name": name, "arguments": args})
 	if err != nil {
-		return nil, err
+		return r, err
 	}
-	var r struct {
-		Structured json.RawMessage `json:"structuredContent"`
-		IsError    bool            `json:"isError"`
-		Content    []struct {
-			Text string `json:"text"`
-		} `json:"content"`
-	}
-	if err := json.Unmarshal(res, &r); err != nil {
+	return r, json.Unmarshal(res, &r)
+}
+
+// Tool calls one tool and returns its structured content.
+func (c *Client) Tool(ctx context.Context, name string, args any) (json.RawMessage, error) {
+	r, err := c.call(ctx, name, args)
+	if err != nil {
 		return nil, err
 	}
 	if r.IsError {
-		text := ""
-		if len(r.Content) > 0 {
-			text = r.Content[0].Text
-		}
-		return nil, fmt.Errorf("%w: %s", ErrRefused, text)
+		return nil, fmt.Errorf("%w: %s", ErrRefused, r.text())
 	}
 	return r.Structured, nil
+}
+
+// Text calls one tool and returns its answer, structured or as text, and
+// what the tool said when it refused.
+func (c *Client) Text(ctx context.Context, name string, args any) (answer []byte, refused string, err error) {
+	r, err := c.call(ctx, name, args)
+	switch {
+	case err != nil:
+		return nil, "", err
+	case r.IsError:
+		return nil, cmp.Or(r.text(), "no reason given"), nil
+	case len(r.Structured) > 0:
+		return r.Structured, "", nil
+	}
+	return []byte(r.text()), "", nil
 }
 
 // Tools are the doorward tool server's tools for the guardian.

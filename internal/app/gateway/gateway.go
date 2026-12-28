@@ -11,6 +11,7 @@ import (
 
 	"github.com/vladmsnk/doorward/internal/app/catalog"
 	"github.com/vladmsnk/doorward/internal/app/journal"
+	"github.com/vladmsnk/doorward/internal/app/lookup"
 	domcat "github.com/vladmsnk/doorward/internal/domain/catalog"
 	"github.com/vladmsnk/doorward/internal/domain/identity"
 	"github.com/vladmsnk/doorward/internal/domain/message"
@@ -47,6 +48,7 @@ type Gateway struct {
 	review   *Review
 	earlier  history
 	texts    map[string]domcat.TextReader
+	asker    lookup.Asker
 	// names says which claims name the agent and the person of a token.
 	names identity.Names
 
@@ -143,7 +145,7 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 	state := g.stateFor(r.Server, g.rules.Current())
 	call := policy.Call{Agent: actor.Agent, Grade: actor.Grade, Person: actor.Principal, Server: r.Server, Readable: m.Readable,
 		ArgsExact: m.ArgsRecord == nil || m.ArgsRecord.Withheld == ""}
-	call.Target, call.Also, call.Invalid = g.read(state, r.Server, m)
+	call.Target, call.Also, call.Invalid = g.read(ctx, state, r.Server, m, authErr == nil)
 	var d policy.Decision
 	if authErr != nil {
 		d = policy.Decision{Effect: policy.Deny, Reason: record.ReasonUnauthenticated, Enforced: state.Mode(r.Server) == policy.Enforce}
@@ -225,7 +227,7 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 
 // read lists what a call does, as its confirmation says how to read it.
 // Unconfirmed operations are known by their name alone.
-func (g *Gateway) read(s *policy.State, server string, m message.Message) (target domcat.Target, also []domcat.Target, invalid string) {
+func (g *Gateway) read(ctx context.Context, s *policy.State, server string, m message.Message, known bool) (target domcat.Target, also []domcat.Target, invalid string) {
 	target = domcat.Target{Op: m.Op, Tool: m.Op, Tier: domcat.Unconfirmed}
 	if !m.Readable {
 		return target, nil, ""
@@ -239,7 +241,7 @@ func (g *Gateway) read(s *policy.State, server string, m message.Message) (targe
 		return target, nil, ""
 	}
 	target.Tier = c.Tier
-	targets, invalid := c.Read(m.Args, g.texts)
+	targets, invalid := c.Read(m.Args, domcat.Sources{Texts: g.texts, Find: g.finder(ctx, s, server, known)})
 	if invalid != "" {
 		return target, nil, invalid
 	}

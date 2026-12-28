@@ -73,8 +73,10 @@ var (
 	testMembers    = set("deny", "allow")
 	modeMembers    = set("server", "mode")
 	approveMembers = set("agent", "person", "server", "tool", "args")
-	confirmMembers = set("server", "op", "digest", "tier", "object_arg", "object_args", "op_arg", "variants", "text")
-	textMembers    = set("arg", "as")
+	confirmMembers = set("server", "op", "digest", "tier", "object_arg", "object_args", "op_arg", "variants", "text",
+		"op_default", "op_present", "variant_objects", "also_objects", "lookups", "refuse")
+	textMembers   = set("arg", "as")
+	lookupMembers = set("tool", "arg", "with", "take", "absent")
 )
 
 func set(names ...string) map[string]bool {
@@ -112,6 +114,21 @@ func eachOnly(v *canonical.Value, allowed map[string]bool) bool {
 	return true
 }
 
+func validLookups(v *canonical.Value) bool {
+	if v == nil {
+		return true
+	}
+	if !v.IsObject() {
+		return false
+	}
+	for _, m := range v.Members() {
+		if !only(m.Value, lookupMembers) {
+			return false
+		}
+	}
+	return true
+}
+
 var hex64 = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // Parse reads a canonical patch payload and checks its form.
@@ -125,6 +142,9 @@ func Parse(payload []byte) (Patch, error) {
 	if confirmed := v.Get("catalog"); confirmed != nil {
 		for _, c := range confirmed.Items() {
 			if text := c.Get("text"); text != nil && !only(text, textMembers) {
+				return p, ErrMalformed
+			}
+			if !validLookups(c.Get("lookups")) {
 				return p, ErrMalformed
 			}
 		}

@@ -9,7 +9,7 @@ Who a call came from, and how that was proven. Packages
 | Field | From |
 |---|---|
 | `agent` | `act.sub` (RFC 8693) if present; else `client_id` (RFC 9068); else `azp` (OIDC). With `identity.agent_claim`: that claim only |
-| `principal` | `sub`, when it differs from `agent` |
+| `principal` | `sub`, or the claim `identity.person_claim` names (`preferred_username`, `upn`), when it differs from `agent` |
 | `client` | MCP `clientInfo.name` of the session's `initialize`, when seen; else the `User-Agent` product |
 | `grade` | `verified` when the token passed every check below; `asserted` when it was only read; `unknown` without a readable token |
 

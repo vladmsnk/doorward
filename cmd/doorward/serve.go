@@ -14,7 +14,7 @@ import (
 
 	"github.com/vladmsnk/doorward/internal/adapter/httpgw"
 	"github.com/vladmsnk/doorward/internal/adapter/jwks"
-	"github.com/vladmsnk/doorward/internal/adapter/manifest"
+	"github.com/vladmsnk/doorward/internal/adapter/lookup"
 	"github.com/vladmsnk/doorward/internal/adapter/pg"
 	"github.com/vladmsnk/doorward/internal/adapter/toolserver"
 	"github.com/vladmsnk/doorward/internal/adapter/webui"
@@ -23,8 +23,6 @@ import (
 	"github.com/vladmsnk/doorward/internal/app/gateway"
 	"github.com/vladmsnk/doorward/internal/app/journal"
 	"github.com/vladmsnk/doorward/internal/app/rules"
-	domcat "github.com/vladmsnk/doorward/internal/domain/catalog"
-	"github.com/vladmsnk/doorward/internal/domain/sqltext"
 )
 
 func newID() string {
@@ -91,7 +89,7 @@ func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[st
 	if cfg.Identity != nil {
 		gw.NameBy(cfg.Identity.names())
 	}
-	gw.ReadTexts(map[string]domcat.TextReader{domcat.TextSQL: sqltext.Read, domcat.TextKubernetes: manifest.Read})
+	gw.ReadTexts(textReaders())
 	if cfg.Checker != nil {
 		review, err := cfg.Checker.review()
 		if err != nil {
@@ -111,7 +109,7 @@ func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[st
 		return err
 	}
 	defer stopAsking()
-	servers := map[string]httpgw.Server{}
+	servers, asked := map[string]httpgw.Server{}, map[string]lookup.Server{}
 	for _, s := range cfg.Servers {
 		u, _ := url.Parse(s.Upstream)
 		srv := httpgw.Server{Upstream: u, Observed: s.ObserveWithCredential, Scopes: s.Scopes}
@@ -119,7 +117,9 @@ func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[st
 			return err
 		}
 		servers[s.Name] = srv
+		asked[s.Name] = lookup.Server{URL: s.Upstream, Authorization: srv.Credential}
 	}
+	gw.LookUpWith(lookup.New(asked, client))
 	toolsLn, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return err

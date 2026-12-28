@@ -17,10 +17,10 @@ func args(t *testing.T, s string) *canonical.Value {
 }
 
 var (
-	issue  = Confirmation{Op: "issue_write", Tier: Write, ObjectArgs: []string{"owner", "repo"}, OpArg: "method", Variants: map[string]string{"create": Write, "delete": Critical}}
-	commit = Confirmation{Op: "commit", Tier: Write, ObjectArgs: []string{"owner", "repo", "branch"}}
-	scale  = Confirmation{Op: "scale", Tier: Write, ObjectArgs: []string{"target.namespace?", "target.kind"}}
-	query  = Confirmation{Op: "query", Tier: Critical, Text: &Text{Arg: "sql", As: TextSQL}, Variants: map[string]string{"select": Read}}
+	issue  = Confirmation{Op: "issue_write", Tier: Write, Reading: Reading{ObjectArgs: []string{"owner", "repo"}, OpArg: "method", Variants: map[string]string{"create": Write, "delete": Critical}}}
+	commit = Confirmation{Op: "commit", Tier: Write, Reading: Reading{ObjectArgs: []string{"owner", "repo", "branch"}}}
+	scale  = Confirmation{Op: "scale", Tier: Write, Reading: Reading{ObjectArgs: []string{"target.namespace?", "target.kind"}}}
+	query  = Confirmation{Op: "query", Tier: Critical, Reading: Reading{Text: &Text{Arg: "sql", As: TextSQL}, Variants: map[string]string{"select": Read}}}
 )
 
 func TestCallsNotRead(t *testing.T) {
@@ -64,10 +64,10 @@ func TestCallsNotRead(t *testing.T) {
 		{"text not read", `{"sql":"bad"}`, query, NotRead},
 		{"text with nothing", `{"sql":"none"}`, query, NotRead},
 		{"text does something unlisted", `{"sql":"delete"}`, query, NotRead},
-		{"no reader", `{"yaml":"x"}`, Confirmation{Op: "apply", Tier: Write, Text: &Text{Arg: "yaml", As: TextKubernetes}}, NotRead},
+		{"no reader", `{"yaml":"x"}`, Confirmation{Op: "apply", Tier: Write, Reading: Reading{Text: &Text{Arg: "yaml", As: TextKubernetes}}}, NotRead},
 		{"arguments are a list", `[]`, issue, NotRead},
 	} {
-		if got, why := x.c.Read(args(t, x.args), readers); why != x.why || got != nil {
+		if got, why := x.c.Read(args(t, x.args), Sources{Texts: readers}); why != x.why || got != nil {
 			t.Errorf("%s: %v %q, want %q", x.name, got, why, x.why)
 		}
 	}
@@ -83,7 +83,7 @@ func TestCallsRead(t *testing.T) {
 		{`{"owner":"shop","repo":7,"branch":"feature/x"}`, commit, Target{Op: "commit", Tool: "commit", Tier: Write, Object: "shop/7/feature/x", HasObject: true, Built: true}},
 		{`{"target":{"kind":"Pod"}}`, scale, Target{Op: "scale", Tool: "scale", Tier: Write, Object: "-/Pod", HasObject: true, Built: true}},
 	} {
-		got, why := x.c.Read(args(t, x.args), nil)
+		got, why := x.c.Read(args(t, x.args), Sources{})
 		if why != "" || len(got) != 1 || got[0] != x.want {
 			t.Errorf("%s: %+v %q", x.args, got, why)
 		}
@@ -92,18 +92,18 @@ func TestCallsRead(t *testing.T) {
 
 func TestUnusableReadings(t *testing.T) {
 	for name, c := range map[string]Confirmation{
-		"two ways to an object":    {ObjectArg: "a", ObjectArgs: []string{"b"}},
-		"a text and arguments":     {ObjectArgs: []string{"b"}, Text: &Text{Arg: "x", As: TextKubernetes}},
-		"op_arg without variants":  {OpArg: "method"},
-		"variants without op_arg":  {Variants: map[string]string{"a": Read}},
-		"sql without variants":     {Text: &Text{Arg: "x", As: TextSQL}},
-		"a text and op_arg":        {OpArg: "m", Variants: map[string]string{"a": Read}, Text: &Text{Arg: "x", As: TextKubernetes}},
-		"unknown reader":           {Text: &Text{Arg: "x", As: "graphql"}},
-		"text without an argument": {Text: &Text{As: TextKubernetes}},
-		"variant of unknown tier":  {OpArg: "m", Variants: map[string]string{"a": "safe"}},
-		"unnamed variant":          {OpArg: "m", Variants: map[string]string{"": Read}},
-		"unnamed argument":         {ObjectArgs: []string{"?"}},
-		"argument named twice":     {ObjectArgs: []string{"a", "a"}},
+		"two ways to an object":    {ObjectArg: "a", Reading: Reading{ObjectArgs: []string{"b"}}},
+		"a text and arguments":     {Reading: Reading{ObjectArgs: []string{"b"}, Text: &Text{Arg: "x", As: TextKubernetes}}},
+		"op_arg without variants":  {Reading: Reading{OpArg: "method"}},
+		"variants without op_arg":  {Reading: Reading{Variants: map[string]string{"a": Read}}},
+		"sql without variants":     {Reading: Reading{Text: &Text{Arg: "x", As: TextSQL}}},
+		"a text and op_arg":        {Reading: Reading{OpArg: "m", Variants: map[string]string{"a": Read}, Text: &Text{Arg: "x", As: TextKubernetes}}},
+		"unknown reader":           {Reading: Reading{Text: &Text{Arg: "x", As: "graphql"}}},
+		"text without an argument": {Reading: Reading{Text: &Text{As: TextKubernetes}}},
+		"variant of unknown tier":  {Reading: Reading{OpArg: "m", Variants: map[string]string{"a": "safe"}}},
+		"unnamed variant":          {Reading: Reading{OpArg: "m", Variants: map[string]string{"": Read}}},
+		"unnamed argument":         {Reading: Reading{ObjectArgs: []string{"?"}}},
+		"argument named twice":     {Reading: Reading{ObjectArgs: []string{"a", "a"}}},
 	} {
 		if c.Valid() == nil {
 			t.Errorf("%s: accepted", name)

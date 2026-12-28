@@ -51,6 +51,10 @@ const usage = `usage: doorward <command> [flags]
   catalog draft  --config F --server S [--profile profiles/ci.json]
                                            draft the confirmations of a server's tools, from
                                            a reviewed profile or from the server's own hints
+  adapt      --config F --server S --policy policy.md --dir OUT [--profile P.json] [--look] [--refused]
+                                           have a model draft how a new server is read and the
+                                           rules for a policy in plain words; --look lets it call
+                                           the server's read-only tools
   baseline draft --config F --server S [--since 168h]
                                            draft a grant of what agents were seen using
   grant draft    --config F --agent A --server S --op O [--op O2] [--object X] [--person P] [--expires-in 720h]
@@ -83,7 +87,7 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer, l
 		return errUsage
 	}
 	cmd, rest := args[0], args[1:]
-	if slices.Contains([]string{"patch", "catalog", "baseline", "grant", "enforce"}, cmd) && len(rest) > 0 {
+	if slices.Contains([]string{"patch", "catalog", "baseline", "grant", "approve", "enforce"}, cmd) && len(rest) > 0 {
 		cmd, rest = cmd+" "+rest[0], rest[1:]
 	}
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
@@ -99,6 +103,9 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer, l
 	since := fs.Duration("since", 7*24*time.Hour, "how far back to look")
 	expiresIn := fs.Duration("expires-in", 0, "how long a grant lasts; 0 for no end")
 	role := fs.String("role", "", "role of the profile to grant")
+	policyPath := fs.String("policy", "", "the access policy in plain words")
+	look := fs.Bool("look", false, "let the model call read-only tools; its provider then sees their answers")
+	refused := fs.Bool("refused", false, "give the model the calls refused since --since")
 	var ops, objects, people list
 	fs.Var(&people, "person", "person the agent may act for, \"-\" for the agent on its own (repeatable; default anyone)")
 	fs.Var(&ops, "op", "operation to grant; may be repeated")
@@ -215,6 +222,12 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer, l
 		return runGuardian(ctx, gf, out, log)
 	case "catalog draft":
 		return withApp(func(a *app) error { return catalogDraft(ctx, a, *server, *profilePath, out, os.Stderr) })
+	case "adapt":
+		cfg, err := loadConfig(*configPath)
+		if err != nil {
+			return err
+		}
+		return adaptTo(ctx, cfg, adaptAsked{server: *server, policy: *policyPath, profile: *profilePath, dir: inf.dir, look: *look, refused: *refused, since: *since}, out)
 	case "grant draft":
 		return withApp(func(a *app) error {
 			return grantDraft(a, grantAsked{*agent, *server, *profilePath, *role, ops, objects, people, *expiresIn}, out, os.Stderr)

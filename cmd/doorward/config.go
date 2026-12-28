@@ -35,6 +35,16 @@ type Config struct {
 	ProposalTTL    string          `json:"proposal_ttl,omitempty"`
 	Guardian       *GuardianConfig `json:"guardian,omitempty"`
 	Checker        *CheckerConfig  `json:"checker,omitempty"`
+	Adapt          *AdaptConfig    `json:"adapt,omitempty"`
+}
+
+// AdaptConfig names the model that drafts profiles and rules for a new
+// server, see spec/adapt.md.
+type AdaptConfig struct {
+	URL             string `json:"url,omitempty"`
+	Model           string `json:"model,omitempty"`
+	KeyEnv          string `json:"key_env,omitempty"`
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 }
 
 // CheckerConfig has a model look at calls the rules allow, see
@@ -223,6 +233,9 @@ func (c *Config) check() error {
 	}
 	if !isHTTP(c.PublicURL) {
 		return errors.New("public_url: an http or https URL is required")
+	}
+	if c.Adapt != nil && (!isHTTP(c.Adapt.URL) || c.Adapt.Model == "") {
+		return errors.New("adapt: an http or https url and a model are required")
 	}
 	if c.Checker != nil {
 		if err := c.Checker.check(); err != nil {

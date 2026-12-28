@@ -11,15 +11,12 @@ import (
 )
 
 type ProfileOp struct {
-	Op         string            `json:"op"`
-	Tier       string            `json:"tier"`
-	ObjectArg  string            `json:"object_arg,omitempty"`
-	ObjectArgs []string          `json:"object_args,omitempty"`
-	OpArg      string            `json:"op_arg,omitempty"`
-	Variants   map[string]string `json:"variants,omitempty"`
-	Text       *Text             `json:"text,omitempty"`
-	Permission string            `json:"permission,omitempty"`
-	Note       string            `json:"note,omitempty"`
+	Op        string `json:"op"`
+	Tier      string `json:"tier"`
+	ObjectArg string `json:"object_arg,omitempty"`
+	Reading
+	Permission string `json:"permission,omitempty"`
+	Note       string `json:"note,omitempty"`
 }
 
 // Profile is a reviewed description of one kind of service.
@@ -115,8 +112,11 @@ func ParseProfile(data []byte) (Profile, error) {
 	}
 	seen := map[string]bool{}
 	for _, op := range p.Operations {
-		if op.Op == "" || !ValidTier(op.Tier) || seen[op.Op] || op.confirm("", "").Valid() != nil {
+		if op.Op == "" || !ValidTier(op.Tier) || seen[op.Op] {
 			return p, fmt.Errorf("%w: operation %q", ErrProfile, op.Op)
+		}
+		if err := op.confirm("", "").Valid(); err != nil {
+			return p, fmt.Errorf("%w: operation %q: %w", ErrProfile, op.Op, err)
 		}
 		seen[op.Op] = true
 	}
@@ -143,8 +143,7 @@ func Draft(server string, p Profile, observed []record.Tool) (confirmed []Confir
 }
 
 func (op ProfileOp) confirm(server, digest string) Confirmation {
-	return Confirmation{Server: server, Op: op.Op, Digest: digest, Tier: op.Tier, ObjectArg: op.ObjectArg,
-		ObjectArgs: op.ObjectArgs, OpArg: op.OpArg, Variants: op.Variants, Text: op.Text}
+	return Confirmation{Server: server, Op: op.Op, Digest: digest, Tier: op.Tier, ObjectArg: op.ObjectArg, Reading: op.Reading}
 }
 
 // DraftFromHints confirms every observed tool at the tier its own hints
@@ -156,4 +155,17 @@ func DraftFromHints(server string, observed []record.Tool) []Confirmation {
 		out = append(out, Confirmation{Server: server, Op: t.Name, Digest: t.Digest, Tier: Suggest(t)})
 	}
 	return out
+}
+
+// Tier is the tier of an operation as rules name it, "" when unknown.
+func (p Profile) Tier(name string) string {
+	tool, variant, _ := strings.Cut(name, VariantSign)
+	i := slices.IndexFunc(p.Operations, func(op ProfileOp) bool { return op.Op == tool })
+	switch {
+	case i < 0:
+		return ""
+	case variant == "":
+		return p.Operations[i].Tier
+	}
+	return p.Operations[i].Variants[variant]
 }

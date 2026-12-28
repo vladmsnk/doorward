@@ -11,13 +11,14 @@ A JSON object, signed in its canonical form:
 | Field | Classes | Meaning |
 |---|---|---|
 | `type` | all | `"doorward.patch.v1"` |
-| `class` | all | `widen`, `narrow`, `observe`, `revoke`, `settings` |
+| `class` | all | `widen`, `narrow`, `observe`, `revoke`, `settings`, `approve` |
 | `issued` | all | RFC 3339 |
 | `expires` | optional; required for a guardian | RFC 3339 |
 | `rules` | `widen` (all `allow`), `narrow` (all `deny`), `observe` (all `watch`) | Rules (rules.md) |
 | `revoke` | `revoke` | Digest of the accepted patch to revoke |
 | `modes` | `settings` | `{server, mode}` |
 | `catalog` | `settings` | Confirmations (catalog.md) |
+| `approve` | `approve` | Calls a person says yes to: `{agent, person, server, tool, args}`, `args` the SHA-256 of the exact arguments; `expires` required |
 | `evidence` | optional; required for a guardian | `seq` numbers of `decision` records |
 | `self_test` | optional; required for a guardian | `{deny: [call], allow: [call]}`, call = `{agent, server, op, object}` |
 | `note` | optional | Free text, shown escaped |
@@ -60,7 +61,7 @@ every patch a key ever signed.
 | Role | May sign | Fixed limits |
 |---|---|---|
 | `human` | the classes listed for the key | none |
-| `guardian` | the classes listed, never `widen`, `revoke` or `settings` (R-7) | expiry, evidence, self-test required |
+| `guardian` | the classes listed, never `widen`, `revoke`, `settings` or `approve` (R-7) | expiry, evidence, self-test required |
 
 A proposal is a patch without a signature. It is checked as if a guardian
 had signed it, and accepted only once a key allowed to sign its class
@@ -135,6 +136,11 @@ enforce. Beside it, it decides the recorded calls again under the present
 rule set, as if the server enforced now, and lists those it would refuse
 by agent, operation, object and reason. `object_unknown` marks a call
 recorded before its object argument was confirmed.
+
+An `approve` patch opens nothing the rules forbid: it only keeps the
+model from being asked about that call again (checker.md).
+`doorward approve draft --seq N` drafts one from the record of a call the
+model held back, for 10 minutes unless told otherwise.
 
 ## Tests
 

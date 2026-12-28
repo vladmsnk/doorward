@@ -55,8 +55,10 @@ sequenceDiagram
     end
 ```
 
-No model takes part in the decision. The same call under the same rules
-at the same time always gets the same answer.
+The rules decide, and no model can widen them: the same call under the same
+rules at the same time always gets the same answer from them. Where you
+turn it on, a model looks at calls the rules allow and can only refuse one
+or ask for a person ([spec/checker.md](spec/checker.md)).
 
 ## How access is granted
 
@@ -65,8 +67,9 @@ are checked, recorded, and then take effect.
 
 | Step | Who | What |
 |---|---|---|
-| 1. Catalog | A person | Confirms each operation's risk tier (`read`, `write`, `critical`). A shipped profile drafts it: `profiles/ci.json` for a CI server |
-| 2. Grant | A person | `doorward baseline draft` turns observed use into a draft grant; review, sign, submit |
+| 1. Catalog | A person | Confirms each operation's risk tier (`read`, `write`, `critical`) and what its calls act on. A shipped profile drafts it: Gitea, Kubernetes, PostgreSQL and CI servers |
+| 2. Grant | A person | Grants a ready role of the profile on named objects (`doorward grant draft --role`), or lets `doorward baseline draft` turn observed use into a draft; review, sign, submit |
+| Or both for a server without a profile | A model drafts, a person signs | `doorward adapt` reads the server's tool list and your access policy in plain words, drafts tiers, objects and rules, and tries them on example calls ([spec/adapt.md](spec/adapt.md)) |
 | 3. Enforce | A person | Switches a server from observe to enforce mode |
 | 4. React | Guardian, then a person | The guardian spots bursts, probing and critical attempts, proposes a deny that expires; a person signs it |
 | 5. Withdraw | A person, or the identity provider | New calls are refused and running ones stopped; each stop is a record with its cause and time |
@@ -96,7 +99,7 @@ MCP versions that need one, tells the agent, and writes a `stop` record.
 | | Guarantee | Enforced by |
 |---|---|---|
 | R-1, R-2 | Default deny; a matching deny wins | Rule engine, property tests |
-| R-3, R-4 | No model in the decision; deterministic | Signature of `policy.Decide` |
+| R-3, R-4 | A model never widens: it can only hold back a call the rules allow, and what it drafts counts once a person signs it. The rules are deterministic | Signature of `policy.Decide`, tests over every verdict |
 | R-5 | The decision is recorded before the agent gets an answer; in enforce mode, no record means no call | Gateway tests with a failing journal |
 | R-6 | Rules change only through a recorded, signed patch | Rule set rebuilt and rechecked from the journal on every start |
 | R-7, R-8, R-9 | The guardian never widens access; its patches expire and name only agents in their evidence | Checker, rechecked on replay and by the verifier |
@@ -226,7 +229,7 @@ role, network, keys and their retirement, backups.
 |---|---|---|
 | An MCP gateway that signs users in and routes | Who may connect to which server or tool | Decides each call by agent, server, operation and object, such as one build job |
 | A policy engine (OPA, Cedar) | Whatever your code asks it, by policies you write | Is also the enforcement point: it reads the MCP request, holds the server's credential and records the call. Rule semantics are Cedar's: default deny, a deny wins |
-| LLM guardrails | Whether a prompt or an answer looks harmful, judged by a model | Decides without a model, from signed rules, the same way every time |
+| LLM guardrails | Whether a prompt or an answer looks harmful, judged by a model | Signed rules decide first, the same way every time. A model may look afterwards, and only to refuse |
 | The tool server's own token scopes | Everything the token allows, for whoever holds it | Keeps the token away from agents and narrows it per agent |
 
 ## Questions
