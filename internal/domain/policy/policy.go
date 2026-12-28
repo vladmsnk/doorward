@@ -7,11 +7,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/vladmsnk/doorward/internal/domain/catalog"
 	"github.com/vladmsnk/doorward/internal/domain/identity"
 	"github.com/vladmsnk/doorward/internal/domain/message"
+	"github.com/vladmsnk/doorward/internal/domain/record"
 )
 
 const (
@@ -29,9 +31,12 @@ const (
 	ReasonNotVerified = "identity_not_verified"
 	ReasonUnreadable  = "unreadable"
 	ReasonArgsInexact = "args_not_exact"
-	ReasonObjectBad   = "object_invalid"
+	ReasonObjectBad   = catalog.ObjectInvalid
+	ReasonNotRead     = catalog.NotRead
 
 	Any = "*"
+	// Nobody, among the people of a rule, is an agent acting on its own.
+	Nobody = "-"
 )
 
 type Rule struct {
@@ -39,6 +44,8 @@ type Rule struct {
 	Server  string   `json:"server"`
 	Ops     []string `json:"ops"`
 	Objects []string `json:"objects,omitempty"`
+	Except  []string `json:"except,omitempty"`
+	People  []string `json:"people,omitempty"`
 	Effect  string   `json:"effect"`
 }
 
@@ -82,19 +89,51 @@ func (s *State) Confirmation(server, op string) *catalog.Confirmation {
 	return &c
 }
 
+// described finds the confirmation of a name that may carry a variant, as
+// "issue_write:create" does.
+func (s *State) described(server, op string) (c *catalog.Confirmation, tool, variant string) {
+	if c := s.Confirmation(server, op); c != nil {
+		return c, op, ""
+	}
+	if i := strings.LastIndex(op, catalog.VariantSign); i > 0 {
+		if c := s.Confirmation(server, op[:i]); c != nil && len(c.Variants) > 0 {
+			return c, op[:i], op[i+1:]
+		}
+	}
+	return nil, op, ""
+}
+
+// Operation is what the rule set knows of an operation as rules and
+// records name it.
+type Operation struct {
+	Tool, Tier       string
+	HasObject, Built bool
+	// Whole is a name without the variant that its confirmation asks for:
+	// no call has it, and no allow rule opens it.
+	Whole bool
+}
+
+func (s *State) Operation(server, op string, observed func(server, tool string) *record.Tool) Operation {
+	c, tool, variant := s.described(server, op)
+	c = catalog.InForce(observed(server, tool), c)
+	return Operation{Tool: tool, Tier: c.TierOf(variant), HasObject: c.HasObject(), Built: c.BuildsObject(),
+		Whole: c != nil && len(c.Variants) > 0 && variant == ""}
+}
+
 type Call struct {
-	Agent     string
+	Agent string
+	// Person is whom the agent acts for; empty when it acts on its own.
+	Person    string
 	Grade     string
 	Server    string
-	Op        string
-	Object    string
-	HasObject bool
-	Tier      string
 	Readable  bool
 	ArgsExact bool
-	// ObjectInvalid: the object argument is not a string, or only a case
-	// variant of its name is present, which a folding upstream would read.
-	ObjectInvalid bool
+	// Invalid is the reason why the call's arguments could not be read as
+	// its confirmation says; empty when they could.
+	Invalid string
+	catalog.Target
+	// Also is what the call does besides Target.
+	Also []catalog.Target
 }
 
 type Decision struct {
@@ -109,10 +148,78 @@ func (r Rule) matches(c Call) bool {
 	if (r.Agent != Any && r.Agent != c.Agent) || r.Server != c.Server {
 		return false
 	}
-	if !slices.Contains(r.Ops, Any) && !slices.Contains(r.Ops, c.Op) {
+	if !slices.Contains(r.Ops, Any) && !slices.Contains(r.Ops, c.Op) && (r.Effect == Allow || c.Tool == "" || !slices.Contains(r.Ops, c.Tool)) {
 		return false
 	}
-	return len(r.Objects) == 0 || (c.HasObject && slices.Contains(r.Objects, c.Object))
+	return r.matchesPerson(c.Person) && r.matchesObject(c)
+}
+
+func (r Rule) matchesPerson(person string) bool {
+	if len(r.People) == 0 {
+		return true
+	}
+	return slices.ContainsFunc(r.People, func(p string) bool {
+		if p == Nobody || person == "" {
+			return p == Nobody && person == ""
+		}
+		return p == person || (r.Effect != Allow && strings.EqualFold(p, person))
+	})
+}
+
+func (r Rule) matchesObject(c Call) bool {
+	if len(r.Except) > 0 && (!c.HasObject || within(r.Except, c.Object)) {
+		return false
+	}
+	if len(r.Objects) == 0 {
+		return true
+	}
+	return c.HasObject && slices.ContainsFunc(r.Objects, func(o string) bool {
+		switch {
+		case o == c.Object:
+			return true
+		case r.Effect != Allow && !c.Built:
+			return strings.EqualFold(o, c.Object)
+		case r.Effect != Allow:
+			return within([]string{o}, c.Object)
+		}
+		return c.Built && opens(strings.Split(o, catalog.Separator), strings.Split(c.Object, catalog.Separator))
+	})
+}
+
+func within(patterns []string, object string) bool {
+	return slices.ContainsFunc(patterns, func(p string) bool {
+		return closes(strings.Split(p, catalog.Separator), strings.Split(object, catalog.Separator))
+	})
+}
+
+// opens matches an allow's object: "*" is one segment, or one and more at
+// the end, and never a part the call did not state.
+func opens(pattern, object []string) bool {
+	last := len(pattern) - 1
+	if len(object) <= last || (len(object) > len(pattern) && pattern[last] != Any) {
+		return false
+	}
+	for i, segment := range object {
+		p := pattern[min(i, last)]
+		if p != segment && (p != Any || segment == catalog.Unsaid) {
+			return false
+		}
+	}
+	return true
+}
+
+// closes matches a deny's object, wider than opens: in any letter case, as
+// many servers ignore it, and with everything beneath it.
+func closes(pattern, object []string) bool {
+	if len(object) < len(pattern) {
+		return false
+	}
+	for i, p := range pattern {
+		if p != Any && !strings.EqualFold(p, object[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 func (a Active) live(now time.Time) bool { return a.Expires.IsZero() || now.Before(a.Expires) }
@@ -137,7 +244,7 @@ func Withdrawn(c Call, s *State, started, now time.Time) (Decision, bool) {
 func Decide(c Call, s *State, now time.Time) Decision {
 	d := decideIn(c, s, now, now)
 	for _, a := range s.Rules {
-		if a.Rule.Effect == Watch && a.live(now) && a.Rule.matches(c) {
+		if a.Rule.Effect == Watch && a.live(now) && slices.ContainsFunc(c.each(), a.Rule.matches) {
 			d.Watch = append(d.Watch, a.ID)
 		}
 	}
@@ -153,12 +260,39 @@ func (r Rule) endsStreams(c Call) bool {
 }
 
 func decideIn(c Call, s *State, allowsAt, deniesAt time.Time) Decision {
-	d := decide(c, s, allowsAt, deniesAt)
+	d := decideAll(c, s, allowsAt, deniesAt)
 	d.Enforced = s.Mode(c.Server) == Enforce
 	if d.Enforced && d.Effect == Allow && d.Reason == ReasonAllowed && c.Grade != identity.GradeVerified {
 		d.Effect, d.Rule, d.Reason = Deny, "", ReasonNotVerified
 	}
 	return d
+}
+
+// each gives one call for each thing c does.
+func (c Call) each() []Call {
+	calls := []Call{c}
+	for _, t := range c.Also {
+		one := c
+		one.Target = t
+		calls = append(calls, one)
+	}
+	return calls
+}
+
+// decideAll allows a call only if everything it does is allowed. A rule
+// that denies a part of it is named before a part no rule allows.
+func decideAll(c Call, s *State, allowsAt, deniesAt time.Time) Decision {
+	var first Decision
+	for i, one := range c.each() {
+		d := decide(one, s, allowsAt, deniesAt)
+		if d.Reason == ReasonDenied {
+			return d
+		}
+		if i == 0 || (d.Effect == Deny && first.Effect == Allow) {
+			first = d
+		}
+	}
+	return first
 }
 
 func decide(c Call, s *State, allowsAt, deniesAt time.Time) Decision {
@@ -174,8 +308,8 @@ func decide(c Call, s *State, allowsAt, deniesAt time.Time) Decision {
 		return Decision{Effect: Allow, Reason: ReasonProtocol}
 	case !c.ArgsExact:
 		return Decision{Effect: Deny, Reason: ReasonArgsInexact}
-	case c.ObjectInvalid:
-		return Decision{Effect: Deny, Reason: ReasonObjectBad}
+	case c.Invalid != "":
+		return Decision{Effect: Deny, Reason: c.Invalid}
 	}
 	for _, a := range s.Rules {
 		if a.Rule.Effect == Deny && a.live(deniesAt) && a.Rule.matches(c) {

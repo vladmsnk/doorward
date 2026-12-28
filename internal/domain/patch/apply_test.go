@@ -63,7 +63,7 @@ func ctx() Context {
 			}
 			return record.Decision{}, false
 		},
-		Tier:        func(*policy.State, string, string) string { return catalog.Write },
+		Operation:   func(*policy.State, string, string) policy.Operation { return policy.Operation{Tier: catalog.Write} },
 		ProposalTTL: time.Hour,
 		Now:         now,
 	}
@@ -176,8 +176,8 @@ func TestReplay(t *testing.T) {
 		{Head: record.Head{Seq: 2, TS: "2026-11-26T12:10:00.000Z"}, Server: "ci", Op: "getJobs", Readable: true, Actor: record.Actor{Agent: "deploy-bot"}},
 		{Head: record.Head{Seq: 3, TS: "2026-11-26T14:00:00.000Z"}, Server: "ci", Op: "triggerBuild", Readable: true, Actor: record.Actor{Agent: "deploy-bot"}},
 	}
-	tier := func(*policy.State, string, string) string { return catalog.Write }
-	changes := Replay(s1, s2, recs, tier)
+	operation := func(*policy.State, string, string) policy.Operation { return policy.Operation{Tier: catalog.Write} }
+	changes := Replay(s1, s2, recs, operation)
 	if len(changes) != 1 || changes[0].Seq != 1 || changes[0].Before != policy.Allow || changes[0].After != policy.Deny {
 		t.Fatalf("%+v", changes)
 	}

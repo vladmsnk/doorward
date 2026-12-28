@@ -1,0 +1,35 @@
+{
+  "profile": "kubernetes",
+  "source": "The tool list and input schemas of kubernetes-mcp-server 0.2.0, read on 28 Dec 2026",
+  "operations": [
+    {"op": "api_resources_list", "tier": "read"},
+    {"op": "namespaces_list", "tier": "read"},
+    {"op": "nodes_stats_summary", "tier": "read"},
+    {"op": "nodes_log", "tier": "critical", "note": "Reads files of the node"},
+    {"op": "events_list", "tier": "read", "object_args": ["namespace?"]},
+    {"op": "pods_list_in_namespace", "tier": "read", "object_args": ["namespace?"]},
+    {"op": "pods_get", "tier": "read", "object_args": ["namespace?"]},
+    {"op": "pods_log", "tier": "read", "object_args": ["namespace?"], "note": "Logs can hold secrets"},
+    {"op": "pods_list", "tier": "critical", "note": "Lists every namespace"},
+    {"op": "pods_delete", "tier": "write", "object_args": ["namespace?"]},
+    {"op": "pods_run", "tier": "critical", "object_args": ["namespace?"]},
+    {"op": "pods_exec", "tier": "critical", "object_args": ["namespace?"]},
+    {"op": "resources_get", "tier": "read", "object_args": ["namespace?", "kind"], "note": "Object is namespace/Kind, with - for no namespace"},
+    {"op": "resources_list", "tier": "read", "object_args": ["namespace?", "kind"], "note": "Object is namespace/Kind"},
+    {"op": "resources_scale", "tier": "write", "object_args": ["namespace?", "kind"]},
+    {"op": "resources_delete", "tier": "critical", "object_args": ["namespace?", "kind"]},
+    {"op": "resources_create_or_update", "tier": "critical", "text": {"arg": "resource", "as": "kubernetes"}, "note": "Object is namespace/Kind of every document"}
+  ],
+  "roles": [
+    {"role": "viewer", "note": "Object: a namespace. Everything in it except secrets", "rules": [
+      {"ops": ["events_list", "pods_list_in_namespace", "pods_get", "pods_log"], "objects": ["{object}"]},
+      {"ops": ["resources_get", "resources_list"], "objects": ["{object}/*"], "except": ["{object}/Secret", "{object}/Namespace", "{object}/Node", "{object}/PersistentVolume", "{object}/ClusterRole", "{object}/ClusterRoleBinding", "{object}/CustomResourceDefinition", "{object}/MutatingWebhookConfiguration", "{object}/ValidatingWebhookConfiguration"]}
+    ]},
+    {"role": "operator", "note": "Object: a namespace. Views it and runs its workloads: no secrets, no rights, no exec", "rules": [
+      {"ops": ["events_list", "pods_list_in_namespace", "pods_get", "pods_log"], "objects": ["{object}"]},
+      {"ops": ["resources_get", "resources_list"], "objects": ["{object}/*"], "except": ["{object}/Secret", "{object}/Namespace", "{object}/Node", "{object}/PersistentVolume", "{object}/ClusterRole", "{object}/ClusterRoleBinding", "{object}/CustomResourceDefinition", "{object}/MutatingWebhookConfiguration", "{object}/ValidatingWebhookConfiguration"]},
+      {"ops": ["pods_delete"], "objects": ["{object}"]},
+      {"ops": ["resources_scale", "resources_delete", "resources_create_or_update"], "objects": ["{object}/Deployment", "{object}/StatefulSet", "{object}/ReplicaSet", "{object}/Pod", "{object}/Service", "{object}/ConfigMap", "{object}/Job", "{object}/CronJob", "{object}/Ingress", "{object}/HorizontalPodAutoscaler", "{object}/PodDisruptionBudget", "{object}/PersistentVolumeClaim"]}
+    ]}
+  ]
+}

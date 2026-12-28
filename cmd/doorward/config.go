@@ -35,6 +35,8 @@ type IdentityConfig struct {
 	JWKSURL string `json:"jwks_url,omitempty"`
 	// AgentClaim names the agent in place of act.sub, client_id and azp.
 	AgentClaim identity.AgentClaim `json:"agent_claim,omitempty"`
+	// PersonClaim names the person in place of sub.
+	PersonClaim identity.PersonClaim `json:"person_claim,omitempty"`
 	// SharedAudience allows servers the same audience: a token for one is
 	// then good at the others.
 	SharedAudience bool                 `json:"shared_audience,omitempty"`
@@ -62,6 +64,9 @@ type EventsConfig struct {
 func (c *IdentityConfig) check() error {
 	if c.Issuer == "" || c.JWKSURL == "" {
 		return errors.New("identity: issuer and jwks_url are both required")
+	}
+	if !c.PersonClaim.Known() {
+		return fmt.Errorf("identity.person_claim: %q is not one of sub, preferred_username, upn", c.PersonClaim)
 	}
 	if c.AgentClaim != "" && !c.AgentClaim.Known() {
 		return fmt.Errorf("identity.agent_claim: %q is not one of client_id, azp, appid, cid, sub", c.AgentClaim)
@@ -249,4 +254,8 @@ func (c *Config) serverNames() []string {
 func (c *Config) proposalTTL() time.Duration {
 	d, _ := time.ParseDuration(c.ProposalTTL)
 	return d
+}
+
+func (c *IdentityConfig) names() identity.Names {
+	return identity.Names{Agent: c.AgentClaim, Person: c.PersonClaim}
 }

@@ -1,0 +1,25 @@
+{
+  "profile": "postgres",
+  "source": "The tool list and input schemas of postgres-mcp (crystaldba), read on 28 Dec 2026",
+  "operations": [
+    {"op": "list_schemas", "tier": "read"},
+    {"op": "list_objects", "tier": "read", "object_args": ["schema_name"]},
+    {"op": "get_object_details", "tier": "read", "object_args": ["schema_name", "object_name"], "note": "Object is schema/table"},
+    {"op": "execute_sql", "tier": "critical", "variants": {"select": "read", "insert": "write", "update": "critical", "delete": "critical"}, "text": {"arg": "sql", "as": "sql"}, "note": "Object is schema/table of every table; a statement that cannot be read with certainty is refused"},
+    {"op": "explain_query", "tier": "read", "variants": {"select": "read"}, "text": {"arg": "sql", "as": "sql"}, "note": "Runs the statement when analyze is true"},
+    {"op": "analyze_query_indexes", "tier": "critical", "note": "Takes SQL that nobody reads"},
+    {"op": "analyze_workload_indexes", "tier": "critical", "note": "Shows other people's statements"},
+    {"op": "get_top_queries", "tier": "critical", "note": "Shows other people's statements"},
+    {"op": "analyze_db_health", "tier": "read"}
+  ],
+  "roles": [
+    {"role": "reader", "note": "Object: schema/table", "rules": [
+      {"ops": ["execute_sql:select", "explain_query:select", "get_object_details"], "objects": ["{object}"]},
+      {"ops": ["list_objects"], "objects": ["{parent}"]}
+    ]},
+    {"role": "writer", "note": "Object: schema/table. Reads and changes rows", "rules": [
+      {"ops": ["execute_sql:select", "execute_sql:insert", "execute_sql:update", "execute_sql:delete", "explain_query:select", "get_object_details"], "objects": ["{object}"]},
+      {"ops": ["list_objects"], "objects": ["{parent}"]}
+    ]}
+  ]
+}

@@ -26,11 +26,15 @@ const (
 	KindSignal   = "signal"
 )
 
-// schemaOf gives the one schema of each kind: a kind added later never
-// changes how an earlier one is written (I-12).
-func schemaOf(kind string) int {
-	if kind == KindStop || kind == KindSignal {
+// schemaOf gives the schema of a kind: a kind added later never changes
+// how an earlier one is written (I-12). A decision that says more than
+// schema 1 can hold is written as schema 3.
+func schemaOf(kind string, extended bool) int {
+	switch {
+	case kind == KindStop || kind == KindSignal:
 		return 2
+	case kind == KindDecision && extended:
+		return 3
 	}
 	return 1
 }
@@ -68,6 +72,13 @@ type Args struct {
 	Withheld string `json:"withheld,omitempty"`
 }
 
+// Target is one of several things a call does.
+type Target struct {
+	Op     string `json:"op"`
+	Object string `json:"object,omitempty"`
+	Tier   string `json:"tier"`
+}
+
 type Decision struct {
 	Head
 	Attempt    string   `json:"attempt"`
@@ -87,7 +98,11 @@ type Decision struct {
 	Enforced   bool     `json:"enforced"`
 	Forwarded  bool     `json:"forwarded"`
 	Watch      []string `json:"watch,omitempty"`
+	// Targets is all that a call does, when that is more than one thing.
+	Targets []Target `json:"targets,omitempty"`
 }
+
+func (d *Decision) extended() bool { return len(d.Targets) > 0 }
 
 // Reasons of a decision about the token alone, before any rule.
 const (
@@ -262,7 +277,8 @@ func Time(t time.Time) string {
 // its canonical line.
 func Seal(r Record, prevSeq int64, prevHash string, ts time.Time) ([]byte, error) {
 	h := r.head()
-	*h = Head{Schema: schemaOf(r.kind()), Seq: prevSeq + 1, Prev: prevHash, TS: Time(ts), Kind: r.kind()}
+	d, isDecision := r.(*Decision)
+	*h = Head{Schema: schemaOf(r.kind(), isDecision && d.extended()), Seq: prevSeq + 1, Prev: prevHash, TS: Time(ts), Kind: r.kind()}
 	body, err := canonical.Marshal(r)
 	if err != nil {
 		return nil, fmt.Errorf("record: %w", err)
@@ -323,6 +339,10 @@ func Decode(line []byte) (Head, error) {
 	if !ok {
 		return Head{}, ErrKind
 	}
+	extended := kind.Str() == KindDecision && v.Get("targets") != nil
+	if extended {
+		want = append(slices.Clone(want), "targets")
+	}
 	if !hasMembers(v, append(append([]string{}, headMembers...), want...)) {
 		return Head{}, ErrMembers
 	}
@@ -330,7 +350,7 @@ func Decode(line []byte) (Head, error) {
 	if err := json.Unmarshal(line, &h); err != nil {
 		return Head{}, ErrMembers
 	}
-	if h.Schema != schemaOf(h.Kind) {
+	if h.Schema != schemaOf(h.Kind, extended) {
 		return Head{}, ErrMembers
 	}
 	without := v.Members()[:0:0]

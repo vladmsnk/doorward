@@ -30,6 +30,7 @@ type Call struct {
 	Server string `json:"server"`
 	Op     string `json:"op"`
 	Object string `json:"object,omitempty"`
+	Person string `json:"person,omitempty"`
 }
 
 type SelfTest struct {
@@ -65,11 +66,12 @@ var (
 // is refused: encoding/json would otherwise match "Agent" to "agent".
 var (
 	topMembers     = set("type", "class", "issued", "expires", "rules", "revoke", "modes", "catalog", "evidence", "self_test", "note")
-	ruleMembers    = set("agent", "server", "ops", "objects", "effect")
-	callMembers    = set("agent", "server", "op", "object")
+	ruleMembers    = set("agent", "server", "ops", "objects", "except", "people", "effect")
+	callMembers    = set("agent", "server", "op", "object", "person")
 	testMembers    = set("deny", "allow")
 	modeMembers    = set("server", "mode")
-	confirmMembers = set("server", "op", "digest", "tier", "object_arg")
+	confirmMembers = set("server", "op", "digest", "tier", "object_arg", "object_args", "op_arg", "variants", "text")
+	textMembers    = set("arg", "as")
 )
 
 func set(names ...string) map[string]bool {
@@ -117,6 +119,13 @@ func Parse(payload []byte) (Patch, error) {
 		!eachOnly(v.Get("modes"), modeMembers) || !eachOnly(v.Get("catalog"), confirmMembers) {
 		return p, ErrMalformed
 	}
+	if confirmed := v.Get("catalog"); confirmed != nil {
+		for _, c := range confirmed.Items() {
+			if text := c.Get("text"); text != nil && !only(text, textMembers) {
+				return p, ErrMalformed
+			}
+		}
+	}
 	if st := v.Get("self_test"); st != nil && (!only(st, testMembers) || !eachOnly(st.Get("deny"), callMembers) || !eachOnly(st.Get("allow"), callMembers)) {
 		return p, ErrMalformed
 	}
@@ -139,7 +148,8 @@ func (p Patch) validate() error {
 		}
 	}
 	for _, r := range p.Rules {
-		if r.Agent == "" || r.Server == "" || len(r.Ops) == 0 || hasEmpty(r.Ops) || hasEmpty(r.Objects) {
+		if r.Agent == "" || r.Server == "" || len(r.Ops) == 0 || hasEmpty(r.Ops) || hasEmpty(r.Objects) || hasEmpty(r.People) || hasEmpty(r.Except) ||
+			(len(r.Except) > 0 && r.Effect != policy.Allow) {
 			return ErrMalformed
 		}
 	}
@@ -182,7 +192,7 @@ func (p Patch) validate() error {
 			}
 		}
 		for _, c := range p.Catalog {
-			if c.Server == "" || c.Op == "" || !catalog.ValidTier(c.Tier) || !hex64.MatchString(c.Digest) {
+			if c.Server == "" || c.Op == "" || !catalog.ValidTier(c.Tier) || !hex64.MatchString(c.Digest) || c.Valid() != nil {
 				return ErrMalformed
 			}
 		}

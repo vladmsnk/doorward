@@ -14,6 +14,7 @@ import (
 
 	"github.com/vladmsnk/doorward/internal/adapter/httpgw"
 	"github.com/vladmsnk/doorward/internal/adapter/jwks"
+	"github.com/vladmsnk/doorward/internal/adapter/manifest"
 	"github.com/vladmsnk/doorward/internal/adapter/pg"
 	"github.com/vladmsnk/doorward/internal/adapter/toolserver"
 	"github.com/vladmsnk/doorward/internal/adapter/webui"
@@ -22,6 +23,8 @@ import (
 	"github.com/vladmsnk/doorward/internal/app/gateway"
 	"github.com/vladmsnk/doorward/internal/app/journal"
 	"github.com/vladmsnk/doorward/internal/app/rules"
+	domcat "github.com/vladmsnk/doorward/internal/domain/catalog"
+	"github.com/vladmsnk/doorward/internal/domain/sqltext"
 )
 
 func newID() string {
@@ -86,8 +89,9 @@ func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[st
 	}
 	gw := gateway.New(a.j, a.cat, a.rules, verifier, now, newID)
 	if cfg.Identity != nil {
-		gw.NameAgentsBy(cfg.Identity.AgentClaim)
+		gw.NameBy(cfg.Identity.names())
 	}
+	gw.ReadTexts(map[string]domcat.TextReader{domcat.TextSQL: sqltext.Read, domcat.TextKubernetes: manifest.Read})
 	gw.RecordStopsIn(a.urgent)
 	gw.AlwaysEnforce(ToolServer)
 	a.rules.OnChange(gw.RulesChanged)

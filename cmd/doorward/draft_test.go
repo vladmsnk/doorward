@@ -58,7 +58,7 @@ func TestDraftsLeadToEnforce(t *testing.T) {
 		t.Fatal(notes)
 	}
 	body, _ = e.drafted(func(a *app, out, notes *bytes.Buffer) error {
-		return grantDraft(a, "report-bot", "ci", []string{"getJobs"}, nil, 0, out, notes)
+		return grantDraft(a, grantAsked{agent: "report-bot", server: "ci", ops: []string{"getJobs"}}, out, notes)
 	})
 	e.signSubmit(body)
 	body, notes = e.drafted(enforce)
@@ -80,6 +80,10 @@ func TestDraftsRefuseAndWarn(t *testing.T) {
 		{"grant", "draft", "--server", "ci", "--op", "getJobs"},
 		{"grant", "draft", "--agent", "bot", "--server", "ci"},
 		{"grant", "draft", "--agent", "bot", "--server", "crm", "--op", "x"},
+		{"grant", "draft", "--agent", "bot", "--server", "ci", "--role", "reader", "--object", "x"},
+		{"grant", "draft", "--agent", "bot", "--server", "ci", "--profile", "../../profiles/gitea.json", "--role", "reader"},
+		{"grant", "draft", "--agent", "bot", "--server", "ci", "--profile", "../../profiles/gitea.json", "--role", "owner", "--object", "x"},
+		{"grant", "draft", "--agent", "bot", "--server", "ci", "--profile", "../../profiles/gitea.json", "--role", "reader", "--object", "x", "--op", "y"},
 		{"enforce", "draft", "--server", "crm"},
 		{"enforce", "draft", "--server", "doorward"},
 		{"catalog", "draft", "--server", "crm"},
@@ -88,8 +92,13 @@ func TestDraftsRefuseAndWarn(t *testing.T) {
 			t.Errorf("%v: accepted\n%s", args, out)
 		}
 	}
+	role, err := runCmd("grant", "draft", "--agent", "bot", "--server", "ci", "--profile", "../../profiles/gitea.json", "--role", "contributor",
+		"--object", "shop/web", "--person", "anna", "--person", "-", "--config", e.config)
+	if err != nil || !strings.Contains(role, `"shop/web/main"`) || !strings.Contains(role, `"anna"`) || strings.Contains(role, "merge") {
+		t.Errorf("%v\n%s", err, role)
+	}
 	_, notes := e.drafted(func(a *app, out, notes *bytes.Buffer) error {
-		return grantDraft(a, "bot", "ci", []string{"*", "getJbos"}, []string{"x"}, time.Hour, out, notes)
+		return grantDraft(a, grantAsked{agent: "bot", server: "ci", ops: []string{"*", "getJbos"}, objects: []string{"x"}, ttl: time.Hour}, out, notes)
 	})
 	for _, want := range []string{"* opens every operation", "getJbos: ci has not described", "matches no call to it"} {
 		if !strings.Contains(notes, want) {

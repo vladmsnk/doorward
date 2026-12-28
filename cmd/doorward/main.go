@@ -53,7 +53,8 @@ const usage = `usage: doorward <command> [flags]
                                            a reviewed profile or from the server's own hints
   baseline draft --config F --server S [--since 168h]
                                            draft a grant of what agents were seen using
-  grant draft    --config F --agent A --server S --op O [--op O2] [--object X] [--expires-in 720h]
+  grant draft    --config F --agent A --server S --op O [--op O2] [--object X] [--person P] [--expires-in 720h]
+  grant draft    --config F --agent A --server S --profile P.json --role R --object X [--person P] [--expires-in 720h]
                                            draft a grant
   enforce draft  --config F --server S [--since 168h]
                                            draft the switch to enforce mode, and say which
@@ -95,7 +96,9 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer, l
 	profilePath := fs.String("profile", "", "service profile")
 	since := fs.Duration("since", 7*24*time.Hour, "how far back to look")
 	expiresIn := fs.Duration("expires-in", 0, "how long a grant lasts; 0 for no end")
-	var ops, objects list
+	role := fs.String("role", "", "role of the profile to grant")
+	var ops, objects, people list
+	fs.Var(&people, "person", "person the agent may act for, \"-\" for the agent on its own (repeatable; default anyone)")
 	fs.Var(&ops, "op", "operation to grant; may be repeated")
 	fs.Var(&objects, "object", "object the grant is limited to; may be repeated")
 	inf := initFlags{}
@@ -211,7 +214,9 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer, l
 	case "catalog draft":
 		return withApp(func(a *app) error { return catalogDraft(ctx, a, *server, *profilePath, out, os.Stderr) })
 	case "grant draft":
-		return withApp(func(a *app) error { return grantDraft(a, *agent, *server, ops, objects, *expiresIn, out, os.Stderr) })
+		return withApp(func(a *app) error {
+			return grantDraft(a, grantAsked{*agent, *server, *profilePath, *role, ops, objects, people, *expiresIn}, out, os.Stderr)
+		})
 	case "enforce draft":
 		return withApp(func(a *app) error { return enforceDraft(ctx, a, *server, *since, out, os.Stderr) })
 	case "baseline draft":
@@ -226,7 +231,7 @@ func baselineDraft(ctx context.Context, a *app, server string, since time.Durati
 	if err != nil {
 		return err
 	}
-	p, leftOut := patch.Baseline(server, recs, a.tierIn(a.rules.Current(), server), now())
+	p, leftOut := patch.Baseline(server, recs, a.operationsOf(a.rules.Current(), server), now())
 	for _, op := range leftOut {
 		fmt.Fprintf(os.Stderr, "left out (critical or unconfirmed): %s\n", op)
 	}

@@ -112,43 +112,87 @@ func (a *app) recent(ctx context.Context, since time.Duration) ([]record.Decisio
 	return recs, err
 }
 
-// tierIn gives an operation's tier and whether calls to it have an object.
-func (a *app) tierIn(s *policy.State, server string) func(op string) (string, bool) {
-	return func(op string) (string, bool) {
-		t, arg := domcat.TierOf(a.cat.Tool(server, op), s.Confirmation(server, op))
-		return t, arg != ""
-	}
+func (a *app) operationsOf(s *policy.State, server string) func(op string) policy.Operation {
+	return func(op string) policy.Operation { return s.Operation(server, op, a.cat.Tool) }
 }
 
-func grantDraft(a *app, agent, server string, ops, objects []string, ttl time.Duration, out, notes io.Writer) error {
-	if agent == "" || server == "" || len(ops) == 0 {
-		return errors.New("grant draft needs --agent, --server and --op")
+type grantAsked struct {
+	agent, server, profile, role string
+	ops, objects, people         []string
+	ttl                          time.Duration
+}
+
+// grants gives the operations and objects asked for, from a role of a
+// profile when one is named.
+func (g grantAsked) grants() ([]domcat.RoleGrant, error) {
+	if g.role == "" {
+		if len(g.ops) == 0 {
+			return nil, errors.New("grant draft needs --op, or --profile and --role")
+		}
+		return []domcat.RoleGrant{{Ops: g.ops, Objects: g.objects}}, nil
+	}
+	if g.profile == "" || len(g.ops) > 0 || len(g.objects) == 0 {
+		return nil, errors.New("--role needs --profile and --object, and takes no --op")
+	}
+	raw, err := os.ReadFile(g.profile)
+	if err != nil {
+		return nil, err
+	}
+	p, err := domcat.ParseProfile(raw)
+	if err != nil {
+		return nil, err
+	}
+	role, ok := p.Role(g.role)
+	if !ok {
+		return nil, fmt.Errorf("profile %s has no role %q", p.Profile, g.role)
+	}
+	return role.On(g.objects), nil
+}
+
+func grantDraft(a *app, asked grantAsked, out, notes io.Writer) error {
+	server := asked.server
+	if asked.agent == "" || server == "" {
+		return errors.New("grant draft needs --agent and --server")
 	}
 	if !slices.Contains(a.cfg.serverNames(), server) {
 		return fmt.Errorf("server %q is not configured", server)
 	}
-	tier := a.tierIn(a.rules.Current(), server)
-	for _, op := range ops {
-		if op == policy.Any {
-			fmt.Fprintln(notes, "* opens every operation confirmed as read or write, also one confirmed later")
-			continue
+	grants, err := asked.grants()
+	if err != nil {
+		return err
+	}
+	operation := a.operationsOf(a.rules.Current(), server)
+	var rules []policy.Rule
+	for _, g := range grants {
+		for _, op := range g.Ops {
+			a.noteGrant(server, op, operation(op), len(g.Objects) > 0, notes)
 		}
-		t, hasObject := tier(op)
-		switch {
-		case server != ToolServer && a.cat.Tool(server, op) == nil:
-			fmt.Fprintf(notes, "%s: %s has not described an operation of this name\n", op, server)
-		case server != ToolServer && (t == domcat.Critical || t == domcat.Unconfirmed):
-			fmt.Fprintf(notes, "%s is %s\n", op, t)
-		}
-		if len(objects) > 0 && !hasObject {
-			fmt.Fprintf(notes, "%s has no confirmed object argument: with --object this grant matches no call to it\n", op)
-		}
+		rules = append(rules, policy.Rule{Agent: asked.agent, Server: server, Ops: g.Ops, Objects: g.Objects, Except: g.Except, People: asked.people, Effect: policy.Allow})
 	}
 	var expires time.Time
-	if ttl > 0 {
-		expires = now().Add(ttl)
+	if asked.ttl > 0 {
+		expires = now().Add(asked.ttl)
 	}
-	return writePatch(out, patch.Grant(agent, server, ops, objects, now(), expires))
+	return writePatch(out, patch.Grant(rules, now(), expires))
+}
+
+// noteGrant says what a person should know before signing a grant.
+func (a *app) noteGrant(server, op string, known policy.Operation, onObjects bool, notes io.Writer) {
+	if op == policy.Any {
+		fmt.Fprintln(notes, "* opens every operation confirmed as read or write, also one confirmed later")
+		return
+	}
+	switch {
+	case server != ToolServer && a.cat.Tool(server, known.Tool) == nil:
+		fmt.Fprintf(notes, "%s: %s has not described an operation of this name\n", op, server)
+	case known.Whole:
+		fmt.Fprintf(notes, "%s has variants, and a grant names the ones it opens, as in %s%s<variant>\n", op, op, domcat.VariantSign)
+	case server != ToolServer && (known.Tier == domcat.Critical || known.Tier == domcat.Unconfirmed):
+		fmt.Fprintf(notes, "%s is %s\n", op, known.Tier)
+	}
+	if onObjects && !known.HasObject {
+		fmt.Fprintf(notes, "%s has no confirmed object argument: with --object this grant matches no call to it\n", op)
+	}
 }
 
 // enforceDraft drafts the switch to enforce mode and says beside it which
@@ -165,7 +209,7 @@ func enforceDraft(ctx context.Context, a *app, server string, since time.Duratio
 	if err != nil {
 		return err
 	}
-	calls, refusals := patch.Refusals(state, server, recs, a.tierIn(state, server), now())
+	calls, refusals := patch.Refusals(state, server, recs, a.operationsOf(state, server), now())
 	switch {
 	case calls == 0:
 		fmt.Fprintf(notes, "No calls to %s recorded in the last %s: nobody can say what enforce mode would refuse.\n", server, since)

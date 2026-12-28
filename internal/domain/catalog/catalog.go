@@ -27,18 +27,60 @@ type Confirmation struct {
 	Digest    string `json:"digest"`
 	Tier      string `json:"tier"`
 	ObjectArg string `json:"object_arg,omitempty"`
+	// How to read a call whose object or operation is not one argument
+	// (spec/catalog.md).
+	ObjectArgs []string          `json:"object_args,omitempty"`
+	OpArg      string            `json:"op_arg,omitempty"`
+	Variants   map[string]string `json:"variants,omitempty"`
+	Text       *Text             `json:"text,omitempty"`
 }
 
 func ValidTier(t string) bool { return t == Read || t == Write || t == Critical }
 
-// TierOf returns the tier and object argument of an operation: the
-// confirmed ones only while the confirmed digest is what the server
-// describes now (R-10).
-func TierOf(observed *record.Tool, confirmed *Confirmation) (tier, objectArg string) {
+// InForce returns a confirmation while its digest is what the server
+// describes now, else nil (R-10).
+func InForce(observed *record.Tool, confirmed *Confirmation) *Confirmation {
 	if observed == nil || confirmed == nil || confirmed.Digest != observed.Digest {
-		return Unconfirmed, ""
+		return nil
 	}
-	return confirmed.Tier, confirmed.ObjectArg
+	return confirmed
+}
+
+// TierOf gives the tier of a variant, or of the operation itself for "".
+func (c *Confirmation) TierOf(variant string) string {
+	switch {
+	case c == nil:
+		return Unconfirmed
+	case variant == "":
+		return c.Tier
+	case c.Variants[variant] == "":
+		return Unconfirmed
+	}
+	return c.Variants[variant]
+}
+
+// HasObject reports whether calls of the operation have an object.
+func (c *Confirmation) HasObject() bool {
+	return c != nil && (c.ObjectArg != "" || c.BuildsObject())
+}
+
+// Reads says in one line how calls of the operation are read.
+func (c *Confirmation) Reads() string {
+	switch {
+	case c == nil:
+		return ""
+	case c.Text != nil:
+		return c.Text.As + " in " + c.Text.Arg
+	case c.OpArg != "":
+		return strings.TrimSpace("by " + c.OpArg + ": " + c.ObjectArg + strings.Join(c.ObjectArgs, Separator))
+	}
+	return c.ObjectArg + strings.Join(c.ObjectArgs, Separator)
+}
+
+// BuildsObject reports whether objects are built from parts, which
+// patterns apply to.
+func (c *Confirmation) BuildsObject() bool {
+	return c != nil && (len(c.ObjectArgs) > 0 || c.Text != nil)
 }
 
 // Suggest is the tier offered to the person who confirms; never used to

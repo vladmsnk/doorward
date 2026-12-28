@@ -75,7 +75,7 @@ func TestEveryAlgorithmVerifies(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", s.alg, err)
 		}
-		if a := AgentClaim("").Actor(c, GradeVerified, "claude-code"); a.Agent != "deploy-bot" || a.Principal != "anna@example.com" {
+		if a := (Names{}).Actor(c, GradeVerified, "claude-code"); a.Agent != "deploy-bot" || a.Principal != "anna@example.com" {
 			t.Fatalf("%+v", a)
 		}
 	}
@@ -162,12 +162,12 @@ func TestAgentClaimIsTheOnlyOne(t *testing.T) {
 		got, err := Verify(tok, ks, p, now)
 		if x.agent == "" {
 			unverified, _ := ReadUnverified(tok)
-			if a := x.by.Actor(unverified, GradeAsserted, ""); !errors.Is(err, ErrAgent) || a.Agent != "" {
+			if a := (Names{Agent: x.by}).Actor(unverified, GradeAsserted, ""); !errors.Is(err, ErrAgent) || a.Agent != "" {
 				t.Errorf("%s: %v, agent %q", x.name, err, a.Agent)
 			}
 			continue
 		}
-		if a := x.by.Actor(got, GradeVerified, ""); err != nil || a.Agent != x.agent {
+		if a := (Names{Agent: x.by}).Actor(got, GradeVerified, ""); err != nil || a.Agent != x.agent {
 			t.Errorf("%s: %v, agent %q", x.name, err, a.Agent)
 		}
 	}
@@ -186,12 +186,12 @@ func TestActorOrder(t *testing.T) {
 		{Claims{Sub: "anna"}, "", "anna"},
 	}
 	for _, c := range cases {
-		if a := AgentClaim("").Actor(c.c, GradeAsserted, ""); a.Agent != c.agent || a.Principal != c.princ {
+		if a := (Names{}).Actor(c.c, GradeAsserted, ""); a.Agent != c.agent || a.Principal != c.princ {
 			t.Errorf("%+v: %+v", c.c, a)
 		}
 	}
 	tok, _ := Sign(map[string]any{"sub": "anna", "act": map[string]any{"sub": "deploy-bot"}}, "EdDSA", "k", ed25519.NewKeyFromSeed(make([]byte, 32)))
-	if c, ok := ReadUnverified(tok); !ok || AgentClaim("").Actor(c, GradeAsserted, "").Agent != "deploy-bot" {
+	if c, ok := ReadUnverified(tok); !ok || (Names{}).Actor(c, GradeAsserted, "").Agent != "deploy-bot" {
 		t.Fatalf("act claim: %+v", c)
 	}
 	if _, ok := ReadUnverified("garbage"); ok {
@@ -199,5 +199,29 @@ func TestActorOrder(t *testing.T) {
 	}
 	if FromHeader("Basic abc") != "" || FromHeader("bearer xyz") != "xyz" {
 		t.Fatal("FromHeader")
+	}
+}
+
+func TestPerson(t *testing.T) {
+	for _, x := range []struct {
+		name string
+		by   PersonClaim
+		c    Claims
+		want string
+	}{
+		{"sub", "", Claims{Azp: "bot", Sub: "1f"}, "1f"},
+		{"sub is the agent", "", Claims{Azp: "bot", Sub: "bot"}, ""},
+		{"by name", "preferred_username", Claims{Azp: "bot", Sub: "1f", Username: "anna"}, "anna"},
+		{"a person without the claim is still a person", "preferred_username", Claims{Azp: "bot", Sub: "1f"}, "1f"},
+		{"the agent's own service account", "preferred_username", Claims{Azp: "Bot", Sub: "1f", Username: "service-account-bot"}, ""},
+		{"another agent's service account", "preferred_username", Claims{Azp: "bot", Sub: "1f", Username: "service-account-other"}, "service-account-other"},
+		{"upn", "upn", Claims{Azp: "bot", Sub: "1f", UPN: "anna@example.com", Username: "x"}, "anna@example.com"},
+	} {
+		if a := (Names{Person: x.by}).Actor(x.c, GradeVerified, ""); a.Principal != x.want {
+			t.Errorf("%s: %q", x.name, a.Principal)
+		}
+	}
+	if PersonClaim("email").Known() {
+		t.Error("an address nobody checked names a person")
 	}
 }

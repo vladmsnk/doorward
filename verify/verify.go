@@ -32,7 +32,7 @@ var headMembers = []string{"schema", "seq", "prev", "ts", "kind", "hash"}
 
 // members lists each kind's members after the head; "?" marks optional.
 var members = map[string][]string{
-	"decision": {"attempt", "server", "method", "op", "object?", "tier", "readable", "unreadable?", "actor", "args?", "rules", "effect", "rule", "reason", "enforced", "forwarded", "watch?"},
+	"decision": {"attempt", "server", "method", "op", "object?", "tier", "readable", "unreadable?", "actor", "args?", "rules", "effect", "rule", "reason", "enforced", "forwarded", "watch?", "targets?"},
 	"outcome":  {"attempt", "status", "http", "ms"},
 	"patch":    {"digest", "jws", "kid", "class", "rules_before", "rules_after"},
 	"trust":    {"keys"},
@@ -117,7 +117,7 @@ func verify(r io.Reader, pinned map[string]key) (report, error) {
 		n := v.(*node)
 		kind := n.get("kind").text()
 		schema := n.get("schema").int()
-		if _, ok := members[kind]; !ok || schema != schemaOf(kind) || !hasMembers(n, kind) {
+		if _, ok := members[kind]; !ok || schema != schemaOf(kind, n) || !hasMembers(n, kind) {
 			return fail("not a record of a known kind with its schema and members")
 		}
 		body, err := canonical(raw, "hash")
