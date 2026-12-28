@@ -218,6 +218,9 @@ func (a *Agent) describeAll(ctx context.Context, s survey, left []catalog.Descri
 	d.Profile.Operations = append(d.Profile.Operations, slices.Concat(ops...)...)
 	d.Doubts = append(d.Doubts, slices.Concat(doubts...)...)
 	a.say("%d of %d tools described", len(d.Profile.Operations), len(tools))
+	if len(d.Profile.Operations) == 0 {
+		return errors.Join(append(errs, ErrModel)...)
+	}
 	return errors.Join(errs...)
 }
 
@@ -227,7 +230,7 @@ func (a *Agent) describe(ctx context.Context, s survey, some []catalog.Described
 		full = append(full, schemaText(t))
 	}
 	turns := []string{encode(map[string]any{"scheme": s.Scheme, "lookups": s.Lookups, "tools": full})}
-	var problems []string
+	var good []catalog.ProfileOp
 	for round := range corrections + 1 {
 		var out struct {
 			Operations []catalog.ProfileOp `json:"operations"`
@@ -236,17 +239,38 @@ func (a *Agent) describe(ctx context.Context, s survey, some []catalog.Described
 		if err != nil {
 			return nil, nil, err
 		}
-		var doubts []string
-		if problems, doubts = compare(out.Operations, some, tools); len(problems) == 0 && (len(doubts) == 0 || round > 0) {
+		problems, doubts := compare(out.Operations, some, tools)
+		if len(problems) == 0 && (len(doubts) == 0 || round > 0) {
 			return out.Operations, doubts, nil
 		}
+		good = slices.DeleteFunc(out.Operations, func(op catalog.ProfileOp) bool { return len(op.Compare(tools).Errors) > 0 })
 		reply := "Correct this and reply with all operations of the list again:\n" + strings.Join(problems, "\n")
 		if round == 0 && len(doubts) > 0 {
 			reply += "\nLook at these again. Change what is wrong; where it is right, say why in note:\n" + strings.Join(doubts, "\n")
 		}
 		turns = append(turns[:1], text, reply)
 	}
-	return nil, nil, fmt.Errorf("%w: %s", ErrModel, strings.Join(problems, "; "))
+	return a.settle(good, some, tools)
+}
+
+// settle keeps what was right after the last correction. The rest stays
+// undescribed, and with that closed.
+func (a *Agent) settle(good []catalog.ProfileOp, some []catalog.Described, tools map[string]catalog.Described) ([]catalog.ProfileOp, []string, error) {
+	kept, doubts := map[string]bool{}, []string(nil)
+	good = slices.DeleteFunc(good, func(op catalog.ProfileOp) bool {
+		again := kept[op.Op]
+		kept[op.Op] = true
+		return again
+	})
+	for _, op := range good {
+		doubts = append(doubts, op.Compare(tools).Doubts...)
+	}
+	for _, t := range some {
+		if !kept[t.Name] {
+			doubts = append(doubts, t.Name+": the model gave no usable description, so it stays closed")
+		}
+	}
+	return good, doubts, nil
 }
 
 func compare(ops []catalog.ProfileOp, some []catalog.Described, tools map[string]catalog.Described) (problems, doubts []string) {

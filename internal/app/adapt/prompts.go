@@ -11,7 +11,7 @@ How a tool is described ("operation"):
   "path": the argument at that path ("target.namespace" for nested ones); the call is refused when it is missing;
   "path?": may be missing, the part is then "-";   "path?word": may be missing, the part is then "word";
   "=word": always "word";
-  "@lookup:path": the gateway asks the server itself, with the named lookup, what container the thing at path is in. "?" and "?word" also apply when the server's answer leaves it empty.
+  "@NAME:path": NAME is the name of a lookup ("@space:id" uses the lookup "space" on the argument "id"); the gateway asks the server itself what container the thing at path is in. "?" and "?word" also apply when the server's answer leaves it empty.
 - "op_arg" and "variants": when one argument chooses what the call does, name it and give a tier for every value. Rules then name "tool:value". "op_default": the value the server assumes when the argument is missing.
 - "op_present" and "variants": when a call has several modes told apart by which argument is present, list those arguments; each is a variant.
 - "variant_objects": {"variant": [parts]} where a variant finds its object in other arguments than object_args says.

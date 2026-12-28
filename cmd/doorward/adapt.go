@@ -92,7 +92,11 @@ func adaptTo(ctx context.Context, cfg *Config, asked adaptAsked, out io.Writer) 
 	}
 	d, err := agent.Draft(ctx, in)
 	if err != nil {
-		return err
+		if len(d.Profile.Operations) == 0 {
+			return err
+		}
+		fmt.Fprintf(out, "There are no rules yet. The profile is worth keeping: give it with --profile next time\n")
+		return errors.Join(err, writeProfile(asked.dir, d.Profile))
 	}
 	return writeDraft(asked, in, d, out)
 }
@@ -125,8 +129,19 @@ func refusedCalls(ctx context.Context, cfg *Config, server string, since time.Du
 
 const maxRefused = 200
 
+func writeProfile(dir string, p domcat.Profile) error {
+	b, err := json.MarshalIndent(p, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "profile.json"), append(b, '\n'), 0o600)
+}
+
 func writeDraft(asked adaptAsked, in adapt.Input, d adapt.Draft, out io.Writer) error {
-	if err := os.MkdirAll(asked.dir, 0o750); err != nil {
+	if err := writeProfile(asked.dir, d.Profile); err != nil {
 		return err
 	}
 	tools := make([]record.Tool, 0, len(in.Tools))
@@ -144,11 +159,7 @@ func writeDraft(asked adaptAsked, in adapt.Input, d adapt.Draft, out io.Writer) 
 	if len(denies) > 0 {
 		patches["deny.json"] = patch.Patch{Type: patch.Type, Class: patch.Narrow, Issued: grants.Issued, Rules: denies, Note: grants.Note}
 	}
-	profile, err := json.MarshalIndent(d.Profile, "", "  ")
-	if err != nil {
-		return err
-	}
-	files := map[string][]byte{"profile.json": append(profile, '\n'), "review.md": []byte(reviewText(d))}
+	files := map[string][]byte{"review.md": []byte(reviewText(d))}
 	for name, p := range patches {
 		var b strings.Builder
 		if err := writePatch(&b, p); err != nil {

@@ -113,7 +113,7 @@ func TestDraftIsCorrectedUntilItHolds(t *testing.T) {
 }
 
 func TestDraftThatStaysWrong(t *testing.T) {
-	bad := operations("read", "safe")
+	bad := operations("safe", "safe")
 	for name, m := range map[string]*scripted{
 		"no JSON":             {survey: []string{"I think", "still"}},
 		"a member nobody has": {survey: []string{`{"scheme":"x","allow_all":true}`, `{"scheme":"x","allow_all":true}`}},
@@ -124,6 +124,14 @@ func TestDraftThatStaysWrong(t *testing.T) {
 		if _, err := (&Agent{Model: m, Server: &wiki{}}).Draft(context.Background(), input(t)); !errors.Is(err, ErrModel) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+func TestAToolDescribedWronglyStaysClosed(t *testing.T) {
+	m := &scripted{survey: []string{surveyed}, describe: slicesOf(operations("read", "safe"), 4), cases: []string{twoCases}, rules: []string{narrow}}
+	d, err := (&Agent{Model: m, Server: &wiki{}}).Draft(context.Background(), input(t))
+	if err != nil || len(d.Profile.Operations) != 1 || !strings.Contains(strings.Join(d.Doubts, "\n"), "delete_page: the model gave no usable description") {
+		t.Fatalf("%v %+v", err, d)
 	}
 }
 

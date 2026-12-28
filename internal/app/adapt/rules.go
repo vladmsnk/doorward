@@ -133,7 +133,7 @@ func nameable(p catalog.Profile) []nameableOp {
 	var out []nameableOp
 	for _, op := range p.Operations {
 		if len(op.Variants) == 0 {
-			out = append(out, nameableOp{op.Op, op.Tier, op.Shapes(""), op.Reading.ObjectArgs, op.Note})
+			out = append(out, nameableOp{op.Op, op.Tier, op.Shapes(""), op.ObjectArgs, op.Note})
 			continue
 		}
 		for _, v := range slices.Sorted(maps.Keys(op.Variants)) {

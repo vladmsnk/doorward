@@ -457,14 +457,16 @@ func (c Confirmation) readText(args *canonical.Value, read TextReader) ([]Target
 // name on the way is present in another letter case, which a folding
 // server would read, or if a value on the way is not an object.
 func argument(args *canonical.Value, path string) (*canonical.Value, bool) {
-	v, ok := args, true
+	v := args
 	for _, name := range strings.Split(path, ".") {
 		if v == nil {
 			return nil, true
 		}
-		if v, ok = member(v, name); !ok {
+		next, ok := member(v, name)
+		if !ok {
 			return nil, false
 		}
+		v = next
 	}
 	return v, true
 }

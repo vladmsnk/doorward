@@ -17,7 +17,8 @@ person signs it or does not (R-3, R-6).
 | 3 Cases | A separate question that sees the policy but no rules writes example calls and what the policy says of each | Drops calls to tools that do not exist |
 | 4 Rules | Writes the rules | Refuses an allow for every agent, every operation or a tool with variants, and patterns no object can match. Decides the cases with the gateway's own code and gives the model those that disagree |
 
-Up to 3 corrections for each list of tools and 6 rounds for the rules.
+Up to 3 corrections for each list of tools; a tool still described wrongly
+then stays undescribed, and with that closed. 6 rounds for the rules.
 What still disagrees then is shown to the person, not settled.
 
 ## Looking around

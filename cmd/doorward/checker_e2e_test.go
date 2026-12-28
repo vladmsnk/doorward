@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -72,7 +73,8 @@ func TestModelHoldsCallsBackAndAPersonLetsOneThrough(t *testing.T) {
 	}
 	conf := strings.Replace(string(raw), `"servers":`, fmt.Sprintf(`"checker":{"url":%q,"model":"m"},"servers":`, model.URL), 1)
 	conf = strings.ReplaceAll(conf, `"settings"`, `"settings","approve"`)
-	if err := os.WriteFile(e.config, []byte(conf), 0o600); err != nil {
+	checked := filepath.Join(t.TempDir(), "doorward.json")
+	if err := os.WriteFile(checked, []byte(conf), 0o600); err != nil { //nolint:gosec // the test's own file
 		t.Fatal(err)
 	}
 	e.setupCI()
@@ -85,6 +87,7 @@ func TestModelHoldsCallsBackAndAPersonLetsOneThrough(t *testing.T) {
 			t.Fatal(res)
 		}
 	}
+	e.config = checked
 	e = e.launch()
 
 	if got := e.asked("run%20the%20tests", "run-tests"); !strings.Contains(got, "done") {
