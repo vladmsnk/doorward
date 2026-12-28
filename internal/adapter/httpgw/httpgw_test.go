@@ -238,3 +238,23 @@ func TestCaseVariantSmuggleIsRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestScopesAreAdvertised(t *testing.T) {
+	h := New(nil, Config{PublicURL: "https://gw.example", Issuer: "https://idp",
+		Servers: map[string]Server{"ci": {Scopes: []string{"mcp:ci", "offline"}}, "crm": {}}})
+	for server, want := range map[string][2]string{
+		"ci":  {`, scope="mcp:ci offline"`, `"scopes_supported":["mcp:ci","offline"]`},
+		"crm": {`mcp/crm"`, `"resource":"https://gw.example/mcp/crm"`},
+	} {
+		w := httptest.NewRecorder()
+		h.refuse(w, server, gateway.Request{}, gateway.Verdict{Unauthenticated: true})
+		if got := w.Header().Get("WWW-Authenticate"); w.Code != 401 || !strings.HasSuffix(got, want[0]) {
+			t.Errorf("%s: %d %s", server, w.Code, got)
+		}
+		w = httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/.well-known/oauth-protected-resource/mcp/"+server, nil))
+		if body := w.Body.String(); !strings.Contains(body, want[1]) || strings.Contains(body, "scopes") != (server == "ci") {
+			t.Errorf("%s: %s", server, body)
+		}
+	}
+}

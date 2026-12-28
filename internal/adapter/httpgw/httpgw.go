@@ -36,6 +36,9 @@ type Server struct {
 	Credential string
 	// Observed: the upstream gets Credential in observe mode too (I-10a).
 	Observed bool
+	// Scopes get a client a token for this server; it learns them from
+	// the 401 and the metadata.
+	Scopes []string
 	// Internal is set only for doorward's own tool server.
 	Internal string
 }
@@ -83,12 +86,16 @@ func (h *Handler) metadata(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	doc := map[string]any{
 		"resource":                 Resource(h.cfg.PublicURL, server),
 		"authorization_servers":    []string{h.cfg.Issuer},
 		"bearer_methods_supported": []string{"header"},
 		"resource_name":            "doorward: " + server,
-	})
+	}
+	if scopes := h.cfg.Servers[server].Scopes; len(scopes) > 0 {
+		doc["scopes_supported"] = scopes
+	}
+	_ = json.NewEncoder(w).Encode(doc)
 }
 
 func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
@@ -147,6 +154,9 @@ func (h *Handler) refuse(w http.ResponseWriter, server string, req gateway.Reque
 		value := `Bearer resource_metadata="` + h.metadataURL(server) + `"`
 		if identity.FromHeader(req.Authorization) != "" {
 			value += `, error="invalid_token"`
+		}
+		if scopes := h.cfg.Servers[server].Scopes; len(scopes) > 0 {
+			value += `, scope="` + strings.Join(scopes, " ") + `"`
 		}
 		w.Header().Set("WWW-Authenticate", value)
 		w.WriteHeader(http.StatusUnauthorized)

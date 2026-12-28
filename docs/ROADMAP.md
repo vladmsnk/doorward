@@ -104,7 +104,8 @@ of them without writing JSON by hand or reading the source.
 | 27 | Drafts for a server without a profile; what enforce mode would refuse | done |
 | 28 | `doorward init`: a configuration from the agents' MCP client file | done |
 | 29 | Observe with doorward's credential (changes I-10) | done, waits for the maintainer |
-| 30 | Tokens as Keycloak, Entra ID and Okta issue them (changes spec/identity.md) | waits for the maintainer |
+| 30 | Scopes that get MCP clients the right token | done |
+| 30a | Audiences and agent claims as Entra ID and Okta issue them (changes spec/identity.md) | spec proposed, waits for the maintainer |
 | 31 | Container image, Helm chart, secrets from files | planned |
 
 **Milestone 5, seamless.** From an existing Keycloak, a tool server and an

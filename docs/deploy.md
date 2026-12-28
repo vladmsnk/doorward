@@ -33,6 +33,21 @@ machine can read.
 | Catalog | Confirm each server's operations, from a profile where one exists | Every operation is critical; wildcard grants open nothing |
 | Grants | Sign a baseline before switching a server to enforce | Every call to it is refused |
 
+## Tokens from Keycloak
+
+Tested with 26.8.4 and the MCP TypeScript SDK. Keycloak's tokens have the
+audience `account` until told otherwise. For each server, here `ci`:
+
+1. Add an optional client scope `mcp:ci` with a mapper of the type
+   Audience, "Included Custom Audience" `https://doorward.example.com/mcp/ci`,
+   added to the access token.
+2. Add the scope to each client that may reach the server: optional for a
+   person's tool, default for an agent that signs in by itself.
+3. Set `"scopes": ["mcp:ci"]` on the server in `doorward.json`. MCP clients
+   then ask for the scope by themselves.
+
+`doorward check --token-file agent.token` says whether a token fits.
+
 ## Database
 
 - PostgreSQL 16. doorward creates its tables on first start.

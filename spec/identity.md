@@ -118,6 +118,13 @@ With an issuer configured, the gateway serves
 `WWW-Authenticate: Bearer resource_metadata="<url>"`, and `error="invalid_token"`
 when a token was sent.
 
+A server's configured `scopes` are published as `scopes_supported` and as
+`scope` in the `401` (RFC 6750 section 3): an MCP client asks the
+provider for them. A provider that ignores the `resource` parameter
+(RFC 8707), as Keycloak does unless told otherwise, can put the server's
+audience behind such a scope. Scopes are never checked in a token: the
+audience decides whom it is for, and rules decide what it may do.
+
 Without an issuer, tokens are only read (`asserted`), never refused.
 
 ## Tests

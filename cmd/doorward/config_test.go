@@ -28,6 +28,8 @@ func TestConfigRefuses(t *testing.T) {
 		"half an identity":              `{"public_url":"http://x","identity":{"issuer":"https://idp"}}`,
 		"anyone gets the credential":    `{"public_url":"http://x","servers":[{"name":"a","upstream":"http://u","credential_env":"E","observe_with_credential":true}]}`,
 		"no credential to observe with": `{"public_url":"http://x","identity":{"issuer":"https://idp","jwks_url":"https://idp/k"},"servers":[{"name":"a","upstream":"http://u","observe_with_credential":true}]}`,
+		"a scope that ends the header":  `{"public_url":"http://x","servers":[{"name":"a","upstream":"http://u","scopes":["a\", error=\"b"]}]}`,
+		"two scopes in one":             `{"public_url":"http://x","servers":[{"name":"a","upstream":"http://u","scopes":["a b"]}]}`,
 		"bad proposal ttl":              `{"public_url":"http://x","proposal_ttl":"soon"}`,
 	}
 	const who = `"client_id":"d","client_secret_env":"E"`

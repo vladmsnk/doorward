@@ -75,6 +75,9 @@ type ServerConfig struct {
 	Upstream         string `json:"upstream,omitempty"`
 	CredentialEnv    string `json:"credential_env,omitempty"`
 	CredentialPrefix string `json:"credential_prefix,omitempty"`
+	// Scopes are what a client asks the identity provider for to get a
+	// token for this server.
+	Scopes []string `json:"scopes,omitempty"`
 	// ObserveWithCredential gives every verified agent all the credential
 	// can do until the server enforces (I-10a).
 	ObserveWithCredential bool `json:"observe_with_credential,omitempty"`
@@ -100,6 +103,10 @@ type GuardianConfig struct {
 const ToolServer = "doorward"
 
 var serverName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
+// scopeToken is RFC 6749 section 3.3, which is also safe in a quoted
+// header parameter.
+var scopeToken = regexp.MustCompile(`^[!#-\[\]-~]+$`)
 
 func loadConfig(path string) (*Config, error) {
 	raw, err := os.ReadFile(path) //nolint:gosec // the operator names the file
@@ -150,6 +157,11 @@ func (c *Config) check() error {
 		seen[s.Name] = true
 		if !isHTTP(s.Upstream) {
 			return fmt.Errorf("server %s: upstream must be an http or https URL", s.Name)
+		}
+		for _, scope := range s.Scopes {
+			if !scopeToken.MatchString(scope) {
+				return fmt.Errorf("server %s: %q is not an OAuth scope", s.Name, scope)
+			}
 		}
 		if s.ObserveWithCredential && (c.Identity == nil || s.CredentialEnv == "") {
 			return fmt.Errorf("server %s: observe_with_credential needs identity and credential_env, or anyone could use the credential", s.Name)
