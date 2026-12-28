@@ -11,10 +11,14 @@
 | Tier | Risk of an operation: `read`, `write`, `critical`; `protocol` for session plumbing; `unconfirmed` until a human confirms. |
 | Catalog | What servers say they offer (observed) plus what humans confirmed about it (tier, object argument). |
 | Profile | A reusable, reviewed description of one kind of service's operations, such as a CI server. |
-| Rule | Agent, server, operations, optional objects, effect. |
+| Role | A ready set of grants in a profile, filled in with the objects a person names. |
+| Variant | What one value of an argument makes an operation do, as `merge` in `pull_request_write:merge`. |
+| Lookup | A question doorward asks the server itself before it decides, such as which folder a dashboard is in. |
+| Verdict | What a model says of a call the rules allow: `pass`, `deny`, `ask`. |
+| Rule | Agent, server, operations, optional objects, exceptions and people, effect. |
 | Rule set | Every rule of every accepted, unrevoked patch, with the modes and catalog confirmations. |
 | Rule set version | A hash over the accepted patches in order. Stamped on every decision. |
-| Patch | A signed change to the rule set, of one class: `widen`, `narrow`, `observe`, `revoke`, `settings`. |
+| Patch | A signed change to the rule set, of one class: `widen`, `narrow`, `observe`, `revoke`, `settings`, `approve`. |
 | Proposal | A patch that is checked but not yet signed by a key allowed to accept it. |
 | Mode | Per server. `observe`: every call is forwarded and the decision recorded. `enforce`: a denied call is refused. |
 | Guardian | A program that reads the journal and proposes narrowing patches. It decides nothing. |

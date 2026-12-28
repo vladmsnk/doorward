@@ -96,6 +96,28 @@ Written from the providers' documentation, not tested against either.
   v2.0 tokens of Entra ID never have an address there, so the guardian
   cannot use it with them.
 
+## A model, if you want one
+
+Two uses, both off until configured, each with any OpenAI-compatible
+endpoint:
+
+```json
+"checker": {"url": "https://models.example/v1", "model": "small-model", "key_env": "MODEL_KEY",
+            "purposes": {"support-bot": "answers staff questions; files issues in shop/web"}},
+"adapt":   {"url": "https://models.example/v1", "model": "small-model", "key_env": "MODEL_KEY"}
+```
+
+| | `checker` | `adapt` |
+|---|---|---|
+| What it does | Looks at each `write` and `critical` call the rules allow, and can refuse it or ask for a person | Drafts the profile and rules of a new server, once |
+| What leaves your network | Arguments of those calls and the task | The tool list and your policy; with `--look` shortened answers of read-only tools |
+| What to do | Have the agent's program send its task in `Doorward-Task`, percent-encoded. Without it the model has only the purpose to go by and finds much less | Read `review.md`, sign, try in observe mode first |
+| When the model is down | Those calls are refused; `"on_failure": "pass"` lets them through | Nothing |
+
+A person lets a held call through with `doorward approve draft --seq N`,
+then `patch sign` and `patch submit`. The signing key needs the class
+`approve`.
+
 ## Database
 
 - PostgreSQL 16. doorward creates its tables on first start.

@@ -23,8 +23,10 @@ running requests ([withdrawal.md](withdrawal.md)).
 
 1. Read the body, at most 4 MiB plus one byte. Keep the exact bytes (I-8).
 2. Read the message (message.md) and the actor (identity.md).
-3. Look up the tier and object (catalog.md).
-4. Decide (rules.md).
+3. Read what the call does and on which objects, asking the server where
+   the confirmation says so (catalog.md).
+4. Decide by the rules (rules.md); a call they allow may be put to a
+   model (checker.md).
 5. Append the `decision` record, with a 2 s deadline (R-5).
 6. Forward or refuse, by mode:
 
@@ -57,6 +59,7 @@ running requests ([withdrawal.md](withdrawal.md)).
 | Header | Upstream gets |
 |---|---|
 | `Authorization` | Observe, or no credential configured: the agent's, unchanged (I-10). Enforce with a credential configured: removed, replaced by the configured credential. Observe with `observe_with_credential` (proposed, I-10a): the same as enforce |
+| `Doorward-Task` | Removed: it is for doorward (checker.md) |
 | `Accept-Encoding` (proposed) | `identity` on a `GET` and on a request that may need a cancel (withdrawal.md): doorward has to read their event ids. Else unchanged |
 | Every other header | Unchanged |
 | Hop-by-hop headers | Removed (RFC 9110 section 7.6.1) |

@@ -215,8 +215,16 @@ func (a *Agent) describeAll(ctx context.Context, s survey, left []catalog.Descri
 		})
 	}
 	wg.Wait()
-	d.Profile.Operations = append(d.Profile.Operations, slices.Concat(ops...)...)
+	drafted := slices.Concat(ops...)
 	d.Doubts = append(d.Doubts, slices.Concat(doubts...)...)
+	all := catalog.Profile{Operations: slices.Concat(d.Profile.Operations, drafted)}
+	for i, op := range drafted {
+		var added [][]string
+		if drafted[i], added = all.Place(op); len(added) > 0 {
+			d.Doubts = append(d.Doubts, fmt.Sprintf("%s took the container from the call alone; the program added %v, so the place a thing lies in counts too", op.Op, added))
+		}
+	}
+	d.Profile.Operations = append(d.Profile.Operations, drafted...)
 	a.say("%d of %d tools described", len(d.Profile.Operations), len(tools))
 	if len(d.Profile.Operations) == 0 {
 		return errors.Join(append(errs, ErrModel)...)
@@ -233,17 +241,20 @@ func (a *Agent) describe(ctx context.Context, s survey, some []catalog.Described
 	var good []catalog.ProfileOp
 	for round := range corrections + 1 {
 		var out struct {
-			Operations []catalog.ProfileOp `json:"operations"`
+			Operations []json.RawMessage `json:"operations"`
 		}
 		text, err := a.ask(ctx, describeSystem, turns, &out)
-		if err != nil {
+		if errors.Is(err, ErrModel) {
+			break
+		} else if err != nil {
 			return nil, nil, err
 		}
-		problems, doubts := compare(out.Operations, some, tools)
-		if len(problems) == 0 && (len(doubts) == 0 || round > 0) {
-			return out.Operations, doubts, nil
+		ops, unread := readOperations(out.Operations)
+		problems, doubts := compare(ops, some, tools)
+		if problems = append(unread, problems...); len(problems) == 0 && (len(doubts) == 0 || round > 0) {
+			return ops, doubts, nil
 		}
-		good = slices.DeleteFunc(out.Operations, func(op catalog.ProfileOp) bool { return len(op.Compare(tools).Errors) > 0 })
+		good = slices.DeleteFunc(ops, func(op catalog.ProfileOp) bool { return len(op.Compare(tools).Errors) > 0 })
 		reply := "Correct this and reply with all operations of the list again:\n" + strings.Join(problems, "\n")
 		if round == 0 && len(doubts) > 0 {
 			reply += "\nLook at these again. Change what is wrong; where it is right, say why in note:\n" + strings.Join(doubts, "\n")
@@ -251,6 +262,24 @@ func (a *Agent) describe(ctx context.Context, s survey, some []catalog.Described
 		turns = append(turns[:1], text, reply)
 	}
 	return a.settle(good, some, tools)
+}
+
+func readOperations(raw []json.RawMessage) (ops []catalog.ProfileOp, problems []string) {
+	for _, r := range raw {
+		var op catalog.ProfileOp
+		if err := strict(string(r), &op); err != nil {
+			problems = append(problems, fmt.Sprintf("%s: %v", clip(string(r), 80), err))
+			continue
+		}
+		ops = append(ops, op)
+	}
+	return ops, problems
+}
+
+func strict(text string, out any) error {
+	d := json.NewDecoder(strings.NewReader(text))
+	d.DisallowUnknownFields()
+	return d.Decode(out)
 }
 
 // settle keeps what was right after the last correction. The rest stays
@@ -303,9 +332,7 @@ func (a *Agent) ask(ctx context.Context, system string, turns []string, out any)
 		if err != nil {
 			return "", err
 		}
-		d := json.NewDecoder(strings.NewReader(strip(text)))
-		d.DisallowUnknownFields()
-		if last = d.Decode(out); last == nil {
+		if last = strict(strip(text), out); last == nil {
 			return text, nil
 		}
 		turns = append(slices.Clone(turns), text, "That is not the JSON asked for: "+last.Error()+". Reply with the JSON only.")

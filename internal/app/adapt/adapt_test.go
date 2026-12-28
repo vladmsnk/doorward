@@ -135,6 +135,15 @@ func TestAToolDescribedWronglyStaysClosed(t *testing.T) {
 	}
 }
 
+func TestAnOperationOfAnotherFormIsToldApart(t *testing.T) {
+	odd := strings.Replace(operations("read", "critical"), `"tier":"critical"`, `"tier":"critical","variants":["a"]`, 1)
+	m := &scripted{survey: []string{surveyed}, describe: []string{odd, operations("read", "critical")}, cases: []string{twoCases}, rules: []string{narrow}}
+	d, err := (&Agent{Model: m, Server: &wiki{}}).Draft(context.Background(), input(t))
+	if err != nil || len(d.Profile.Operations) != 2 || !strings.Contains(m.asked["describe"][1], "delete_page") {
+		t.Fatalf("%v %+v", err, m.asked["describe"])
+	}
+}
+
 func slicesOf(s string, n int) []string {
 	var out []string
 	for range n {
