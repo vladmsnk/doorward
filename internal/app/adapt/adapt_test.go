@@ -62,7 +62,7 @@ func (m *scripted) Answer(_ context.Context, system string, turns []string) (str
 
 const (
 	where     = `{"space":{"tool":"get_page","arg":"id","take":"space","absent":"not found"}}`
-	surveyed  = `{"scheme":"space/page","lookups":` + where + `,"facts":"spaces hr and eng"}`
+	surveyed  = `{"scheme":"space/page","lookups":` + where + `,"facts":"spaces hr and eng","agents":["bot"]}`
 	operation = `{"op":"%s","tier":"%t","object_args":["@space:id","id"],"lookups":` + where + `}`
 	twoCases  = `{"cases":[{"agent":"bot","person":"anna","tool":"get_page","args":{"id":"p2"},"expect":"allow","why":"reads eng"},
 		{"agent":"bot","person":"anna","tool":"get_page","args":{"id":"p1"},"expect":"deny","why":"hr is closed"}]}`
@@ -115,9 +115,10 @@ func TestDraftIsCorrectedUntilItHolds(t *testing.T) {
 func TestDraftThatStaysWrong(t *testing.T) {
 	bad := operations("safe", "safe")
 	for name, m := range map[string]*scripted{
-		"no JSON":             {survey: []string{"I think", "still"}},
-		"a member nobody has": {survey: []string{`{"scheme":"x","allow_all":true}`, `{"scheme":"x","allow_all":true}`}},
-		"an unknown tier":     {survey: []string{surveyed}, describe: []string{bad, bad, bad, bad}},
+		"no JSON":                           {survey: []string{"I think", "still"}},
+		"a member nobody has":               {survey: []string{`{"scheme":"x","allow_all":true}`, `{"scheme":"x","allow_all":true}`}},
+		"an agent the policy does not know": {survey: slicesOf(strings.Replace(surveyed, `["bot"]`, `["root"]`, 1), 9)},
+		"an unknown tier":                   {survey: []string{surveyed}, describe: []string{bad, bad, bad, bad}},
 		"an allow for all": {survey: []string{surveyed}, describe: []string{operations("read", "critical"), operations("read", "critical")}, cases: []string{twoCases},
 			rules: slicesOf(strings.Replace(wide, `"bot"`, `"*"`, 1), 6)},
 	} {
@@ -164,7 +165,8 @@ func TestKnownOperationsAreKept(t *testing.T) {
 	in := input(t)
 	in.Known = catalog.Profile{Operations: []catalog.ProfileOp{{Op: "get_page", Tier: catalog.Critical}, {Op: "gone", Tier: catalog.Read}}}
 	one := strings.NewReplacer("%s", "delete_page", "%t", "critical").Replace(`{"operations":[` + operation + `]}`)
-	m := &scripted{survey: []string{surveyed}, describe: []string{one, one}, cases: []string{`{"cases":[]}`}, rules: []string{`{"rules":[]}`}}
+	m := &scripted{survey: []string{surveyed}, describe: []string{one, one}, cases: []string{`{"cases":[]}`},
+		rules: []string{`{"rules":[{"agent":"bot","people":["anna"],"ops":["get_page"],"effect":"allow"}]}`}}
 	d, err := (&Agent{Model: m, Server: &wiki{}}).Draft(context.Background(), in)
 	if err != nil || len(d.Profile.Operations) != 2 || d.Profile.Operations[0].Tier != catalog.Critical {
 		t.Fatalf("%v %+v", err, d.Profile)

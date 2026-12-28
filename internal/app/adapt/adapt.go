@@ -37,6 +37,7 @@ type Agent struct {
 	Server Server
 	Texts  map[string]catalog.TextReader
 	Say    func(string)
+	mu     sync.Mutex
 }
 
 type Input struct {
@@ -95,10 +96,12 @@ func (a *Agent) Draft(ctx context.Context, in Input) (Draft, error) {
 	if err := a.describeAll(ctx, survey, left, tools, &d); err != nil {
 		return d, err
 	}
-	return a.rules(ctx, in, survey, d)
+	return a.allRules(ctx, in, survey, d)
 }
 
 func (a *Agent) say(format string, args ...any) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	if a.Say != nil {
 		a.Say(fmt.Sprintf(format, args...))
 	}
@@ -108,6 +111,7 @@ type survey struct {
 	Scheme  string                    `json:"scheme"`
 	Lookups map[string]catalog.Lookup `json:"lookups"`
 	Facts   any                       `json:"facts"`
+	Agents  []string                  `json:"agents"`
 	Try     []struct {
 		Tool string         `json:"tool"`
 		Args map[string]any `json:"args"`
@@ -138,6 +142,14 @@ func (a *Agent) survey(ctx context.Context, in Input, tools map[string]catalog.D
 			problems := a.checkLookups(ctx, s, tools)
 			if s.Scheme == "" {
 				problems = append(problems, "scheme is missing")
+			}
+			for _, agent := range s.Agents {
+				if agent == "" || !strings.Contains(in.Policy, agent) {
+					problems = append(problems, fmt.Sprintf("the policy names no agent %q", agent))
+				}
+			}
+			if len(s.Agents) == 0 {
+				problems = append(problems, "agents is missing: every agent the policy names")
 			}
 			if len(problems) == 0 {
 				a.say("objects are named: %s", s.Scheme)

@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/vladmsnk/doorward/internal/app/lookup"
@@ -42,19 +43,50 @@ type written struct {
 	Wrong []int `json:"wrong_cases"`
 }
 
-func (a *Agent) rules(ctx context.Context, in Input, s survey, d Draft) (Draft, error) {
-	cases, err := a.cases(ctx, in, s)
+// allRules drafts for each agent by itself, all at the same time.
+func (a *Agent) allRules(ctx context.Context, in Input, s survey, d Draft) (Draft, error) {
+	drafts, errs := make([]Draft, len(s.Agents)), make([]error, len(s.Agents))
+	var wg sync.WaitGroup
+	free := make(chan struct{}, atOnce)
+	for i, agent := range s.Agents {
+		wg.Go(func() {
+			free <- struct{}{}
+			defer func() { <-free }()
+			drafts[i], errs[i] = a.rules(ctx, in, s, agent, d.Profile)
+		})
+	}
+	wg.Wait()
+	for i, one := range drafts {
+		if errors.Is(errs[i], ErrModel) {
+			d.Doubts = append(d.Doubts, s.Agents[i]+": the model gave no usable rules, so this agent has none")
+			errs[i] = nil
+		}
+		d.Rules, d.Open, d.Failed = append(d.Rules, one.Rules...), append(d.Open, one.Open...), append(d.Failed, one.Failed...)
+		d.Passed += one.Passed
+	}
+	if err := errors.Join(errs...); err != nil {
+		return d, err
+	}
+	if len(d.Rules) == 0 {
+		return d, fmt.Errorf("%w: %s", ErrModel, strings.Join(d.Doubts, "; "))
+	}
+	return d, nil
+}
+
+func (a *Agent) rules(ctx context.Context, in Input, s survey, agent string, profile catalog.Profile) (Draft, error) {
+	var d Draft
+	cases, err := a.cases(ctx, in, s, agent)
 	if err != nil {
 		return d, err
 	}
-	turns := []string{encode(map[string]any{"policy": in.Policy, "scheme": s.Scheme, "facts": s.Facts, "operations": nameable(d.Profile), "recently_refused": in.Refused})}
+	turns := []string{encode(map[string]any{"agent": agent, "policy": in.Policy, "scheme": s.Scheme, "facts": s.Facts, "operations": nameable(profile), "recently_refused": in.Refused})}
 	for round := range 2 * corrections {
 		var w written
 		text, err := a.ask(ctx, rulesSystem, turns, &w)
 		if err != nil {
 			return d, err
 		}
-		problems := checkRules(w.Rules, d.Profile)
+		problems := checkRules(w.Rules, agent, profile)
 		if len(problems) > 0 {
 			if round == 2*corrections-1 {
 				return d, fmt.Errorf("%w: %s", ErrModel, strings.Join(problems, "; "))
@@ -67,7 +99,7 @@ func (a *Agent) rules(ctx context.Context, in Input, s survey, d Draft) (Draft, 
 		}
 		cases = without(cases, w.Wrong)
 		d.Rules, d.Open, d.Failed, d.Passed = w.Rules, w.Open, nil, 0
-		for i, o := range a.outcomes(ctx, in.Name, d.Profile, w.Rules, cases) {
+		for i, o := range a.outcomes(ctx, in.Name, profile, w.Rules, cases) {
 			if o.Decided == o.Expect {
 				d.Passed++
 			} else {
@@ -75,7 +107,7 @@ func (a *Agent) rules(ctx context.Context, in Input, s survey, d Draft) (Draft, 
 				d.Failed = append(d.Failed, o)
 			}
 		}
-		a.say("rules drafted: %d of %d example calls decided as the policy says", d.Passed, len(cases))
+		a.say("%s: %d of %d example calls decided as the policy says", agent, d.Passed, len(cases))
 		if len(d.Failed) == 0 {
 			return d, nil
 		}
@@ -97,7 +129,7 @@ func without(cases []Case, wrong []int) []Case {
 	return left
 }
 
-func (a *Agent) cases(ctx context.Context, in Input, s survey) ([]Case, error) {
+func (a *Agent) cases(ctx context.Context, in Input, s survey, agent string) ([]Case, error) {
 	short := make([]map[string]any, 0, len(in.Tools))
 	for _, t := range in.Tools {
 		short = append(short, map[string]any{"tool": t.Name, "says": clip(stringOf(t.Raw.Get("description")), 200), "arguments": argumentsOf(t)})
@@ -105,7 +137,7 @@ func (a *Agent) cases(ctx context.Context, in Input, s survey) ([]Case, error) {
 	var out struct {
 		Cases []Case `json:"cases"`
 	}
-	if _, err := a.ask(ctx, casesSystem, []string{encode(map[string]any{"policy": in.Policy, "names": s.Facts, "tools": short})}, &out); err != nil {
+	if _, err := a.ask(ctx, casesSystem, []string{encode(map[string]any{"agent": agent, "policy": in.Policy, "names": s.Facts, "tools": short})}, &out); err != nil {
 		return nil, err
 	}
 	var usable []Case
@@ -115,7 +147,6 @@ func (a *Agent) cases(ctx context.Context, in Input, s survey) ([]Case, error) {
 			usable = append(usable, c)
 		}
 	}
-	a.say("%d example calls written from the policy alone", len(usable))
 	return usable, nil
 }
 
@@ -147,7 +178,7 @@ func nameable(p catalog.Profile) []nameableOp {
 	return out
 }
 
-func checkRules(rules []policy.Rule, p catalog.Profile) []string {
+func checkRules(rules []policy.Rule, agent string, p catalog.Profile) []string {
 	var problems []string
 	known := map[string][][]string{}
 	texts := map[string]bool{}
@@ -162,11 +193,11 @@ func checkRules(rules []policy.Rule, p catalog.Profile) []string {
 	}
 	for i, r := range rules {
 		at := fmt.Sprintf("rule %d (%s): ", i, r.Agent)
-		if r.Agent == "" || len(r.Ops) == 0 || (r.Effect != policy.Allow && r.Effect != policy.Deny) {
-			problems = append(problems, at+"agent, ops and effect allow or deny are required")
+		if r.Agent != agent || len(r.Ops) == 0 || (r.Effect != policy.Allow && r.Effect != policy.Deny) {
+			problems = append(problems, at+"agent "+agent+", ops and effect allow or deny are required")
 		}
-		if r.Effect == policy.Allow && (r.Agent == policy.Any || slices.Contains(r.Ops, policy.Any)) {
-			problems = append(problems, at+"an allow names its agent and its operations")
+		if r.Effect == policy.Allow && slices.Contains(r.Ops, policy.Any) {
+			problems = append(problems, at+"an allow names its operations")
 		}
 		for _, op := range r.Ops {
 			if op == policy.Any {

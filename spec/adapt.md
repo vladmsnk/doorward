@@ -15,7 +15,7 @@ person signs it or does not (R-3, R-6).
 | 1 Survey | Chooses one way to name the server's objects and the lookups that needs | Checks each lookup against the schemas and asks the server for a thing that does not exist |
 | 2 Describe | Gives each tool a tier and a reading (catalog.md) | Every argument must exist, every value of a verb must have a tier, no tool may be left out; names nobody reads and tiers below the server's own hints go back once as doubts |
 | 3 Cases | A separate question that sees the policy but no rules writes example calls and what the policy says of each | Drops calls to tools that do not exist |
-| 4 Rules | Writes the rules | Refuses an allow for every agent, every operation or a tool with variants, and patterns no object can match. Decides the cases with the gateway's own code and gives the model those that disagree |
+| 4 Rules | Writes the rules, each agent's by itself | Refuses an allow for every agent, every operation or a tool with variants, and patterns no object can match. Decides the cases with the gateway's own code and gives the model those that disagree |
 
 An operation that takes both a container and a thing from the call would
 believe the caller. Where another operation looks the container of such a
