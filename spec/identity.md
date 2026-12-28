@@ -8,7 +8,7 @@ Who a call came from, and how that was proven. Packages
 
 | Field | From |
 |---|---|
-| `agent` | `act.sub` (RFC 8693) if present; else `client_id` (RFC 9068); else `azp` (OIDC) |
+| `agent` | `act.sub` (RFC 8693) if present; else `client_id` (RFC 9068); else `azp` (OIDC). With `identity.agent_claim`: that claim only |
 | `principal` | `sub`, when it differs from `agent` |
 | `client` | MCP `clientInfo.name` of the session's `initialize`, when seen; else the `User-Agent` product |
 | `grade` | `verified` when the token passed every check below; `asserted` when it was only read; `unknown` without a readable token |
@@ -29,13 +29,14 @@ Bearer` passes when:
 | Key type | Does not match `alg` |
 | Signature | Does not verify |
 | `iss` | Not the configured issuer exactly |
-| `aud` | Does not contain the configured audience (RFC 8707: the gateway's resource URL) |
+| `aud` | Does not contain the configured audience (RFC 8707: the gateway's resource URL, or `servers[].audience`) |
+| Agent | `identity.agent_claim` is set and the token lacks that claim |
 | `exp` | Missing, or not after now minus 60 s |
 | `nbf`, `iat` | After now plus 60 s |
 
 The checks are a pure function of the token, the key set and the time.
 
-## Tokens of providers that name things otherwise (proposed, not built)
+## Tokens of providers that name things otherwise
 
 The verification above fits a provider that puts any URL in `aud` and
 names the client `client_id` or `azp`. Two do not:
@@ -61,11 +62,6 @@ Two settings, both unset by default, and then nothing changes:
   agent.
 - A shared audience lets a token meant for one server be used at another.
   Rules still decide by server.
-
-| Question for the maintainer | Proposed |
-|---|---|
-| May servers share an audience at all? Okta has one per authorization server | Only with the explicit setting |
-| Should `act.sub` still win when `agent_claim` is set? | No |
 
 ## Withdrawn tokens (proposed)
 

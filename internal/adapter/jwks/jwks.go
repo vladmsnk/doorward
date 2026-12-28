@@ -30,6 +30,8 @@ type Verifier struct {
 	audience func(server string) string
 	client   *http.Client
 	now      func() time.Time
+	// agentClaim is required in every token when set.
+	agentClaim identity.AgentClaim
 
 	mu       sync.Mutex
 	inflight chan struct{}
@@ -43,11 +45,15 @@ func New(issuer, jwksURL string, audience func(string) string, client *http.Clie
 	return &Verifier{issuer: issuer, url: jwksURL, audience: audience, client: client, now: now}
 }
 
+// NameAgentsBy refuses tokens without the claim from now on. Call it
+// before the first Verify.
+func (v *Verifier) NameAgentsBy(claim identity.AgentClaim) { v.agentClaim = claim }
+
 // Verify checks a token with the cached keys, fetching them when they are
 // old or the token names a key not yet seen. When the provider cannot be
 // reached, the cached keys still serve (F-5).
 func (v *Verifier) Verify(ctx context.Context, server, token string) (identity.Claims, error) {
-	pol := identity.Policy{Issuer: v.issuer, Audience: v.audience(server), Leeway: Leeway}
+	pol := identity.Policy{Issuer: v.issuer, Audience: v.audience(server), Leeway: Leeway, AgentClaim: v.agentClaim}
 	keys := v.current(ctx, false)
 	c, err := identity.Verify(token, keys, pol, v.now())
 	if errors.Is(err, identity.ErrKid) {

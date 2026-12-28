@@ -45,6 +45,8 @@ type Gateway struct {
 	provider Provider
 	now      func() time.Time
 	newID    func() string
+	// agentClaim names the agent of a token.
+	agentClaim identity.AgentClaim
 
 	running running
 
@@ -70,6 +72,10 @@ func New(j *journal.Journal, cat *catalog.Catalog, rules Rules, verifier Verifie
 // RecordStopsIn sets the journal, the same one, for stops and signals: it
 // must not wait behind the records of calls (W-3).
 func (g *Gateway) RecordStopsIn(j *journal.Journal) { g.stops = j }
+
+// NameAgentsBy sets the claim that names the agent of a token, the same
+// one the verifier requires.
+func (g *Gateway) NameAgentsBy(claim identity.AgentClaim) { g.agentClaim = claim }
 
 // AlwaysEnforce puts servers in enforce mode whatever the rule set says,
 // as for doorward's own tool server, which shows the whole journal.
@@ -246,12 +252,12 @@ func (g *Gateway) actor(ctx context.Context, r Request, m message.Message) (reco
 		}
 		if err != nil && !errors.Is(err, ErrProviderUnreachable) {
 			unverified, _ := identity.ReadUnverified(tok)
-			return identity.Actor(unverified, identity.GradeAsserted, client), c, err
+			return g.agentClaim.Actor(unverified, identity.GradeAsserted, client), c, err
 		}
-		return identity.Actor(c, identity.GradeVerified, client), c, err
+		return g.agentClaim.Actor(c, identity.GradeVerified, client), c, err
 	}
 	if c, ok := identity.ReadUnverified(tok); ok {
-		return identity.Actor(c, identity.GradeAsserted, client), c, nil
+		return g.agentClaim.Actor(c, identity.GradeAsserted, client), c, nil
 	}
 	return record.Actor{Client: client, Grade: identity.GradeUnknown}, identity.Claims{}, nil
 }

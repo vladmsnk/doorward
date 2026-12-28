@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,10 +31,16 @@ func TestConfigRefuses(t *testing.T) {
 		"no credential to observe with": `{"public_url":"http://x","identity":{"issuer":"https://idp","jwks_url":"https://idp/k"},"servers":[{"name":"a","upstream":"http://u","observe_with_credential":true}]}`,
 		"a scope that ends the header":  `{"public_url":"http://x","servers":[{"name":"a","upstream":"http://u","scopes":["a\", error=\"b"]}]}`,
 		"two scopes in one":             `{"public_url":"http://x","servers":[{"name":"a","upstream":"http://u","scopes":["a b"]}]}`,
+		"empty audience":                `{"public_url":"http://x","servers":[{"name":"a","upstream":"http://u","audience":""}]}`,
+		"one audience for two":          `{"public_url":"http://x","servers":[{"name":"a","upstream":"http://u","audience":"g"},{"name":"b","upstream":"http://v","audience":"g"}]}`,
+		"another server's address":      `{"public_url":"http://x","servers":[{"name":"a","upstream":"http://u"},{"name":"b","upstream":"http://v","audience":"http://x/mcp/a"}]}`,
+		"doorward's own address":        `{"public_url":"http://x","servers":[{"name":"a","upstream":"http://u","audience":"http://x/mcp/doorward"}]}`,
 		"bad proposal ttl":              `{"public_url":"http://x","proposal_ttl":"soon"}`,
 	}
 	const who = `"client_id":"d","client_secret_env":"E"`
 	for name, extra := range map[string]string{ //nolint:gosec // names of settings, no secrets
+		"unknown agent claim":                 `"agent_claim":"email"`,
+		"agent claim in another case":         `"agent_claim":"AZP"`,
 		"token checks without an address":     `"introspection":{` + who + `}`,
 		"token checks without a client":       `"introspection":{"url":"https://idp/i","client_secret_env":"E"}`,
 		"token checks without a secret":       `"introspection":{"url":"https://idp/i","client_id":"d"}`,
@@ -49,6 +56,18 @@ func TestConfigRefuses(t *testing.T) {
 		if _, err := loadConfig(writeConfig(t, body)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+func TestSharedAudienceMustBeAllowed(t *testing.T) {
+	const body = `{"public_url":"http://x","identity":{"issuer":"https://idp","jwks_url":"https://idp/k","shared_audience":%t},
+	 "servers":[{"name":"a","upstream":"http://u","audience":"g"},{"name":"b","upstream":"http://v","audience":"g"}]}`
+	if _, err := loadConfig(writeConfig(t, fmt.Sprintf(body, false))); err == nil {
+		t.Fatal("shared without the setting")
+	}
+	c, err := loadConfig(writeConfig(t, fmt.Sprintf(body, true)))
+	if err != nil || c.audience("a") != "g" || c.audience("b") != "g" || c.audience(ToolServer) != "http://x/mcp/doorward" {
+		t.Fatal(c, err)
 	}
 }
 

@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vladmsnk/doorward/internal/adapter/httpgw"
 	"github.com/vladmsnk/doorward/internal/adapter/jwks"
 	"github.com/vladmsnk/doorward/internal/adapter/mcpclient"
 	"github.com/vladmsnk/doorward/internal/adapter/pg"
@@ -166,27 +165,27 @@ func (c *checker) token(servers []ServerConfig, token string, keys identity.KeyS
 			c.fail("token", "it is not a JWT, so its agent is unknown")
 			return
 		}
-		c.warn("token", "read, not verified: "+agentOf(claims, identity.GradeAsserted))
+		c.warn("token", "read, not verified: "+agentOf(claims, "", identity.GradeAsserted))
 		return
 	}
 	for _, s := range servers {
-		what, aud := "token for "+s.Name, httpgw.Resource(c.cfg.PublicURL, s.Name)
-		pol := identity.Policy{Issuer: c.cfg.Identity.Issuer, Audience: aud, Leeway: jwks.Leeway}
+		what, aud := "token for "+s.Name, c.cfg.audience(s.Name)
+		pol := identity.Policy{Issuer: c.cfg.Identity.Issuer, Audience: aud, Leeway: jwks.Leeway, AgentClaim: c.cfg.Identity.AgentClaim}
 		verified, err := identity.Verify(token, keys, pol, now())
 		if err != nil {
-			c.fail(what, "refused: "+explainToken(err, claims, pol.Issuer, aud))
+			c.fail(what, "refused: "+explainToken(err, claims, pol.Issuer, aud, pol.AgentClaim))
 			continue
 		}
-		if a := identity.Actor(verified, identity.GradeVerified, ""); a.Agent == "" {
+		if a := pol.AgentClaim.Actor(verified, identity.GradeVerified, ""); a.Agent == "" {
 			c.fail(what, "accepted, but it names no agent (act.sub, client_id or azp): no grant can match it")
 			continue
 		}
-		c.ok(what, agentOf(verified, identity.GradeVerified))
+		c.ok(what, agentOf(verified, pol.AgentClaim, identity.GradeVerified))
 	}
 }
 
-func agentOf(c identity.Claims, grade string) string {
-	a := identity.Actor(c, grade, "")
+func agentOf(c identity.Claims, by identity.AgentClaim, grade string) string {
+	a := by.Actor(c, grade, "")
 	s := fmt.Sprintf("agent %q", a.Agent)
 	if a.Principal != "" {
 		s += fmt.Sprintf(" for %q", a.Principal)

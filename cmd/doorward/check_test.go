@@ -69,6 +69,7 @@ func TestCheckFindsWhatIsWrong(t *testing.T) {
 	aud := "http://doorward.test/mcp/ci"
 	const cred = `,"credential_env":"CHECK_TOKEN","credential_prefix":"Bearer "` //nolint:gosec // names of settings, no secrets
 	good := id + server(strict.URL, cred) + signer
+	entra := `"identity":` + strings.TrimSuffix(idp.config(), "}") + `,"agent_claim":"azp"},` + server(strict.URL, cred+`,"audience":"6e74"`) + signer
 	for _, x := range []struct{ name, cfg, token, want string }{
 		{"no database", good, "", "FAIL  database: CHECK_NO_DATABASE is not set"},
 		{"no identity", server(strict.URL, cred) + signer, "", "warn  identity: not configured"},
@@ -84,6 +85,9 @@ func TestCheckFindsWhatIsWrong(t *testing.T) {
 		{"token of another provider", good, newIDP(t).token("bot", aud, time.Hour), "refused: "},
 		{"the server's own token", good, "glpat-123", "it is not a JWT"},
 		{"token without an agent", good, idp.tokenOf(aud, time.Hour, map[string]any{"client_id": nil}), "it names no agent"},
+		{"address where the audience is a GUID", entra, idp.tokenOf(aud, time.Hour, map[string]any{"azp": "bot"}), `must contain "6e74"`},
+		{"agent in another claim", entra, idp.token("bot", "6e74", time.Hour), `it has no claim "azp"`},
+		{"token as Entra ID issues it", entra, idp.tokenOf("6e74", time.Hour, map[string]any{"azp": "bot"}), `ok    token for ci: agent "bot"`},
 		{"good token", good, idp.token("bot", aud, time.Hour), `ok    token for ci: agent "bot"`},
 	} {
 		out, err := runCheck(t, `{"public_url":"http://doorward.test","database_url_env":"CHECK_NO_DATABASE",`+x.cfg+`}`, x.token)
