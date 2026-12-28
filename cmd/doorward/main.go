@@ -56,6 +56,7 @@ const usage = `usage: doorward <command> [flags]
   grant draft    --config F --agent A --server S --op O [--op O2] [--object X] [--person P] [--expires-in 720h]
   grant draft    --config F --agent A --server S --profile P.json --role R --object X [--person P] [--expires-in 720h]
                                            draft a grant
+  approve draft  --config F --seq N [--expires-in 10m]
   enforce draft  --config F --server S [--since 168h]
                                            draft the switch to enforce mode, and say which
                                            recorded calls it would refuse
@@ -93,6 +94,7 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer, l
 	keyFile := fs.String("key", "", "signing key file")
 	server := fs.String("server", "", "server name")
 	agent := fs.String("agent", "", "agent name")
+	seq := fs.Int64("seq", 0, "record of the refused call")
 	profilePath := fs.String("profile", "", "service profile")
 	since := fs.Duration("since", 7*24*time.Hour, "how far back to look")
 	expiresIn := fs.Duration("expires-in", 0, "how long a grant lasts; 0 for no end")
@@ -217,6 +219,8 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer, l
 		return withApp(func(a *app) error {
 			return grantDraft(a, grantAsked{*agent, *server, *profilePath, *role, ops, objects, people, *expiresIn}, out, os.Stderr)
 		})
+	case "approve draft":
+		return withApp(func(a *app) error { return approveDraft(ctx, a, *seq, *expiresIn, out, os.Stderr) })
 	case "enforce draft":
 		return withApp(func(a *app) error { return enforceDraft(ctx, a, *server, *since, out, os.Stderr) })
 	case "baseline draft":

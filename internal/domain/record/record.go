@@ -100,9 +100,24 @@ type Decision struct {
 	Watch      []string `json:"watch,omitempty"`
 	// Targets is all that a call does, when that is more than one thing.
 	Targets []Target `json:"targets,omitempty"`
+	// Check is what a model said of a call the rules allowed.
+	Check *Check `json:"check,omitempty"`
 }
 
-func (d *Decision) extended() bool { return len(d.Targets) > 0 }
+func (d *Decision) extended() bool { return len(d.Targets) > 0 || d.Check != nil }
+
+// CheckApproved is the verdict when a person had already said yes to the
+// call, so no model was asked.
+const CheckApproved = "approved"
+
+type Check struct {
+	Model   string `json:"model,omitempty"`
+	Verdict string `json:"verdict"`
+	Reason  string `json:"reason,omitempty"`
+	MS      int64  `json:"ms"`
+	// Task is the SHA-256 of the task the model was told.
+	Task string `json:"task,omitempty"`
+}
 
 // Reasons of a decision about the token alone, before any rule.
 const (
@@ -339,9 +354,9 @@ func Decode(line []byte) (Head, error) {
 	if !ok {
 		return Head{}, ErrKind
 	}
-	extended := kind.Str() == KindDecision && v.Get("targets") != nil
+	extended := kind.Str() == KindDecision && (v.Get("targets") != nil || v.Get("check") != nil)
 	if extended {
-		want = append(slices.Clone(want), "targets")
+		want = append(slices.Clone(want), "targets?", "check?")
 	}
 	if !hasMembers(v, append(append([]string{}, headMembers...), want...)) {
 		return Head{}, ErrMembers

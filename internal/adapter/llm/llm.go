@@ -1,7 +1,7 @@
-// Package llm asks an OpenAI-compatible chat endpoint to explain a
-// guardian finding in plain words. The answer only becomes a patch's
-// note (spec/guardian.md); it never changes a rule, an expiry or the
-// evidence.
+// Package llm asks an OpenAI-compatible chat endpoint. An explanation of a
+// guardian finding only becomes a patch's note (spec/guardian.md); a
+// verdict on a call can only narrow what the rules allow
+// (spec/checker.md).
 package llm
 
 import (
@@ -11,20 +11,18 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"strings"
 
 	"github.com/vladmsnk/doorward/internal/domain/detect"
 )
 
-type Explainer struct {
-	url, model, key string
-	hc              *http.Client
-}
+type Explainer struct{ chat }
 
 // New uses baseURL + "/chat/completions".
 func New(baseURL, model, key string, hc *http.Client) *Explainer {
-	return &Explainer{url: strings.TrimRight(baseURL, "/") + "/chat/completions", model: model, key: key, hc: hc}
+	return &Explainer{newChat(baseURL, model, key, hc)}
 }
 
 const system = "You explain a finding about an AI agent's tool calls to the person who decides whether to sign a temporary block. " +
@@ -34,19 +32,27 @@ const system = "You explain a finding about an AI agent's tool calls to the pers
 func (e *Explainer) Explain(ctx context.Context, f detect.Finding) (string, error) {
 	data, _ := json.Marshal(map[string]any{"kind": f.Kind, "agent": f.Agent, "server": f.Server, "operation": f.Op,
 		"calls": f.Count, "usual_per_window": f.Baseline, "records": len(f.Evidence)})
-	body, _ := json.Marshal(map[string]any{
-		"model": e.model, "temperature": 0, "max_tokens": 300,
-		"messages": []map[string]string{{"role": "system", "content": system}, {"role": "user", "content": string(data)}},
-	})
-	req, err := http.NewRequestWithContext(ctx, "POST", e.url, bytes.NewReader(body))
+	text, err := e.complete(ctx, system, string(data), map[string]any{"max_tokens": 300})
+	if err != nil {
+		return "", err
+	}
+	return "Model note: " + text, nil
+}
+
+func (c chat) complete(ctx context.Context, system, user string, options map[string]any) (string, error) {
+	ask := map[string]any{"model": c.model, "temperature": 0,
+		"messages": []map[string]string{{"role": "system", "content": system}, {"role": "user", "content": user}}}
+	maps.Copy(ask, options)
+	body, _ := json.Marshal(ask)
+	req, err := http.NewRequestWithContext(ctx, "POST", c.url, bytes.NewReader(body))
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if e.key != "" {
-		req.Header.Set("Authorization", "Bearer "+e.key)
+	if c.key != "" {
+		req.Header.Set("Authorization", "Bearer "+c.key)
 	}
-	resp, err := e.hc.Do(req)
+	resp, err := c.hc.Do(req)
 	if err != nil {
 		return "", err
 	}
@@ -68,5 +74,5 @@ func (e *Explainer) Explain(ctx context.Context, f detect.Finding) (string, erro
 	if err := json.Unmarshal(raw, &out); err != nil || len(out.Choices) == 0 {
 		return "", errors.New("llm: no answer")
 	}
-	return "Model note: " + strings.TrimSpace(out.Choices[0].Message.Content), nil
+	return strings.TrimSpace(out.Choices[0].Message.Content), nil
 }

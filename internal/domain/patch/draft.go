@@ -117,6 +117,16 @@ func Grant(rules []policy.Rule, issued, expires time.Time) Patch {
 	return p
 }
 
+// Approval drafts a person's yes to one recorded call, for a while.
+func Approval(d record.Decision, tool string, issued, expires time.Time) Patch {
+	args := ""
+	if d.Args != nil {
+		args = d.Args.SHA256
+	}
+	return Patch{Type: Type, Class: Approve, Issued: issued.UTC().Format(time.RFC3339), Expires: expires.UTC().Format(time.RFC3339),
+		Approve: []policy.Approval{{Agent: d.Actor.Agent, Person: d.Actor.Principal, Server: d.Server, Tool: tool, Args: args}}}
+}
+
 // EnforceMode drafts the settings patch that has a server enforce.
 func EnforceMode(server string, issued time.Time) Patch {
 	return Patch{Type: Type, Class: Settings, Issued: issued.UTC().Format(time.RFC3339), Modes: []Mode{{Server: server, Mode: policy.Enforce}},

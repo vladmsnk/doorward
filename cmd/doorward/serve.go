@@ -92,6 +92,13 @@ func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[st
 		gw.NameBy(cfg.Identity.names())
 	}
 	gw.ReadTexts(map[string]domcat.TextReader{domcat.TextSQL: sqltext.Read, domcat.TextKubernetes: manifest.Read})
+	if cfg.Checker != nil {
+		review, err := cfg.Checker.review()
+		if err != nil {
+			return err
+		}
+		gw.ReviewWith(review)
+	}
 	gw.RecordStopsIn(a.urgent)
 	gw.AlwaysEnforce(ToolServer)
 	a.rules.OnChange(gw.RulesChanged)

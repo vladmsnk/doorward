@@ -2,17 +2,23 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"regexp"
 	"time"
 
 	"github.com/vladmsnk/doorward/internal/adapter/httpgw"
+	"github.com/vladmsnk/doorward/internal/adapter/llm"
+	"github.com/vladmsnk/doorward/internal/app/gateway"
+	"github.com/vladmsnk/doorward/internal/domain/catalog"
 	"github.com/vladmsnk/doorward/internal/domain/identity"
 	"github.com/vladmsnk/doorward/internal/domain/patch"
+	"github.com/vladmsnk/doorward/internal/domain/policy"
 	"github.com/vladmsnk/doorward/internal/domain/record"
 )
 
@@ -28,6 +34,62 @@ type Config struct {
 	Keys           []KeyConfig     `json:"keys,omitempty"`
 	ProposalTTL    string          `json:"proposal_ttl,omitempty"`
 	Guardian       *GuardianConfig `json:"guardian,omitempty"`
+	Checker        *CheckerConfig  `json:"checker,omitempty"`
+}
+
+// CheckerConfig has a model look at calls the rules allow, see
+// spec/checker.md. The model's provider sees the arguments of the calls.
+type CheckerConfig struct {
+	URL    string `json:"url,omitempty"`
+	Model  string `json:"model,omitempty"`
+	KeyEnv string `json:"key_env,omitempty"`
+	// Tiers are the tiers it looks at; unset, write and critical.
+	Tiers []string `json:"tiers,omitempty"`
+	// Purposes says of each agent what it is for.
+	Purposes map[string]string `json:"purposes,omitempty"`
+	// OnFailure is "deny" (default) or "pass" when no answer comes.
+	OnFailure string `json:"on_failure,omitempty"`
+	Timeout   string `json:"timeout,omitempty"`
+}
+
+func (c *CheckerConfig) check() error {
+	if !isHTTP(c.URL) || c.Model == "" {
+		return errors.New("checker: an http or https url and a model are required")
+	}
+	if c.OnFailure != "" && c.OnFailure != policy.ReviewFailurePass && c.OnFailure != policy.ReviewFailureClose {
+		return errors.New("checker.on_failure: deny or pass")
+	}
+	for _, t := range c.Tiers {
+		if !catalog.ValidTier(t) {
+			return fmt.Errorf("checker.tiers: %q is not one of read, write, critical", t)
+		}
+	}
+	if d, err := time.ParseDuration(cmp.Or(c.Timeout, defaultCheckTimeout)); err != nil || d <= 0 || d > time.Minute {
+		return errors.New("checker.timeout: a duration of at most 1m")
+	}
+	return nil
+}
+
+const defaultCheckTimeout = "10s"
+
+// review builds what the gateway asks. The key is read from the
+// environment, never from the file.
+func (c *CheckerConfig) review() (gateway.Review, error) {
+	timeout, _ := time.ParseDuration(cmp.Or(c.Timeout, defaultCheckTimeout))
+	tiers := c.Tiers
+	if len(tiers) == 0 {
+		tiers = []string{catalog.Write, catalog.Critical}
+	}
+	key := ""
+	if c.KeyEnv != "" {
+		var err error
+		if key, err = secretFor("checker", c.KeyEnv); err != nil {
+			return gateway.Review{}, err
+		}
+	}
+	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, MaxIdleConnsPerHost: 32}}
+	return gateway.Review{Reviewer: llm.NewReviewer(c.URL, c.Model, key, client), Model: c.Model, Tiers: tiers, Purposes: c.Purposes,
+		OnFailure: cmp.Or(c.OnFailure, policy.ReviewFailureClose), Timeout: timeout}, nil
 }
 
 type IdentityConfig struct {
@@ -161,6 +223,11 @@ func (c *Config) check() error {
 	}
 	if !isHTTP(c.PublicURL) {
 		return errors.New("public_url: an http or https URL is required")
+	}
+	if c.Checker != nil {
+		if err := c.Checker.check(); err != nil {
+			return err
+		}
 	}
 	if c.Identity != nil {
 		if err := c.Identity.check(); err != nil {

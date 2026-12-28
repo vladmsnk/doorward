@@ -63,6 +63,7 @@ type State struct {
 	Rules         []Active
 	Modes         map[string]string
 	Confirmations map[string]catalog.Confirmation
+	Approvals     []ActiveApproval
 }
 
 // Genesis is the rule set before any patch: no rules, every server

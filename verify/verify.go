@@ -32,7 +32,7 @@ var headMembers = []string{"schema", "seq", "prev", "ts", "kind", "hash"}
 
 // members lists each kind's members after the head; "?" marks optional.
 var members = map[string][]string{
-	"decision": {"attempt", "server", "method", "op", "object?", "tier", "readable", "unreadable?", "actor", "args?", "rules", "effect", "rule", "reason", "enforced", "forwarded", "watch?", "targets?"},
+	"decision": {"attempt", "server", "method", "op", "object?", "tier", "readable", "unreadable?", "actor", "args?", "rules", "effect", "rule", "reason", "enforced", "forwarded", "watch?", "targets?", "check?"},
 	"outcome":  {"attempt", "status", "http", "ms"},
 	"patch":    {"digest", "jws", "kid", "class", "rules_before", "rules_after"},
 	"trust":    {"keys"},
@@ -264,7 +264,7 @@ func checkPatch(rec *node, seq int64, at time.Time, keys map[string]key, attribu
 		return errors.New("class differs from the signed patch")
 	}
 	guardian := k.role == "guardian"
-	if !slices.Contains(k.classes, class) || (guardian && (class == "widen" || class == "revoke" || class == "settings")) {
+	if !slices.Contains(k.classes, class) || (guardian && (class == "widen" || class == "revoke" || class == "settings" || class == "approve")) {
 		return fmt.Errorf("key %s may not sign a %s patch", kid, class)
 	}
 	if k.retiredAfter > 0 && seq > k.retiredAfter {

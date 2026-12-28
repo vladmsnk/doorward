@@ -44,6 +44,8 @@ type Gateway struct {
 	provider Provider
 	now      func() time.Time
 	newID    func() string
+	review   *Review
+	earlier  history
 	texts    map[string]domcat.TextReader
 	// names says which claims name the agent and the person of a token.
 	names identity.Names
@@ -99,6 +101,8 @@ type Request struct {
 	Authorization string
 	UserAgent     string
 	SessionID     string
+	// Task is what the agent's program says it was asked to do.
+	Task string
 	// Resume is set on a GET that names the last event it has, LastEvent.
 	Resume    bool
 	LastEvent string
@@ -173,6 +177,7 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 	case unreachable:
 		d = policy.Decision{Effect: policy.Deny, Reason: record.ReasonUnreachable, Enforced: true}
 	}
+	d, check := g.ask(ctx, d, call, m, state, r.Task)
 	if d.Enforced && d.Effect == policy.Allow && !g.running.claim(t) {
 		d = policy.Decision{Effect: policy.Deny, Reason: record.ReasonIDInUse, Enforced: true}
 	}
@@ -183,10 +188,11 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 		Readable: m.Readable, Unreadable: m.Unreadable, Actor: actor, Args: m.ArgsRecord, Rules: state.Version,
 		Effect: d.Effect, Rule: d.Rule, Reason: d.Reason, Enforced: d.Enforced, Forwarded: forward, Watch: d.Watch,
 	}
-	if len(call.Also) > 0 {
-		for _, t := range append([]domcat.Target{call.Target}, call.Also...) {
-			rec.Targets = append(rec.Targets, record.Target{Op: t.Op, Object: t.Object, Tier: t.Tier})
-		}
+	if rec.Check = check; len(call.Also) > 0 {
+		rec.Targets = targetsOf(call)
+	}
+	if g.review != nil && !m.Protocol && m.Readable {
+		g.earlier.add(historyKey(call, clip(r.Task, maxTask)), now, call, d.Effect)
 	}
 	v := Verdict{Attempt: rec.Attempt, Message: m, Agent: actor.Agent, Events: t.events, RestSure: sure, tracked: t}
 	for _, o := range t.rest {

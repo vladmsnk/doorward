@@ -23,6 +23,7 @@ const (
 	ObserveC = "observe"
 	Revoke   = "revoke"
 	Settings = "settings"
+	Approve  = "approve"
 )
 
 type Call struct {
@@ -52,6 +53,7 @@ type Patch struct {
 	Revoke   string                 `json:"revoke,omitempty"`
 	Modes    []Mode                 `json:"modes,omitempty"`
 	Catalog  []catalog.Confirmation `json:"catalog,omitempty"`
+	Approve  []policy.Approval      `json:"approve,omitempty"`
 	Evidence []int64                `json:"evidence,omitempty"`
 	SelfTest *SelfTest              `json:"self_test,omitempty"`
 	Note     string                 `json:"note,omitempty"`
@@ -65,11 +67,12 @@ var (
 // Members allowed at each level. A name not listed, in any letter case,
 // is refused: encoding/json would otherwise match "Agent" to "agent".
 var (
-	topMembers     = set("type", "class", "issued", "expires", "rules", "revoke", "modes", "catalog", "evidence", "self_test", "note")
+	topMembers     = set("type", "class", "issued", "expires", "rules", "revoke", "modes", "catalog", "approve", "evidence", "self_test", "note")
 	ruleMembers    = set("agent", "server", "ops", "objects", "except", "people", "effect")
 	callMembers    = set("agent", "server", "op", "object", "person")
 	testMembers    = set("deny", "allow")
 	modeMembers    = set("server", "mode")
+	approveMembers = set("agent", "person", "server", "tool", "args")
 	confirmMembers = set("server", "op", "digest", "tier", "object_arg", "object_args", "op_arg", "variants", "text")
 	textMembers    = set("arg", "as")
 )
@@ -116,7 +119,7 @@ func Parse(payload []byte) (Patch, error) {
 	var p Patch
 	v, err := canonical.Parse(payload)
 	if err != nil || !only(v, topMembers) || !eachOnly(v.Get("rules"), ruleMembers) ||
-		!eachOnly(v.Get("modes"), modeMembers) || !eachOnly(v.Get("catalog"), confirmMembers) {
+		!eachOnly(v.Get("approve"), approveMembers) || !eachOnly(v.Get("modes"), modeMembers) || !eachOnly(v.Get("catalog"), confirmMembers) {
 		return p, ErrMalformed
 	}
 	if confirmed := v.Get("catalog"); confirmed != nil {
@@ -158,6 +161,9 @@ func (p Patch) validate() error {
 			return ErrMalformed
 		}
 	}
+	if len(p.Approve) > 0 && p.Class != Approve {
+		return ErrMalformed
+	}
 	effect := map[string]string{Widen: policy.Allow, Narrow: policy.Deny, ObserveC: policy.Watch}
 	switch p.Class {
 	case Widen, Narrow, ObserveC:
@@ -197,6 +203,18 @@ func (p Patch) validate() error {
 			}
 		}
 		if len(p.Modes) == 0 && len(p.Catalog) == 0 {
+			return ErrEmpty
+		}
+	case Approve:
+		if len(p.Rules) > 0 || p.Revoke != "" || len(p.Modes) > 0 || len(p.Catalog) > 0 || p.Expires == "" {
+			return ErrMalformed
+		}
+		for _, a := range p.Approve {
+			if a.Agent == "" || a.Server == "" || a.Tool == "" || !hex64.MatchString(a.Args) {
+				return ErrMalformed
+			}
+		}
+		if len(p.Approve) == 0 {
 			return ErrEmpty
 		}
 	default:

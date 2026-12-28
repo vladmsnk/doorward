@@ -76,7 +76,7 @@ func Check(p Patch, digest string, signer *Key, c Context) []string {
 		if signer.RetiredAfter > 0 {
 			add(CodeKeyRetired)
 		}
-	} else if p.Class == Widen || p.Class == Revoke || p.Class == Settings {
+	} else if widening(p.Class) {
 		add(CodeGuardianWidens)
 	}
 	if p.Expires != "" {
@@ -106,6 +106,11 @@ func Check(p Patch, digest string, signer *Key, c Context) []string {
 	}
 	for _, cf := range p.Catalog {
 		if !c.Servers[cf.Server] {
+			add(CodeUnknownServer)
+		}
+	}
+	for _, a := range p.Approve {
+		if !c.Servers[a.Server] {
 			add(CodeUnknownServer)
 		}
 	}
@@ -149,8 +154,13 @@ func Recheck(p Patch, signer Key, seq int64, at time.Time, evidence func(seq int
 	return codes
 }
 
+// widening: a class no guardian signs (R-7).
+func widening(class string) bool {
+	return class == Widen || class == Revoke || class == Settings || class == Approve
+}
+
 func checkKey(p Patch, k Key, add func(string)) {
-	if k.Role == RoleGuardian && (p.Class == Widen || p.Class == Revoke || p.Class == Settings) {
+	if k.Role == RoleGuardian && (widening(p.Class)) {
 		add(CodeGuardianWidens)
 	}
 	if !k.May(p.Class) {

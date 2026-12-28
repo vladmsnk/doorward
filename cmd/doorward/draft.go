@@ -195,6 +195,30 @@ func (a *app) noteGrant(server, op string, known policy.Operation, onObjects boo
 	}
 }
 
+const defaultApproval = 10 * time.Minute
+
+// approveDraft drafts a yes to the call of one refused decision.
+func approveDraft(ctx context.Context, a *app, seq int64, ttl time.Duration, out, notes io.Writer) error {
+	line, err := a.j.Get(ctx, seq)
+	if err != nil {
+		return err
+	}
+	var d record.Decision
+	if err := record.DecodeAs(line, &d); err != nil {
+		return fmt.Errorf("record %d is no decision", seq)
+	}
+	if d.Check == nil || d.Effect != policy.Deny || d.Args == nil || d.Args.SHA256 == "" {
+		return fmt.Errorf("record %d is not a call the model held back: an approval would change nothing", seq)
+	}
+	tool := a.rules.Current().Operation(d.Server, d.Op, a.cat.Tool).Tool
+	fmt.Fprintf(notes, "%q for %q: %s %s on %s, once signed, with exactly these arguments. The model said: %q\n",
+		d.Actor.Agent, d.Actor.Principal, d.Op, d.Object, d.Server, d.Check.Reason)
+	if ttl <= 0 {
+		ttl = defaultApproval
+	}
+	return writePatch(out, patch.Approval(d, tool, now(), now().Add(ttl)))
+}
+
 // enforceDraft drafts the switch to enforce mode and says beside it which
 // recorded calls would be refused from then on.
 func enforceDraft(ctx context.Context, a *app, server string, since time.Duration, out, notes io.Writer) error {

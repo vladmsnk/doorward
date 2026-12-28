@@ -15,7 +15,7 @@ func schemaOf(kind string, n *node) int64 {
 	switch {
 	case kind == "stop" || kind == "signal":
 		return 2
-	case kind == "decision" && n.get("targets") != nil:
+	case kind == "decision" && (n.get("targets") != nil || n.get("check") != nil):
 		return 3
 	}
 	return 1
