@@ -56,11 +56,7 @@ func adaptTo(ctx context.Context, cfg *Config, asked adaptAsked, out io.Writer) 
 	}
 	in.Policy = string(text)
 	if asked.profile != "" {
-		raw, err := os.ReadFile(asked.profile)
-		if err != nil {
-			return err
-		}
-		if in.Known, err = domcat.ParseProfile(raw); err != nil {
+		if in.Known, err = readProfile(asked.profile); err != nil {
 			return err
 		}
 	}

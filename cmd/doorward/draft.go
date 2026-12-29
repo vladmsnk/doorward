@@ -41,11 +41,7 @@ func catalogDraft(ctx context.Context, a *app, server, profilePath string, out, 
 		}
 		return writePatch(out, p)
 	}
-	raw, err := os.ReadFile(profilePath) //nolint:gosec // the operator names the file
-	if err != nil {
-		return err
-	}
-	prof, err := domcat.ParseProfile(raw)
+	prof, err := readProfile(profilePath)
 	if err != nil {
 		return err
 	}
@@ -56,6 +52,14 @@ func catalogDraft(ctx context.Context, a *app, server, profilePath string, out, 
 	}
 	p.Note = "Confirmations drafted from profile " + prof.Profile + "; review before signing"
 	return writePatch(out, p)
+}
+
+func readProfile(path string) (domcat.Profile, error) {
+	raw, err := os.ReadFile(path) //nolint:gosec // the operator names the file
+	if err != nil {
+		return domcat.Profile{}, err
+	}
+	return domcat.ParseProfile(raw)
 }
 
 // toolsOf returns the tools a server described last. A server no agent
@@ -134,11 +138,7 @@ func (g grantAsked) grants() ([]domcat.RoleGrant, error) {
 	if g.profile == "" || len(g.ops) > 0 || len(g.objects) == 0 {
 		return nil, errors.New("--role needs --profile and --object, and takes no --op")
 	}
-	raw, err := os.ReadFile(g.profile)
-	if err != nil {
-		return nil, err
-	}
-	p, err := domcat.ParseProfile(raw)
+	p, err := readProfile(g.profile)
 	if err != nil {
 		return nil, err
 	}
