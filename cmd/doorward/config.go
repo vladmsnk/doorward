@@ -75,6 +75,9 @@ type ServerConfig struct {
 	Upstream         string `json:"upstream,omitempty"`
 	CredentialEnv    string `json:"credential_env,omitempty"`
 	CredentialPrefix string `json:"credential_prefix,omitempty"`
+	// ObserveWithCredential gives every verified agent all the credential
+	// can do until the server enforces (I-10a).
+	ObserveWithCredential bool `json:"observe_with_credential,omitempty"`
 }
 
 type KeyConfig struct {
@@ -147,6 +150,9 @@ func (c *Config) check() error {
 		seen[s.Name] = true
 		if !isHTTP(s.Upstream) {
 			return fmt.Errorf("server %s: upstream must be an http or https URL", s.Name)
+		}
+		if s.ObserveWithCredential && (c.Identity == nil || s.CredentialEnv == "") {
+			return fmt.Errorf("server %s: observe_with_credential needs identity and credential_env, or anyone could use the credential", s.Name)
 		}
 	}
 	if _, err := patch.KeysOf(c.trust()); err != nil {

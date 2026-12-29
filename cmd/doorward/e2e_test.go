@@ -578,3 +578,39 @@ func (e *e2e) mustRefuse(agent, body string) string {
 	}
 	return out
 }
+
+// TestObserveWithCredential covers I-10a and, for a server without the
+// setting, I-10.
+func TestObserveWithCredential(t *testing.T) {
+	const jobs = `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"getJobs","arguments":{}}}`
+	e := startWith(t, newIDP(t))
+	token := e.token("report-bot", "ci", time.Hour)
+	if e.raw("Bearer "+token, jobs); lastAuth.Load() != "Bearer "+token {
+		t.Fatalf("without the setting the agent's own token goes on: %v", lastAuth.Load())
+	}
+	raw, err := os.ReadFile(e.config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	with := strings.Replace(string(raw), `"credential_prefix"`, `"observe_with_credential":true,"credential_prefix"`, 1)
+	if err := os.WriteFile(e.config, []byte(with), 0o600); err != nil { //nolint:gosec // the test's own file
+		t.Fatal(err)
+	}
+	e = e.launch()
+	lastAuth.Store("nothing")
+	for _, auth := range []string{"", "Bearer junk", "Bearer " + e.token("report-bot", "crm", time.Hour), "Bearer " + e.token("report-bot", "ci", -time.Hour)} {
+		if code, _ := e.raw(auth, jobs); code != 401 || lastAuth.Load() != "nothing" {
+			t.Fatalf("without a verified token: %d, the server saw %v", code, lastAuth.Load())
+		}
+	}
+	if code, _ := e.raw("Bearer "+token, jobs); code != 200 || lastAuth.Load() != "Bearer upstream-secret" {
+		t.Fatalf("%d, the server saw %v", code, lastAuth.Load())
+	}
+	d := e.decisions()
+	if last := d[len(d)-1]; last.Effect != "deny" || last.Enforced || !last.Forwarded || last.Actor.Agent != "report-bot" {
+		t.Fatalf("%+v", last)
+	}
+	if strings.Contains(e.cmd("", "export", "--config", e.config)+e.log.String(), "upstream-secret") {
+		t.Fatal("the credential is in the journal or the log")
+	}
+}

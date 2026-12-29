@@ -17,16 +17,18 @@ func writeConfig(t *testing.T, body string) string {
 }
 
 func TestConfigRefuses(t *testing.T) {
-	cases := map[string]string{
-		"misspelt member":   `{"public_url":"http://x","servrs":[]}`,
-		"no public url":     `{}`,
-		"reserved name":     `{"public_url":"http://x","servers":[{"name":"doorward","upstream":"http://u"}]}`,
-		"duplicate server":  `{"public_url":"http://x","servers":[{"name":"a","upstream":"http://u"},{"name":"a","upstream":"http://v"}]}`,
-		"upstream not http": `{"public_url":"http://x","servers":[{"name":"a","upstream":"file:///etc/passwd"}]}`,
-		"bad key":           `{"public_url":"http://x","keys":[{"kid":"k","role":"human","public_key":"short"}]}`,
-		"unknown role":      `{"public_url":"http://x","keys":[{"kid":"k","role":"root","public_key":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}]}`,
-		"half an identity":  `{"public_url":"http://x","identity":{"issuer":"https://idp"}}`,
-		"bad proposal ttl":  `{"public_url":"http://x","proposal_ttl":"soon"}`,
+	cases := map[string]string{ //nolint:gosec // names of settings, no secrets
+		"misspelt member":               `{"public_url":"http://x","servrs":[]}`,
+		"no public url":                 `{}`,
+		"reserved name":                 `{"public_url":"http://x","servers":[{"name":"doorward","upstream":"http://u"}]}`,
+		"duplicate server":              `{"public_url":"http://x","servers":[{"name":"a","upstream":"http://u"},{"name":"a","upstream":"http://v"}]}`,
+		"upstream not http":             `{"public_url":"http://x","servers":[{"name":"a","upstream":"file:///etc/passwd"}]}`,
+		"bad key":                       `{"public_url":"http://x","keys":[{"kid":"k","role":"human","public_key":"short"}]}`,
+		"unknown role":                  `{"public_url":"http://x","keys":[{"kid":"k","role":"root","public_key":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}]}`,
+		"half an identity":              `{"public_url":"http://x","identity":{"issuer":"https://idp"}}`,
+		"anyone gets the credential":    `{"public_url":"http://x","servers":[{"name":"a","upstream":"http://u","credential_env":"E","observe_with_credential":true}]}`,
+		"no credential to observe with": `{"public_url":"http://x","identity":{"issuer":"https://idp","jwks_url":"https://idp/k"},"servers":[{"name":"a","upstream":"http://u","observe_with_credential":true}]}`,
+		"bad proposal ttl":              `{"public_url":"http://x","proposal_ttl":"soon"}`,
 	}
 	const who = `"client_id":"d","client_secret_env":"E"`
 	for name, extra := range map[string]string{ //nolint:gosec // names of settings, no secrets

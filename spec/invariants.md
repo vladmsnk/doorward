@@ -31,6 +31,7 @@ breach.
 | I-8 | **Same bytes.** The body sent upstream is the body received, never a re-encoding. | plan |
 | I-9 | **Unreadable messages.** Observe: forward untouched, record as unreadable. Enforce: refuse. | decided |
 | I-10 | **Credentials.** Never in a record or a log. In observe mode the agent's `Authorization` header reaches the upstream unchanged. | decided |
+| I-10a | **The gateway's credential while observing.** On a server whose configuration says `observe_with_credential`, observe mode replaces the agent's `Authorization` header with the gateway's credential, as enforce mode does, and only for a token that was verified. Changes I-10 for that server alone; off unless configured. | proposed |
 | I-11 | **Arguments redacted.** A record holds the arguments' shape and hash, plus the one value the catalog names as the operation's object. | plan |
 | I-12 | **Versioned.** Every record has `schema`. A later version only adds. The verifier accepts every earlier version. | plan |
 | P-1 | **Exact numbers.** Equal argument hashes mean equal values. Arguments with a number the canonical form cannot hold exactly get no hash, and enforce mode refuses them. | decided |
@@ -54,5 +55,5 @@ Specified in [withdrawal.md](withdrawal.md).
 
 | Question | Current behaviour |
 |---|---|
-| I-10 and credential injection: should a server with a configured credential get the gateway's credential in observe mode too? | Only in enforce mode, so I-10 holds as written |
+| I-10 and credential injection: should a server with a configured credential get the gateway's credential in observe mode too? | Only in enforce mode, so I-10 holds as written. Proposed: also in observe mode where a server's configuration asks for it (I-10a) |
 | I-11 adds the operation's object in clear. Is that acceptable for every service, or only where the maintainer confirms it per operation? | Only where a human-signed catalog confirmation names the argument |
