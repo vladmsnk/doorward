@@ -134,6 +134,64 @@ func TestAsksABusyModelAgain(t *testing.T) {
 	}
 }
 
+func TestSecondModel(t *testing.T) {
+	const firstsBar, secondsBar = 0.5, 0.41
+	between := answer(`{"pass":0.45,"deny":0.15,"ask":0.4}`)
+	for name, c := range map[string]struct {
+		first, second int // the status of the first answers; the first model is free again on its third
+		secondSays    string
+		verdict       string
+		byFirst       bool
+		askedSecond   int32
+	}{
+		"both busy, the first is asked again":     {429, 429, between, "ask", true, 2},
+		"the second has a wrong key":              {429, 401, between, "ask", true, 2},
+		"the second is broken":                    {503, 500, between, "ask", true, 2},
+		"the second gives no probabilities":       {429, 200, answer(`{"pass":1}`), "ask", true, 2},
+		"a first that refuses is not replaced":    {401, 200, between, "", false, 0},
+		"a first that is broken is not replaced":  {500, 200, between, "", false, 0},
+		"a first that answers leaves it unasked":  {200, 200, between, "ask", true, 0},
+		"the second answers, weighed by its bar":  {429, 200, between, "pass", false, 1},
+		"the second's refusal stands":             {502, 200, answer(`{"pass":0.1,"deny":0.7,"ask":0.2}`), "deny", false, 1},
+		"the second asks for a person on its own": {429, 200, answer(`{"pass":0.3,"deny":0.2,"ask":0.5}`), "ask", false, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var askedFirst, askedSecond atomic.Int32
+			first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if askedFirst.Add(1) < 3 {
+					w.WriteHeader(c.first)
+				}
+				_, _ = w.Write([]byte(between))
+			}))
+			defer first.Close()
+			second := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				askedSecond.Add(1)
+				var q struct{ Model string }
+				if err := json.NewDecoder(r.Body).Decode(&q); err != nil || q.Model != "n" || r.Header.Get("Authorization") != "Bearer second" {
+					t.Errorf("the second got %q with %q: %v", q.Model, r.Header.Get("Authorization"), err)
+				}
+				w.WriteHeader(c.second)
+				_, _ = w.Write([]byte(c.secondSays))
+			}))
+			defer second.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			r := New(first.URL, "m", "first", firstsBar, first.Client()).WithSecond(second.URL, "n", "second", secondsBar)
+			verdict, reason, err := r.Review(ctx, gateway.Question{})
+			if verdict != c.verdict || (err != nil) != (c.verdict == "") {
+				t.Fatalf("%q %v, want %q", verdict, err, c.verdict)
+			}
+			if named := strings.HasSuffix(reason, ", by n"); err == nil && named == c.byFirst {
+				t.Errorf("reason %q, by the first: %v", reason, c.byFirst)
+			}
+			if n := askedSecond.Load(); n != c.askedSecond {
+				t.Errorf("the second was asked %d times, want %d", n, c.askedSecond)
+			}
+		})
+	}
+}
+
 func TestNoLongerAsksForACallThatIsGone(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var asked atomic.Int32

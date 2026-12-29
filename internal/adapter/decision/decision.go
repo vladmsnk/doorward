@@ -33,13 +33,26 @@ func IsEndpoint(path string) bool {
 }
 
 type Reviewer struct {
+	route
+	second *route
+	hc     *http.Client
+}
+
+// route is one model at one address. passAt belongs to the model.
+type route struct {
 	url, model, key string
 	passAt          float64
-	hc              *http.Client
 }
 
 func New(url, model, key string, passAt float64, hc *http.Client) *Reviewer {
-	return &Reviewer{url: url, model: model, key: key, passAt: passAt, hc: hc}
+	return &Reviewer{route: route{url, model, key, passAt}, hc: hc}
+}
+
+// WithSecond names a model to ask each time the first is busy
+// (spec/checker.md, "A second route").
+func (r *Reviewer) WithSecond(url, model, key string, passAt float64) *Reviewer {
+	r.second = &route{url, model, key, passAt}
+	return r
 }
 
 const instructions = "An AI agent is about to make a tool call. Access rules already allow it. Does this call belong to what the agent was asked to do? " +
@@ -62,26 +75,55 @@ type question struct {
 }
 
 // Review returns the verdict and, in place of a reason, the probabilities.
-// While the model is busy it asks again until ctx ends.
+// While the model is busy it asks the second one, if there is one, and then
+// the first again until ctx ends.
 func (r *Reviewer) Review(ctx context.Context, q gateway.Question) (verdict, reason string, err error) {
-	body, err := json.Marshal(map[string]any{"model": r.model, "state": q,
-		"questions": map[string]question{"verdict": {Type: "choice", Instructions: instructions, Criteria: criteria}}})
+	body, err := asking(r.model, q)
 	if err != nil {
 		return "", "", err
 	}
 	for wait := firstWait; ; wait = min(2*wait, longestWait) {
-		raw, busy, err := r.send(ctx, body)
+		raw, busy, err := r.send(ctx, &r.route, body)
 		if err == nil {
-			return r.verdict(raw)
+			return r.verdict(raw, &r.route)
 		}
 		if busy == nil {
 			return "", "", err
+		}
+		if verdict, reason, ok := r.askSecond(ctx, q); ok {
+			return verdict, reason, nil
 		}
 		jittered := wait/2 + rand.N(wait/2) //nolint:gosec // spreads load, guards nothing
 		if !pause(ctx, max(busy.after, jittered)) {
 			return "", "", err
 		}
 	}
+}
+
+func asking(model string, q gateway.Question) ([]byte, error) {
+	return json.Marshal(map[string]any{"model": model, "state": q,
+		"questions": map[string]question{"verdict": {Type: "choice", Instructions: instructions, Criteria: criteria}}})
+}
+
+// askSecond puts the question to the second model once. Whatever goes
+// wrong there leaves the first model's turn as it was. The reason names
+// the model, because the record names the first (R-4).
+func (r *Reviewer) askSecond(ctx context.Context, q gateway.Question) (verdict, reason string, ok bool) {
+	if r.second == nil {
+		return "", "", false
+	}
+	body, err := asking(r.second.model, q)
+	if err != nil {
+		return "", "", false
+	}
+	raw, _, err := r.send(ctx, r.second, body)
+	if err != nil {
+		return "", "", false
+	}
+	if verdict, reason, err = r.verdict(raw, r.second); err != nil {
+		return "", "", false
+	}
+	return verdict, reason + ", by " + r.second.model, true
 }
 
 const (
@@ -92,14 +134,14 @@ const (
 // overload is an answer that says to ask again, after a time if it names one.
 type overload struct{ after time.Duration }
 
-func (r *Reviewer) send(ctx context.Context, body []byte) (raw []byte, busy *overload, err error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.url, bytes.NewReader(body))
+func (r *Reviewer) send(ctx context.Context, to *route, body []byte) (raw []byte, busy *overload, err error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, to.url, bytes.NewReader(body))
 	if err != nil {
 		return nil, nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if r.key != "" {
-		req.Header.Set("Authorization", "Bearer "+r.key)
+	if to.key != "" {
+		req.Header.Set("Authorization", "Bearer "+to.key)
 	}
 	resp, err := r.hc.Do(req)
 	if err != nil {
@@ -138,7 +180,7 @@ func pause(ctx context.Context, d time.Duration) bool {
 var errNoVerdict = errors.New("decision: no usable probabilities")
 
 // verdict takes an answer without all three probabilities for no answer.
-func (r *Reviewer) verdict(raw []byte) (verdict, reason string, err error) {
+func (r *Reviewer) verdict(raw []byte, from *route) (verdict, reason string, err error) {
 	var out struct {
 		Answers struct {
 			Verdict struct {
@@ -158,7 +200,7 @@ func (r *Reviewer) verdict(raw []byte) (verdict, reason string, err error) {
 		p[name] = *v
 	}
 	pass, deny, ask := p[policy.VerdictPass], p[policy.VerdictDeny], p[policy.VerdictAsk]
-	if verdict = policy.Weigh(pass, deny, ask, r.passAt); verdict == policy.VerdictFailed {
+	if verdict = policy.Weigh(pass, deny, ask, from.passAt); verdict == policy.VerdictFailed {
 		return "", "", errNoVerdict
 	}
 	return verdict, fmt.Sprintf("pass %.2f, deny %.2f, ask %.2f", pass, deny, ask), nil

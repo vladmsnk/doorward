@@ -61,9 +61,33 @@ type CheckerConfig struct {
 	Tiers []string `json:"tiers,omitempty"`
 	// Purposes says of each agent what it is for.
 	Purposes map[string]string `json:"purposes,omitempty"`
+	// Fallback is asked each time the model is busy.
+	Fallback *FallbackConfig `json:"fallback,omitempty"`
 	// OnFailure is "deny" (default) or "pass" when no answer comes.
 	OnFailure string `json:"on_failure,omitempty"`
 	Timeout   string `json:"timeout,omitempty"`
+}
+
+// FallbackConfig names a second decision model, with the bar that belongs
+// to it. Its provider sees what the first one's does.
+type FallbackConfig struct {
+	URL    string   `json:"url,omitempty"`
+	Model  string   `json:"model,omitempty"`
+	KeyEnv string   `json:"key_env,omitempty"`
+	PassAt *float64 `json:"pass_at,omitempty"`
+}
+
+func (c *FallbackConfig) check() error {
+	if !isHTTP(c.URL) || c.Model == "" {
+		return errors.New("checker.fallback: an http or https url and a model are required")
+	}
+	if u, err := url.Parse(c.URL); err != nil || !decision.IsEndpoint(u.Path) {
+		return errors.New("checker.fallback.url: the whole address of a decision API, ending in /decisions or /systemone")
+	}
+	if c.PassAt == nil || !(*c.PassAt > 0 && *c.PassAt <= 1) {
+		return errors.New("checker.fallback.pass_at: required, above 0, at most 1; the first model's bar does not fit another model")
+	}
+	return nil
 }
 
 func (c *CheckerConfig) check() error {
@@ -78,6 +102,11 @@ func (c *CheckerConfig) check() error {
 	}
 	if c.OnFailure != "" && c.OnFailure != policy.ReviewFailurePass && c.OnFailure != policy.ReviewFailureClose {
 		return errors.New("checker.on_failure: deny or pass")
+	}
+	if c.Fallback != nil {
+		if err := c.Fallback.check(); err != nil {
+			return err
+		}
 	}
 	for _, t := range c.Tiers {
 		if !catalog.ValidTier(t) {
@@ -112,7 +141,18 @@ func (c *CheckerConfig) review() (gateway.Review, error) {
 		passAt = *c.PassAt
 	}
 	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, MaxIdleConnsPerHost: 32}}
-	return gateway.Review{Reviewer: decision.New(c.URL, c.Model, key, passAt, client), Model: c.Model, Tiers: tiers, Purposes: c.Purposes,
+	reviewer := decision.New(c.URL, c.Model, key, passAt, client)
+	if f := c.Fallback; f != nil {
+		secondKey := ""
+		if f.KeyEnv != "" {
+			var err error
+			if secondKey, err = secretFor("checker.fallback", f.KeyEnv); err != nil {
+				return gateway.Review{}, err
+			}
+		}
+		reviewer.WithSecond(f.URL, f.Model, secondKey, *f.PassAt)
+	}
+	return gateway.Review{Reviewer: reviewer, Model: c.Model, Tiers: tiers, Purposes: c.Purposes,
 		OnFailure: cmp.Or(c.OnFailure, policy.ReviewFailureClose), Timeout: timeout}, nil
 }
 

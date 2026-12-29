@@ -44,6 +44,28 @@ is tried again.
 `pass_at` belongs to one model: the same number is strict for one and lax
 for another. Measure before changing the model or the number.
 
+## A second route
+
+Off until `checker.fallback` names it: `url`, `model`, `key_env` and its own
+`pass_at`, which is required. A free route refuses under load, and the waits
+after it, not the model, make a check slow: on 29 Dec 2026 one answer took
+0.3 s (median) and the whole wait 6.5 to 7.2 s (95th percentile), because 66
+of 163 and 77 of 292 questions met a 429.
+
+| The first model | The second model | |
+|---|---|---|
+| Answers | Not asked | |
+| Busy (429, 502, 503) | Asked at once, each time | Its answer is weighed by its own `pass_at` and is the verdict |
+| Busy | Busy, fails, or gives no usable probabilities | The first is asked again after its wait, as without a second |
+| Fails in any other way | Not asked | No answer: a wrong key or a broken model is to be seen, not papered over |
+
+- Both wait for one `checker.timeout`.
+- The second model's provider sees what the first one's sees.
+- The record names the first model (`model`); a verdict of the second ends
+  its `reason` with `, by <model>`.
+- Tested: every row above; the second gets its own model name and key; a
+  fallback without `pass_at` is refused at start.
+
 ## What a verdict does
 
 | Verdict | Decision | Reason |
