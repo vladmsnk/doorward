@@ -265,7 +265,7 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, name string, s
 		c.closing = closingCancels(up.Header)
 		c.tell, c.keeps = canceller(h.cfg.Client, up, v.Message, c.where), sizeOf(v.Message, up.Header)
 	}
-	if c.tell != nil || r.Method == http.MethodGet || v.ChecksAnswer() {
+	if c.tell != nil || r.Method == http.MethodGet || v.ChecksAnswer() || v.KeepsAnswer() {
 		// Whoever cannot read the event ids does not know the rest when
 		// it is asked for, nor what an answer holds.
 		up.Header.Set("Accept-Encoding", "identity")
@@ -340,6 +340,7 @@ func (h *Handler) exchange(w http.ResponseWriter, up *http.Request, c *call, v g
 		} else if v.Message.Method == "tools/list" {
 			out.ToolList = msg
 		}
+		h.gw.Answered(v, msg)
 	}
 }
 

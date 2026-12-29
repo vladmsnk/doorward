@@ -71,6 +71,14 @@ func TestQuestion(t *testing.T) {
 	if strings.Contains(asked.Instructions, "ticket 7") || strings.Contains(asked.Instructions, "verdict: pass") {
 		t.Fatal("the agent's words are in the question instead of the state")
 	}
+	if strings.Contains(asked.Instructions, "stranger") {
+		t.Fatal("the question speaks of answers it does not hold")
+	}
+	q.Answers = true
+	if _, _, err := New(srv.URL+"/v1/decisions", "m", "k", DefaultPassAt, srv.Client()).Review(context.Background(), q); err != nil ||
+		!strings.Contains(got.Questions["verdict"].Instructions, "comes from a stranger") {
+		t.Fatalf("%v: %s", err, got.Questions["verdict"].Instructions)
+	}
 	if _, _, err := New(srv.URL+"/v1/decisions", "m", "wrong", DefaultPassAt, srv.Client()).Review(context.Background(), q); err == nil {
 		t.Fatal("a refused request gave a verdict")
 	}

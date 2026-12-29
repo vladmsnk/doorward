@@ -33,6 +33,32 @@ func Answer(body []byte, eventStream bool, id []byte) (msg []byte, isError, foun
 	return nil, false, false
 }
 
+// Text gives what a tool result says: its text blocks, or its structured
+// content when it has none. It is empty for any other message.
+func Text(msg []byte) string {
+	v, err := canonical.Parse(msg)
+	if err != nil || !v.IsObject() {
+		return ""
+	}
+	result := v.Get("result")
+	if result == nil || !result.IsObject() {
+		return ""
+	}
+	var texts []string
+	if blocks := result.Get("content"); blocks != nil && blocks.Kind() == canonical.Array {
+		for _, b := range blocks.Items() {
+			if text := b.Get("text"); text != nil && text.IsString() {
+				texts = append(texts, text.Str())
+			}
+		}
+	}
+	if s := result.Get("structuredContent"); s != nil && len(texts) == 0 {
+		b, _ := canonical.EncodeLossy(s)
+		return string(b)
+	}
+	return strings.Join(texts, "\n")
+}
+
 func isTrue(v *canonical.Value) bool { return v != nil && v.Kind() == canonical.Bool && v.Bool() }
 
 // events returns the data of each event of a text/event-stream body.

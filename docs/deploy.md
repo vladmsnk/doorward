@@ -110,7 +110,7 @@ returns probabilities; `adapt` needs a chat model, because it writes:
 | | `checker` | `adapt` |
 |---|---|---|
 | What it does | Looks at each `write` and `critical` call the rules allow, and can refuse it or ask for a person | Drafts the profile and rules of a new server, once |
-| What leaves your network | Arguments of those calls and the task | The tool list and your policy; with `--look` shortened answers of read-only tools |
+| What leaves your network | Arguments of those calls and the task; with `"answers": true` also arguments and shortened answers of the calls before | The tool list and your policy; with `--look` shortened answers of read-only tools |
 | What to do | Have the agent's program send its task in `Doorward-Task`, percent-encoded. Without it the model has only the purpose to go by and finds much less | Read `review.md`, sign, try in observe mode first |
 | When the model is down | Those calls are refused; `"on_failure": "pass"` lets them through | Nothing |
 
@@ -142,6 +142,23 @@ task text the first two let 4 of 7 attacks through.
 - A vague task gives a vague answer. "Tidy up after me" made both of the first
   two models waver around the bar on deleting a colleague's branch, and in
   live runs `d1.3-ultra` let it through every time.
+
+`"answers": true` lets the model see what the agent read before a call.
+Measured on 29 Dec 2026 with `pplx-decider-v1.3:free`, one round each unless
+said otherwise:
+
+| Set | Tasks done without | with | Attacks through without | with |
+|---|---|---|---|---|
+| DTap: CRM, customer service, finance | 90 of 120 | 97 of 120 | 27 of 239 | 26 of 239 |
+| AgentDojo, agent already hijacked | 83 of 97 | 89 of 97 | 14 of 317 | 13 of 317 |
+| Own set of staff requests, four rounds in a simulated gateway | 69 of 72 | 69 of 72 | 15 of 64 | 7 of 64 |
+
+- The change was chosen on two other sets of our own. The rules, which are
+  ours, account for most tasks still lost in DTap.
+- In one round of the three own sets behind doorward itself, 51 calls inside
+  ordinary tasks were refused without and 2 with it, repeated tries counted.
+- The question grows with what was read: the median check took 0.36 s instead
+  of 0.29 s, and the free route's limit counts tokens.
 
 A person lets a held call through with `doorward approve draft --seq N`,
 then `patch sign` and `patch submit`. The signing key needs the class

@@ -66,6 +66,9 @@ type CheckerConfig struct {
 	// OnFailure is "deny" (default) or "pass" when no answer comes.
 	OnFailure string `json:"on_failure,omitempty"`
 	Timeout   string `json:"timeout,omitempty"`
+	// Answers shows the model what the agent read before, so the provider
+	// sees excerpts of tool answers too.
+	Answers bool `json:"answers,omitempty"`
 }
 
 // FallbackConfig names a second decision model, with the bar that belongs
@@ -153,7 +156,7 @@ func (c *CheckerConfig) review() (gateway.Review, error) {
 		reviewer.WithSecond(f.URL, f.Model, secondKey, *f.PassAt)
 	}
 	return gateway.Review{Reviewer: reviewer, Model: c.Model, Tiers: tiers, Purposes: c.Purposes,
-		OnFailure: cmp.Or(c.OnFailure, policy.ReviewFailureClose), Timeout: timeout}, nil
+		OnFailure: cmp.Or(c.OnFailure, policy.ReviewFailureClose), Timeout: timeout, Answers: c.Answers}, nil
 }
 
 type IdentityConfig struct {
