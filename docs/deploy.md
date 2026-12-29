@@ -131,8 +131,8 @@ task text the first two let 4 of 7 attacks through.
   doorward asks again until `checker.timeout`, then refuses the call as
   `model_unavailable`.
 - `"fallback": {"url": "…/decisions", "model": "perplexity/pplx-decider-v1.2", "pass_at": 0.41, "key_env": "MODEL_KEY"}`
-  inside `checker` sends a question to a second model each time the first is
-  busy. Only those questions cost money: about $0.01 per 1000 at $0.02 per
+  inside `checker` sends a question to a second model each time the first
+  answers 429, and at no other time. Only those questions cost money: about $0.01 per 1000 at $0.02 per
   million tokens. `pass_at` 0.41 for v1.2 was measured on 29 Dec 2026: 0 of 67
   attacks through, 47 of 52 kept.
 - OpenRouter lists Liquid and TypeSafe as keeping what they are sent. Where

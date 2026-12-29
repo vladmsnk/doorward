@@ -48,7 +48,7 @@ func New(url, model, key string, passAt float64, hc *http.Client) *Reviewer {
 	return &Reviewer{route: route{url, model, key, passAt}, hc: hc}
 }
 
-// WithSecond names a model to ask each time the first is busy
+// WithSecond names a model to ask each time the first answers 429
 // (spec/checker.md, "A second route").
 func (r *Reviewer) WithSecond(url, model, key string, passAt float64) *Reviewer {
 	r.second = &route{url, model, key, passAt}
@@ -75,8 +75,8 @@ type question struct {
 }
 
 // Review returns the verdict and, in place of a reason, the probabilities.
-// While the model is busy it asks the second one, if there is one, and then
-// the first again until ctx ends.
+// While the model is busy it asks again until ctx ends, and a second one,
+// if there is one, each time the first is over its limit.
 func (r *Reviewer) Review(ctx context.Context, q gateway.Question) (verdict, reason string, err error) {
 	body, err := asking(r.model, q)
 	if err != nil {
@@ -90,8 +90,10 @@ func (r *Reviewer) Review(ctx context.Context, q gateway.Question) (verdict, rea
 		if busy == nil {
 			return "", "", err
 		}
-		if verdict, reason, ok := r.askSecond(ctx, q); ok {
-			return verdict, reason, nil
+		if busy.overLimit {
+			if verdict, reason, ok := r.askSecond(ctx, q); ok {
+				return verdict, reason, nil
+			}
 		}
 		jittered := wait/2 + rand.N(wait/2) //nolint:gosec // spreads load, guards nothing
 		if !pause(ctx, max(busy.after, jittered)) {
@@ -132,7 +134,12 @@ const (
 )
 
 // overload is an answer that says to ask again, after a time if it names one.
-type overload struct{ after time.Duration }
+type overload struct {
+	after time.Duration
+	// overLimit tells a 429 from a server that is down: only the first
+	// may cost the money of a second route.
+	overLimit bool
+}
 
 func (r *Reviewer) send(ctx context.Context, to *route, body []byte) (raw []byte, busy *overload, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, to.url, bytes.NewReader(body))
@@ -153,7 +160,7 @@ func (r *Reviewer) send(ctx context.Context, to *route, body []byte) (raw []byte
 		raw, err = io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
 		return raw, nil, err
 	case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable:
-		busy = &overload{}
+		busy = &overload{overLimit: resp.StatusCode == http.StatusTooManyRequests}
 		if s, err := strconv.ParseUint(resp.Header.Get("Retry-After"), 10, 16); err == nil {
 			busy.after = time.Duration(s) * time.Second
 		}

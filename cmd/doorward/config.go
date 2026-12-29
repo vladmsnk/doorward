@@ -61,7 +61,7 @@ type CheckerConfig struct {
 	Tiers []string `json:"tiers,omitempty"`
 	// Purposes says of each agent what it is for.
 	Purposes map[string]string `json:"purposes,omitempty"`
-	// Fallback is asked each time the model is busy.
+	// Fallback is asked each time the model answers 429.
 	Fallback *FallbackConfig `json:"fallback,omitempty"`
 	// OnFailure is "deny" (default) or "pass" when no answer comes.
 	OnFailure string `json:"on_failure,omitempty"`

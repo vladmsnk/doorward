@@ -55,8 +55,9 @@ of 163 and 77 of 292 questions met a 429.
 | The first model | The second model | |
 |---|---|---|
 | Answers | Not asked | |
-| Busy (429, 502, 503) | Asked at once, each time | Its answer is weighed by its own `pass_at` and is the verdict |
-| Busy | Busy, fails, or gives no usable probabilities | The first is asked again after its wait, as without a second |
+| Over its limit (429) | Asked at once, each time | Its answer is weighed by its own `pass_at` and is the verdict |
+| Over its limit (429) | Busy, fails, or gives no usable probabilities | The first is asked again after its wait, as without a second |
+| Down (502, 503) | Not asked | The first is asked again after its wait: a second route may cost money, and only a 429 spends it |
 | Fails in any other way | Not asked | No answer: a wrong key or a broken model is to be seen, not papered over |
 
 - Both wait for one `checker.timeout`.

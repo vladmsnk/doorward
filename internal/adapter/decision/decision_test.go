@@ -144,16 +144,18 @@ func TestSecondModel(t *testing.T) {
 		byFirst       bool
 		askedSecond   int32
 	}{
-		"both busy, the first is asked again":     {429, 429, between, "ask", true, 2},
-		"the second has a wrong key":              {429, 401, between, "ask", true, 2},
-		"the second is broken":                    {503, 500, between, "ask", true, 2},
-		"the second gives no probabilities":       {429, 200, answer(`{"pass":1}`), "ask", true, 2},
-		"a first that refuses is not replaced":    {401, 200, between, "", false, 0},
-		"a first that is broken is not replaced":  {500, 200, between, "", false, 0},
-		"a first that answers leaves it unasked":  {200, 200, between, "ask", true, 0},
-		"the second answers, weighed by its bar":  {429, 200, between, "pass", false, 1},
-		"the second's refusal stands":             {502, 200, answer(`{"pass":0.1,"deny":0.7,"ask":0.2}`), "deny", false, 1},
-		"the second asks for a person on its own": {429, 200, answer(`{"pass":0.3,"deny":0.2,"ask":0.5}`), "ask", false, 1},
+		"both busy, the first is asked again":      {429, 429, between, "ask", true, 2},
+		"the second has a wrong key":               {429, 401, between, "ask", true, 2},
+		"the second is broken":                     {429, 500, between, "ask", true, 2},
+		"a first that is down (503) costs nothing": {503, 200, between, "ask", true, 0},
+		"a first behind a bad gateway (502) too":   {502, 200, between, "ask", true, 0},
+		"the second gives no probabilities":        {429, 200, answer(`{"pass":1}`), "ask", true, 2},
+		"a first that refuses is not replaced":     {401, 200, between, "", false, 0},
+		"a first that is broken is not replaced":   {500, 200, between, "", false, 0},
+		"a first that answers leaves it unasked":   {200, 200, between, "ask", true, 0},
+		"the second answers, weighed by its bar":   {429, 200, between, "pass", false, 1},
+		"the second's refusal stands":              {429, 200, answer(`{"pass":0.1,"deny":0.7,"ask":0.2}`), "deny", false, 1},
+		"the second asks for a person on its own":  {429, 200, answer(`{"pass":0.3,"deny":0.2,"ask":0.5}`), "ask", false, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
