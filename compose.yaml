@@ -17,14 +17,14 @@ services:
       retries: 30
 
   demo-idp:
-    build: .
+    build: {context: ., target: demo}
     entrypoint: ["/usr/local/bin/demo-idp"]
     command: ["--listen", ":9000", "--issuer", "http://demo-idp:9000"]
     ports:
       - "127.0.0.1:9000:9000"
 
   ci:
-    build: .
+    build: {context: ., target: demo}
     entrypoint: ["/usr/local/bin/demo-ci"]
     command: ["--listen", ":9090"]
     environment:
@@ -33,7 +33,7 @@ services:
       - "127.0.0.1:9090:9090"
 
   doorward:
-    build: .
+    build: {context: ., target: demo}
     command: ["serve", "--config", "/data/doorward.json"]
     environment:
       DOORWARD_DATABASE_URL: postgres://doorward:doorward@postgres:5432/doorward?sslmode=disable

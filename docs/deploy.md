@@ -33,6 +33,34 @@ machine can read.
 | Catalog | Confirm each server's operations, from a profile where one exists | Every operation is critical; wildcard grants open nothing |
 | Grants | Sign a baseline before switching a server to enforce | Every call to it is refused |
 
+## Kubernetes
+
+There is no published image yet: build one with `docker build -t REGISTRY/doorward:TAG .`
+and push it.
+
+```sh
+doorward init --from .mcp.json --issuer … --public-url … --kid you --dir setup
+kubectl create secret generic doorward --from-env-file=setup/doorward.env   # after filling it in
+jq '{config: .}' setup/doorward.json > values.json
+helm install doorward deploy/helm/doorward -f values.json \
+  --set image.repository=REGISTRY/doorward,image.tag=TAG
+```
+
+- PostgreSQL is yours to bring.
+- The chart mounts the Secret as files and restarts the pods when the
+  configuration changes, not when the Secret does.
+- The pages stay inside the pod: `kubectl port-forward deploy/doorward 8081`.
+- The chart makes no NetworkPolicy. Let only doorward's pods reach the
+  tool servers; for a server that takes no credential, such as a
+  Kubernetes or PostgreSQL MCP server, that rule is the only protection.
+
+## Secrets
+
+Every secret is read from its variable or, when `NAME_FILE` is set, from
+the file it names: `DOORWARD_DATABASE_URL`, `DOORWARD_UI_PASSWORD`, each
+`credential_env` and `client_secret_env`. Setting both is an error. Files
+are read at start.
+
 ## Tokens from Keycloak
 
 Tested with 26.8.4 and the MCP TypeScript SDK. Keycloak's tokens have the

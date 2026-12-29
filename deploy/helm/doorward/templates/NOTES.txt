@@ -1,0 +1,7 @@
+Agents reach doorward at {{ .Values.config.public_url }}/mcp/<server>.
+
+Try the setup:
+  kubectl -n {{ .Release.Namespace }} exec deploy/{{ .Release.Name }} -- /usr/local/bin/doorward check --config /etc/doorward/doorward.json
+
+The pages listen inside the pod only:
+  kubectl -n {{ .Release.Namespace }} port-forward deploy/{{ .Release.Name }} 8081

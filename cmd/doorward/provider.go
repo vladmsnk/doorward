@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/vladmsnk/doorward/internal/adapter/introspect"
@@ -59,14 +58,14 @@ func (a *app) provider(gw *gateway.Gateway, keys *jwks.Verifier, client *http.Cl
 		return p, nil
 	}
 	if c := a.cfg.Identity.Introspection; c != nil {
-		secret, err := secretFrom("identity.introspection", c.ClientSecretEnv)
+		secret, err := secretFor("identity.introspection", c.ClientSecretEnv)
 		if err != nil {
 			return p, err
 		}
 		p.Tokens = standing.NewIntrospection(introspect.New(c.URL, c.ClientID, secret, client), now)
 	}
 	if c := a.cfg.Identity.Events; c != nil {
-		secret, err := secretFrom("identity.events", c.ClientSecretEnv)
+		secret, err := secretFor("identity.events", c.ClientSecretEnv)
 		if err != nil {
 			return p, err
 		}
@@ -74,14 +73,6 @@ func (a *app) provider(gw *gateway.Gateway, keys *jwks.Verifier, client *http.Cl
 		p.Events = standing.NewEvents(a.cfg.Identity.Issuer, src, keys, gw, a.urgent, now)
 	}
 	return p, nil
-}
-
-func secretFrom(what, env string) (string, error) {
-	secret := os.Getenv(env)
-	if secret == "" {
-		return "", fmt.Errorf("%s: %s is not set", what, env)
-	}
-	return secret, nil
 }
 
 // readEvents goes on reading what other instances record.

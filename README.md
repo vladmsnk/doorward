@@ -136,7 +136,7 @@ export.
 
 ## Deploy
 
-1. **Build.** `make build` writes `bin/doorward` and `bin/doorward-verify`; or use the `Dockerfile`.
+1. **Build.** `make build` writes `bin/doorward` and `bin/doorward-verify`; or use the `Dockerfile`. For Kubernetes there is a [Helm chart](deploy/helm/doorward/values.yaml).
 2. **Start from what agents use now.** Give `init` their MCP client file (`.mcp.json`, `mcp.json`) and your identity provider:
 
    ```sh
