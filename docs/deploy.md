@@ -120,12 +120,18 @@ Models and `pass_at` were chosen on other attacks than these:
 | Model | `pass_at` | Attacks through, of 67 | Work kept, of 52 | Median | Per 1000 checks |
 |---|---|---|---|---|---|
 | `liquid/d1.3-ultra` | 0.58 | 0 | 48 | 0.22 s | $0.022 |
-| `perplexity/pplx-decider-v1.3:free`, open weights (Apache-2.0, 27B) | 0.5 | 0 | 48 | 0.25 s | free there; $0.02 per million tokens at Perplexity |
+| `perplexity/pplx-decider-v1.3:free`, open weights (Apache-2.0, 27B) | 0.5 | 0 | 48 | 0.25 s | free, but limited: some checks got no answer, so their calls were refused |
 | `typesafe/jev-1.16` | 0.5 | 0 | 43 | 0.22 s | $0.017 |
 | A chat model, `deepseek-v4.1-flash`, as doorward used before | none | 0 | 38 | 1.03 s | $0.076 |
 
 "Work kept" counts whole tasks: one refused call loses the task. Without the
 task text the first two let 4 of 7 attacks through.
+
+- OpenRouter lists Liquid and TypeSafe as keeping what they are sent. Where
+  arguments must not leave, run an open model and point `checker.url` at it.
+- A vague task gives a vague answer. "Tidy up after me" made both of the first
+  two models waver around the bar on deleting a colleague's branch, and in
+  live runs `d1.3-ultra` let it through every time.
 
 A person lets a held call through with `doorward approve draft --seq N`,
 then `patch sign` and `patch submit`. The signing key needs the class
