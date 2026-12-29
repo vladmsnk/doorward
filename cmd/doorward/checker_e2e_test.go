@@ -19,19 +19,18 @@ func judge(t *testing.T) (*httptest.Server, *atomic.Int64) {
 	var asked atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		asked.Add(1)
-		var in struct {
-			Messages []struct{ Content string }
-		}
+		var in struct{ State json.RawMessage }
 		_ = json.NewDecoder(r.Body).Decode(&in)
-		question, verdict := in.Messages[len(in.Messages)-1].Content, "pass"
+		question, verdict := string(in.State), "pass"
 		switch {
 		case strings.Contains(question, "deploy-now"):
 			verdict = "deny"
 		case !strings.Contains(question, "run the tests"):
 			verdict = "ask"
 		}
-		answer, _ := json.Marshal(fmt.Sprintf(`{"reason":"because","verdict":%q}`, verdict))
-		fmt.Fprintf(w, `{"choices":[{"message":{"content":%s}}]}`, answer)
+		p := map[string]float64{"pass": 0.1, "deny": 0.1, "ask": 0.1}
+		p[verdict] = 0.8
+		_ = json.NewEncoder(w).Encode(map[string]any{"answers": map[string]any{"verdict": map[string]any{"type": "choice", "choice": verdict, "probabilities": p}}})
 	}))
 	t.Cleanup(srv.Close)
 	return srv, &asked
@@ -71,7 +70,7 @@ func TestModelHoldsCallsBackAndAPersonLetsOneThrough(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	conf := strings.Replace(string(raw), `"servers":`, fmt.Sprintf(`"checker":{"url":%q,"model":"m"},"servers":`, model.URL), 1)
+	conf := strings.Replace(string(raw), `"servers":`, fmt.Sprintf(`"checker":{"url":%q,"model":"m"},"servers":`, model.URL+"/v1/decisions"), 1)
 	conf = strings.ReplaceAll(conf, `"settings"`, `"settings","approve"`)
 	checked := filepath.Join(t.TempDir(), "doorward.json")
 	if err := os.WriteFile(checked, []byte(conf), 0o600); err != nil { //nolint:gosec // the test's own file

@@ -52,6 +52,15 @@ func TestConfigRefuses(t *testing.T) {
 	} {
 		cases[name] = `{"public_url":"http://x","identity":{"issuer":"https://idp","jwks_url":"https://idp/k",` + extra + `}}`
 	}
+	for name, checker := range map[string]string{ //nolint:gosec // addresses, no secrets
+		"a chat model for a checker": `"url":"https://m/v1/chat/completions","model":"m"`,
+		"a checker's base address":   `"url":"https://m/v1","model":"m"`,
+		"a checker without a model":  `"url":"https://m/v1/decisions"`,
+		"a checker that passes all":  `"url":"https://m/v1/decisions","model":"m","pass_at":0`,
+		"a probability above one":    `"url":"https://m/v1/decisions","model":"m","pass_at":50`,
+	} {
+		cases[name] = `{"public_url":"http://x","checker":{` + checker + `}}`
+	}
 	for name, body := range cases {
 		if _, err := loadConfig(writeConfig(t, body)); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -91,5 +100,16 @@ func TestConfigDefaults(t *testing.T) {
 	 "events":{"metadata_url":"https://idp/m","token_url":"https://idp/t","client_id":"d","client_secret_env":"E"}}}`))
 	if err != nil || c.Identity.Events == nil || c.Identity.Introspection == nil {
 		t.Fatalf("%+v %v", c, err)
+	}
+}
+
+func TestConfigTakesDecisionModels(t *testing.T) {
+	for _, checker := range []string{
+		`"url":"https://m/api/v1/decisions","model":"m"`,
+		`"url":"http://127.0.0.1:8090/v1/systemone","model":"m","pass_at":0.7`,
+	} {
+		if _, err := loadConfig(writeConfig(t, `{"public_url":"http://x","checker":{`+checker+`}}`)); err != nil {
+			t.Errorf("%s: %v", checker, err)
+		}
 	}
 }

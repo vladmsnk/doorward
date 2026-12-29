@@ -1,7 +1,6 @@
 // Package llm asks an OpenAI-compatible chat endpoint. An explanation of a
-// guardian finding only becomes a patch's note (spec/guardian.md); a
-// verdict on a call can only narrow what the rules allow
-// (spec/checker.md).
+// guardian finding only becomes a patch's note (spec/guardian.md); a draft
+// for a new server waits for a person's signature (spec/adapt.md).
 package llm
 
 import (
@@ -83,4 +82,14 @@ func (c chat) converse(ctx context.Context, system string, turns []string, optio
 		return "", errors.New("llm: no answer")
 	}
 	return strings.TrimSpace(out.Choices[0].Message.Content), nil
+}
+
+// chat is one model behind an OpenAI-compatible endpoint.
+type chat struct {
+	url, model, key string
+	hc              *http.Client
+}
+
+func newChat(baseURL, model, key string, hc *http.Client) chat {
+	return chat{url: strings.TrimRight(baseURL, "/") + "/chat/completions", model: model, key: key, hc: hc}
 }

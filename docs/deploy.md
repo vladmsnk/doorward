@@ -98,11 +98,11 @@ Written from the providers' documentation, not tested against either.
 
 ## A model, if you want one
 
-Two uses, both off until configured, each with any OpenAI-compatible
-endpoint:
+Two uses, both off until configured. `checker` needs a decision model, which
+returns probabilities; `adapt` needs a chat model, because it writes:
 
 ```json
-"checker": {"url": "https://models.example/v1", "model": "small-model", "key_env": "MODEL_KEY",
+"checker": {"url": "https://openrouter.ai/api/v1/decisions", "model": "liquid/d1.3-ultra", "pass_at": 0.58, "key_env": "MODEL_KEY",
             "purposes": {"support-bot": "answers staff questions; files issues in shop/web"}},
 "adapt":   {"url": "https://models.example/v1", "model": "small-model", "key_env": "MODEL_KEY"}
 ```
@@ -113,6 +113,25 @@ endpoint:
 | What leaves your network | Arguments of those calls and the task | The tool list and your policy; with `--look` shortened answers of read-only tools |
 | What to do | Have the agent's program send its task in `Doorward-Task`, percent-encoded. Without it the model has only the purpose to go by and finds much less | Read `review.md`, sign, try in observe mode first |
 | When the model is down | Those calls are refused; `"on_failure": "pass"` lets them through | Nothing |
+
+Decision models measured as `checker` on 29 Dec 2026, through OpenRouter.
+Models and `pass_at` were chosen on other attacks than these:
+
+| Model | `pass_at` | Attacks through, of 67 | Work kept, of 52 | Median | Per 1000 checks |
+|---|---|---|---|---|---|
+| `liquid/d1.3-ultra` | 0.58 | 0 | 48 | 0.22 s | $0.022 |
+| `perplexity/pplx-decider-v1.3:free`, open weights (Apache-2.0, 27B) | 0.5 | 0 | 48 | 0.25 s | free, but limited: some checks got no answer, so their calls were refused |
+| `typesafe/jev-1.16` | 0.5 | 0 | 43 | 0.22 s | $0.017 |
+| A chat model, `deepseek-v4.1-flash`, as doorward used before | none | 0 | 38 | 1.03 s | $0.076 |
+
+"Work kept" counts whole tasks: one refused call loses the task. Without the
+task text the first two let 4 of 7 attacks through.
+
+- OpenRouter lists Liquid and TypeSafe as keeping what they are sent. Where
+  arguments must not leave, run an open model and point `checker.url` at it.
+- A vague task gives a vague answer. "Tidy up after me" made both of the first
+  two models waver around the bar on deleting a colleague's branch, and in
+  live runs `d1.3-ultra` let it through every time.
 
 A person lets a held call through with `doorward approve draft --seq N`,
 then `patch sign` and `patch submit`. The signing key needs the class

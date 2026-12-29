@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"math"
 	"slices"
 	"time"
 
@@ -65,3 +66,28 @@ func Reviewed(d Decision, verdict, onFailure string) Decision {
 	d.Effect, d.Rule = Deny, ""
 	return d
 }
+
+// Weigh turns a decision model's probabilities into a verdict
+// (spec/checker.md). Numbers that are no probabilities of three answers
+// give VerdictFailed, never a pass.
+func Weigh(pass, deny, ask, passAt float64) string {
+	for _, p := range []float64{pass, deny, ask} {
+		if !(p >= 0 && p <= 1) {
+			return VerdictFailed
+		}
+	}
+	if math.Abs(pass+deny+ask-1) > rounding {
+		return VerdictFailed
+	}
+	switch {
+	case pass >= passAt:
+		return VerdictPass
+	case ask > deny:
+		return VerdictAsk
+	default:
+		return VerdictDeny
+	}
+}
+
+// rounding allows for probabilities the provider rounded.
+const rounding = 0.05
