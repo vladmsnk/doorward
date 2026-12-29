@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/vladmsnk/doorward/internal/adapter/httpgw"
+	"github.com/vladmsnk/doorward/internal/domain/identity"
 	"github.com/vladmsnk/doorward/internal/domain/patch"
 	"github.com/vladmsnk/doorward/internal/domain/record"
 )
@@ -29,10 +31,15 @@ type Config struct {
 }
 
 type IdentityConfig struct {
-	Issuer        string               `json:"issuer,omitempty"`
-	JWKSURL       string               `json:"jwks_url,omitempty"`
-	Introspection *IntrospectionConfig `json:"introspection,omitempty"`
-	Events        *EventsConfig        `json:"events,omitempty"`
+	Issuer  string `json:"issuer,omitempty"`
+	JWKSURL string `json:"jwks_url,omitempty"`
+	// AgentClaim names the agent in place of act.sub, client_id and azp.
+	AgentClaim identity.AgentClaim `json:"agent_claim,omitempty"`
+	// SharedAudience allows servers the same audience: a token for one is
+	// then good at the others.
+	SharedAudience bool                 `json:"shared_audience,omitempty"`
+	Introspection  *IntrospectionConfig `json:"introspection,omitempty"`
+	Events         *EventsConfig        `json:"events,omitempty"`
 }
 
 // IntrospectionConfig turns token checks on: the provider is asked
@@ -56,6 +63,9 @@ func (c *IdentityConfig) check() error {
 	if c.Issuer == "" || c.JWKSURL == "" {
 		return errors.New("identity: issuer and jwks_url are both required")
 	}
+	if c.AgentClaim != "" && !c.AgentClaim.Known() {
+		return fmt.Errorf("identity.agent_claim: %q is not one of client_id, azp, appid, cid, sub", c.AgentClaim)
+	}
 	if i := c.Introspection; i != nil && (!isHTTP(i.URL) || i.ClientID == "" || i.ClientSecretEnv == "") {
 		return errors.New("identity.introspection: an http or https url, client_id and client_secret_env are required")
 	}
@@ -75,6 +85,12 @@ type ServerConfig struct {
 	Upstream         string `json:"upstream,omitempty"`
 	CredentialEnv    string `json:"credential_env,omitempty"`
 	CredentialPrefix string `json:"credential_prefix,omitempty"`
+	// Audience is what tokens for this server have in aud. Unset, it is
+	// the server's resource URL.
+	Audience *string `json:"audience,omitempty"`
+	// Scopes are what a client asks the identity provider for to get a
+	// token for this server.
+	Scopes []string `json:"scopes,omitempty"`
 	// ObserveWithCredential gives every verified agent all the credential
 	// can do until the server enforces (I-10a).
 	ObserveWithCredential bool `json:"observe_with_credential,omitempty"`
@@ -100,6 +116,10 @@ type GuardianConfig struct {
 const ToolServer = "doorward"
 
 var serverName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
+// scopeToken is RFC 6749 section 3.3, which is also safe in a quoted
+// header parameter.
+var scopeToken = regexp.MustCompile(`^[!#-\[\]-~]+$`)
 
 func loadConfig(path string) (*Config, error) {
 	raw, err := os.ReadFile(path) //nolint:gosec // the operator names the file
@@ -151,9 +171,17 @@ func (c *Config) check() error {
 		if !isHTTP(s.Upstream) {
 			return fmt.Errorf("server %s: upstream must be an http or https URL", s.Name)
 		}
+		for _, scope := range s.Scopes {
+			if !scopeToken.MatchString(scope) {
+				return fmt.Errorf("server %s: %q is not an OAuth scope", s.Name, scope)
+			}
+		}
 		if s.ObserveWithCredential && (c.Identity == nil || s.CredentialEnv == "") {
 			return fmt.Errorf("server %s: observe_with_credential needs identity and credential_env, or anyone could use the credential", s.Name)
 		}
+	}
+	if err := c.checkAudiences(); err != nil {
+		return err
 	}
 	if _, err := patch.KeysOf(c.trust()); err != nil {
 		return fmt.Errorf("keys: %w", err)
@@ -164,6 +192,31 @@ func (c *Config) check() error {
 				return fmt.Errorf("key %s: max_ttl: %w", k.KID, err)
 			}
 		}
+	}
+	return nil
+}
+
+// audience is what a token for a server must have in aud.
+func (c *Config) audience(server string) string {
+	for _, s := range c.Servers {
+		if s.Name == server && s.Audience != nil {
+			return *s.Audience
+		}
+	}
+	return httpgw.Resource(c.PublicURL, server)
+}
+
+func (c *Config) checkAudiences() error {
+	of := map[string]string{}
+	for _, name := range c.serverNames() {
+		aud := c.audience(name)
+		if aud == "" {
+			return fmt.Errorf("server %s: audience is empty", name)
+		}
+		if other, ok := of[aud]; ok && (c.Identity == nil || !c.Identity.SharedAudience) {
+			return fmt.Errorf("servers %s and %s have the audience %q: a token for one would open the other (identity.shared_audience allows it)", other, name, aud)
+		}
+		of[aud] = name
 	}
 	return nil
 }

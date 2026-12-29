@@ -3,6 +3,7 @@
 package identity
 
 import (
+	"cmp"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
@@ -34,25 +35,53 @@ var (
 	ErrAudience  = errors.New("identity: wrong audience")
 	ErrExpired   = errors.New("identity: expired or no expiry")
 	ErrNotYet    = errors.New("identity: not valid yet")
+	ErrAgent     = errors.New("identity: no agent in the configured claim")
 )
 
 type Claims struct {
 	Iss, Sub, ClientID, Azp, ActSub string
+	// Appid is Entra ID's client in v1.0 tokens, Cid is Okta's.
+	Appid, Cid string
 	// Sid is the provider's session (OpenID Connect).
 	Sid           string
 	Aud           []string
 	Exp, Nbf, Iat *float64
 }
 
+// AgentClaim is the claim that names the agent. The zero value takes the
+// first there is of act.sub, client_id and azp.
+type AgentClaim string
+
+// Known reports whether the claim may be configured.
+func (by AgentClaim) Known() bool {
+	switch by {
+	case "client_id", "azp", "appid", "cid", "sub":
+		return true
+	}
+	return false
+}
+
+func (by AgentClaim) agent(c Claims) string {
+	switch by {
+	case "":
+		return cmp.Or(c.ActSub, c.ClientID, c.Azp)
+	case "client_id":
+		return c.ClientID
+	case "azp":
+		return c.Azp
+	case "appid":
+		return c.Appid
+	case "cid":
+		return c.Cid
+	case "sub":
+		return c.Sub
+	}
+	return ""
+}
+
 // Actor names the agent and principal of claims.
-func Actor(c Claims, grade, client string) record.Actor {
-	agent := c.ActSub
-	if agent == "" {
-		agent = c.ClientID
-	}
-	if agent == "" {
-		agent = c.Azp
-	}
+func (by AgentClaim) Actor(c Claims, grade, client string) record.Actor {
+	agent := by.agent(c)
 	a := record.Actor{Agent: agent, Client: client, Grade: grade}
 	if c.Sub != agent {
 		a.Principal = c.Sub
@@ -128,6 +157,7 @@ func claimsOf(p *canonical.Value) Claims {
 	c := Claims{
 		Iss: str(p.Get("iss")), Sub: str(p.Get("sub")),
 		ClientID: str(p.Get("client_id")), Azp: str(p.Get("azp")),
+		Appid: str(p.Get("appid")), Cid: str(p.Get("cid")),
 		ActSub: str(p.Get("act").Get("sub")), Sid: str(p.Get("sid")),
 		Exp: num(p.Get("exp")), Nbf: num(p.Get("nbf")), Iat: num(p.Get("iat")),
 	}
@@ -155,6 +185,9 @@ type Policy struct {
 	Issuer   string
 	Audience string
 	Leeway   time.Duration
+	// AgentClaim, when set, must be in the token: a fallback would let a
+	// token choose which claim names the agent.
+	AgentClaim AgentClaim
 }
 
 // Verify checks a token against keys, policy and time (RFC 7519, RFC 7515).
@@ -183,6 +216,9 @@ func Verify(token string, keys KeySet, pol Policy, now time.Time) (Claims, error
 	}
 	if (c.Nbf != nil && *c.Nbf > t+lee) || (c.Iat != nil && *c.Iat > t+lee) {
 		return Claims{}, ErrNotYet
+	}
+	if pol.AgentClaim != "" && pol.AgentClaim.agent(c) == "" {
+		return Claims{}, ErrAgent
 	}
 	return c, nil
 }

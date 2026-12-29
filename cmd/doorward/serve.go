@@ -81,11 +81,14 @@ func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[st
 	issuer := ""
 	if cfg.Identity != nil {
 		issuer = cfg.Identity.Issuer
-		audience := func(s string) string { return httpgw.Resource(cfg.PublicURL, s) }
-		keys = jwks.New(issuer, cfg.Identity.JWKSURL, audience, client, now)
-		verifier = &explaining{Verifier: keys, issuer: issuer, audience: audience, log: log, now: now, said: map[string]time.Time{}}
+		keys = jwks.New(issuer, cfg.Identity.JWKSURL, cfg.audience, client, now)
+		keys.NameAgentsBy(cfg.Identity.AgentClaim)
+		verifier = &explaining{Verifier: keys, issuer: issuer, audience: cfg.audience, agentClaim: cfg.Identity.AgentClaim, log: log, now: now, said: map[string]time.Time{}}
 	}
 	gw := gateway.New(a.j, a.cat, a.rules, verifier, now, newID)
+	if cfg.Identity != nil {
+		gw.NameAgentsBy(cfg.Identity.AgentClaim)
+	}
 	gw.RecordStopsIn(a.urgent)
 	gw.AlwaysEnforce(ToolServer)
 	a.rules.OnChange(gw.RulesChanged)
@@ -101,7 +104,7 @@ func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[st
 	servers := map[string]httpgw.Server{}
 	for _, s := range cfg.Servers {
 		u, _ := url.Parse(s.Upstream)
-		srv := httpgw.Server{Upstream: u, Observed: s.ObserveWithCredential}
+		srv := httpgw.Server{Upstream: u, Observed: s.ObserveWithCredential, Scopes: s.Scopes}
 		if s.CredentialEnv != "" {
 			secret := os.Getenv(s.CredentialEnv)
 			if secret == "" {

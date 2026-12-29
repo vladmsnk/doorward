@@ -579,6 +579,54 @@ func (e *e2e) mustRefuse(agent, body string) string {
 	return out
 }
 
+func TestTokensAsOktaIssuesThem(t *testing.T) {
+	const jobs = `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"getJobs","arguments":{}}}`
+	idp := newIDP(t)
+	idp.written = strings.TrimSuffix(idp.config(), "}") + `,"agent_claim":"cid"}`
+	e := startWith(t, idp)
+	raw, err := os.ReadFile(e.config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	with := strings.Replace(string(raw), `"credential_prefix"`, `"audience":"api://tools","credential_prefix"`, 1)
+	if err := os.WriteFile(e.config, []byte(with), 0o600); err != nil { //nolint:gosec // the test's own file
+		t.Fatal(err)
+	}
+	e = e.launch()
+	const url = "http://doorward.test/mcp/ci"
+	for name, x := range map[string]struct {
+		aud    string
+		claims map[string]any
+	}{
+		"address as audience":    {url, map[string]any{"cid": "0oa1"}},
+		"agent in another claim": {"api://tools", map[string]any{"client_id": "0oa1", "act": map[string]any{"sub": "0oa1"}}},
+	} {
+		code, www := e.raw("Bearer "+idp.tokenOf(x.aud, time.Hour, x.claims), jobs)
+		if code != 401 || !strings.Contains(www, `error="invalid_token"`) {
+			t.Errorf("%s: %d %q", name, code, www)
+		}
+	}
+	good := map[string]any{"cid": "0oa1", "client_id": "other", "act": map[string]any{"sub": "other"}}
+	if code, www := e.raw("Bearer "+idp.tokenOf("api://tools", time.Hour, good), jobs); code == 401 {
+		t.Fatal(www)
+	}
+	d := e.decisions()
+	if a := d[len(d)-1].Actor; a.Agent != "0oa1" || a.Principal != "anna@example.com" || a.Grade != identity.GradeVerified {
+		t.Fatalf("%+v", a)
+	}
+	resp, err := http.Get(e.front + "/.well-known/oauth-protected-resource/mcp/ci")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var meta struct {
+		Resource string `json:"resource"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&meta); err != nil || meta.Resource != url {
+		t.Fatalf("%v %+v", err, meta)
+	}
+}
+
 // TestObserveWithCredential covers I-10a and, for a server without the
 // setting, I-10.
 func TestObserveWithCredential(t *testing.T) {
