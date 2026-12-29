@@ -62,6 +62,8 @@ const (
 	keptFor    = 30 * time.Minute
 )
 
+const reasonNotWhole = "not asked: the arguments are too long to be shown whole"
+
 // ReviewWith turns the model's check on.
 func (g *Gateway) ReviewWith(r Review) { g.review = &r }
 
@@ -75,12 +77,18 @@ func (g *Gateway) ask(ctx context.Context, d policy.Decision, call policy.Call, 
 		return d, &record.Check{Verdict: record.CheckApproved}
 	}
 	task = clip(task, maxTask)
-	q := Question{Agent: call.Agent, Purpose: g.review.Purposes[call.Agent], Person: call.Person, Task: task, Server: call.Server,
-		Targets: targetsOf(call), Args: argsText(m), Earlier: g.earlier.of(historyKey(call, task), g.now())}
-	check := &record.Check{Model: g.review.Model}
+	check := &record.Check{}
 	if task != "" {
 		check.Task = record.HashOf([]byte(task))
 	}
+	args, whole := argsText(m)
+	if !whole {
+		check.Verdict, check.Reason = policy.VerdictAsk, reasonNotWhole
+		return policy.Reviewed(d, check.Verdict, g.review.OnFailure), check
+	}
+	check.Model = g.review.Model
+	q := Question{Agent: call.Agent, Purpose: g.review.Purposes[call.Agent], Person: call.Person, Task: task, Server: call.Server,
+		Targets: targetsOf(call), Args: args, Earlier: g.earlier.of(historyKey(call, task), g.now())}
 	limited, cancel := context.WithTimeout(ctx, g.review.Timeout)
 	defer cancel()
 	started := time.Now()
@@ -97,15 +105,17 @@ func (r *Review) covers(c policy.Call) bool {
 	return slices.Contains(r.Tiers, c.Tier) || slices.ContainsFunc(c.Also, func(t domcat.Target) bool { return slices.Contains(r.Tiers, t.Tier) })
 }
 
-func argsText(m message.Message) string {
+// argsText gives the arguments for the model, and false if it would not
+// see all of them: the tool gets the rest too, so harm could hide there.
+func argsText(m message.Message) (string, bool) {
 	if m.Args == nil {
-		return "{}"
+		return "{}", true
 	}
 	b, err := canonical.EncodeLossy(m.Args)
-	if err != nil {
-		return ""
+	if err != nil || len(b) > maxArgs {
+		return "", false
 	}
-	return clip(string(b), maxArgs)
+	return string(b), true
 }
 
 func clip(s string, n int) string {

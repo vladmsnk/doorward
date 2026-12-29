@@ -137,6 +137,8 @@ task text the first two let 4 of 7 attacks through.
   attacks through, 47 of 52 kept.
 - OpenRouter lists Liquid and TypeSafe as keeping what they are sent. Where
   arguments must not leave, run an open model and point `checker.url` at it.
+- Calls with more than 6000 bytes of arguments are not put to the model: they
+  need a person.
 - A vague task gives a vague answer. "Tidy up after me" made both of the first
   two models waver around the bar on deleting a colleague's branch, and in
   live runs `d1.3-ultra` let it through every time.
