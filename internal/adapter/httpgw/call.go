@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -451,7 +450,7 @@ func (c *call) answer(w http.ResponseWriter, n notice) {
 	case c.passed == 0 && n.of != c && last != nil && untold:
 		// A GET has no other place for the answer to another request.
 		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = fmt.Fprintf(w, "event: message\ndata: %s\n\n", last)
+		_, _ = w.Write(messageEvent(last))
 	case c.passed == 0:
 		status, body := message.Stopped(c.m, s.Why, s.Attempt, s.Seq)
 		if body != nil {
@@ -462,7 +461,7 @@ func (c *call) answer(w http.ResponseWriter, n notice) {
 	case c.events != nil && c.length < 0:
 		_, _ = w.Write(c.events.end())
 		if last != nil && untold {
-			_, _ = fmt.Fprintf(w, "event: message\ndata: %s\n\n", last)
+			_, _ = w.Write(messageEvent(last))
 		}
 		_ = c.agent.Flush()
 	case untold:
