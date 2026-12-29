@@ -2,11 +2,9 @@ package gateway
 
 import (
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
-	"github.com/vladmsnk/doorward/internal/domain/canonical"
 	"github.com/vladmsnk/doorward/internal/domain/message"
 	"github.com/vladmsnk/doorward/internal/domain/policy"
 )
@@ -14,14 +12,12 @@ import (
 const (
 	keptAgents = 1024
 	keptFor    = 30 * time.Minute
-	keptCalls  = 24
+	keptCalls  = 64
 	keptAnswer = 16 << 10
 	keptBytes  = 64 << 20
 
-	shownBare       = 8
-	shownArgs       = 500
-	shownAnswer     = 1500
-	shownAllAnswers = 4000
+	shownBare = 8
+	shownArgs = 500
 )
 
 // history keeps the last calls of each agent, person and task in memory:
@@ -144,101 +140,5 @@ func withoutAnswers(past []pastCall) []EarlierCall {
 	for _, c := range past[max(0, len(past)-shownBare):] {
 		out = append(out, EarlierCall{Server: c.Server, Op: c.Op, Object: c.Object, Effect: c.Effect})
 	}
-	return out
-}
-
-// withAnswers gives the calls with excerpts of their answers, the newest
-// first in line for the room there is.
-func withAnswers(past []pastCall, values []string) []EarlierCall {
-	out := make([]EarlierCall, len(past))
-	room := shownAllAnswers
-	for i := len(past) - 1; i >= 0; i-- {
-		out[i] = past[i].EarlierCall
-		out[i].Answer = excerpt(past[i].Answer, values)
-		if len(out[i].Answer) > room {
-			out[i].Answer = ""
-		}
-		room -= len(out[i].Answer)
-	}
-	return out
-}
-
-const (
-	wholeUpTo   = 800
-	beginning   = 200
-	around      = 300
-	maxExcerpts = 12
-	shortest    = 3
-	cutMark     = " [cut] "
-)
-
-// excerpt gives a short answer whole, and of a long one its beginning and
-// the places where the values stand.
-func excerpt(text string, values []string) string {
-	if len(text) <= wholeUpTo {
-		return text
-	}
-	type span struct{ from, to int }
-	spans := []span{{0, beginning}}
-	for _, v := range values {
-		for at := 0; len(spans) < maxExcerpts; {
-			i := strings.Index(text[at:], v)
-			if i < 0 {
-				break
-			}
-			from, to := at+i-around, at+i+len(v)+around
-			spans = append(spans, span{max(0, from), min(len(text), to)})
-			at = min(len(text), to)
-		}
-	}
-	slices.SortFunc(spans, func(a, b span) int { return a.from - b.from })
-	var out strings.Builder
-	end, room := 0, shownAnswer
-	for _, s := range spans {
-		from := max(s.from, end)
-		to := min(s.to, from+room)
-		if from >= to {
-			continue
-		}
-		if from > end {
-			out.WriteString(cutMark)
-		}
-		out.WriteString(text[from:to])
-		end, room = to, room-(to-from)
-	}
-	if end < len(text) {
-		out.WriteString(cutMark)
-	}
-	return strings.ToValidUTF8(out.String(), "")
-}
-
-// valuesIn lists the texts and numbers of a call's arguments that are long
-// enough to be found again.
-func valuesIn(v *canonical.Value) []string {
-	var out []string
-	var walk func(*canonical.Value)
-	walk = func(v *canonical.Value) {
-		text := ""
-		switch {
-		case v == nil:
-			return
-		case v.IsObject():
-			for _, m := range v.Members() {
-				walk(m.Value)
-			}
-		case v.Kind() == canonical.Array:
-			for _, i := range v.Items() {
-				walk(i)
-			}
-		case v.IsString():
-			text = v.Str()
-		case v.Kind() == canonical.Number:
-			text = v.Text()
-		}
-		if len(text) >= shortest && !slices.Contains(out, text) {
-			out = append(out, text)
-		}
-	}
-	walk(v)
 	return out
 }

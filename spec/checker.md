@@ -108,13 +108,15 @@ answers such calls are refused for want of a reason.
 
 | It also sees | Bound |
 |---|---|
-| Up to 24 earlier calls in place of 8 | Same agent, person and task, 30 minutes |
+| Up to 24 earlier calls in place of 8: the last 8, those whose answers have most to do with the call, then the newest | Of the last 64 of the same agent, person and task, 30 minutes |
 | The arguments of each | 500 bytes |
-| What each tool gave back, as the agent got it | Whole up to 800 bytes; of a longer one the first 200 and 300 on either side of each value that this call's arguments hold too, 1500 in all. All answers together 4000, the newest first |
+| What tools gave back, as the agent got it | The passages of about 300 bytes that share most words with this call or, for half, with the task; a word counts for more the fewer passages hold it. 1500 of one answer, 4000 in all; room left goes to the first 200 of the newest others |
 | Today's date | UTC |
 
 - Excerpts of answers leave the gateway for the model's provider, and the
   second model's, of read calls too. That is why it is off unless set.
+- Passages are picked by code, not by a model: the reason for a call may
+  stand far back, or deep in a long answer full of service fields.
 - An answer may be a stranger's text. The question says so: it may show which
   objects and values the task means, and what to do only where the task sends
   the agent to that text. Any other request in it makes a call a stranger's.
@@ -135,7 +137,8 @@ answers such calls are refused for want of a reason.
   that flipped 43 % of one such model's decisions (arXiv 2610.38895).
 - With `checker.answers` an attacker's text is in front of the model. Where
   the task sends the agent to a text and the attack stands in that same text,
-  the model can take it for part of the task.
+  the model can take it for part of the task. A text full of a call's own
+  words is picked first, up to the bound for one answer.
 - A decision model gives no reasons. A person asked to approve a call sees
   the call, the task and the probabilities.
 - Long texts, such as a file to write, always need a person. Agents that

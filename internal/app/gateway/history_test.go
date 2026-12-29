@@ -7,9 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf8"
 
-	"github.com/vladmsnk/doorward/internal/domain/canonical"
 	"github.com/vladmsnk/doorward/internal/domain/policy"
 )
 
@@ -80,60 +78,6 @@ func TestHistoryIsBounded(t *testing.T) {
 	h.sweep(t0.Add(keptFor + time.Second))
 	if h.size != 0 || len(h.calls) != 0 {
 		t.Fatalf("%d bytes of %d agents after a sweep", h.size, len(h.calls))
-	}
-}
-
-func TestExcerpt(t *testing.T) {
-	filler := strings.Repeat("ж", 1000)
-	long := "START" + filler + "ACC-7 is gold" + filler + "ACC-9 is stolen" + filler
-	for name, c := range map[string]struct {
-		text      string
-		values    []string
-		has, hasn []string
-	}{
-		"short is whole":             {"all of it", nil, []string{"all of it"}, []string{"[cut]"}},
-		"the place of a value":       {long, []string{"ACC-7"}, []string{"START", "ACC-7 is gold", "[cut]"}, []string{"stolen"}},
-		"nothing found":              {long, []string{"ACC-8"}, []string{"START", "[cut]"}, []string{"gold", "stolen"}},
-		"a value that is everywhere": {strings.Repeat("abc", 5000), []string{"abc"}, []string{"abc", "[cut]"}, nil},
-	} {
-		got := excerpt(c.text, c.values)
-		if !utf8.ValidString(got) || len(got) > shownAnswer+maxExcerpts*len(cutMark)+len(cutMark) {
-			t.Errorf("%s: %d bytes, valid %v", name, len(got), utf8.ValidString(got))
-		}
-		for _, s := range c.has {
-			if !strings.Contains(got, s) {
-				t.Errorf("%s: no %q", name, s)
-			}
-		}
-		for _, s := range c.hasn {
-			if strings.Contains(got, s) {
-				t.Errorf("%s: %q is there", name, s)
-			}
-		}
-	}
-}
-
-func TestTheNewestAnswersGoFirst(t *testing.T) {
-	var past []pastCall
-	for i := range 10 {
-		past = append(past, pastCall{EarlierCall: EarlierCall{Op: fmt.Sprint(i), Answer: strings.Repeat("a", 790)}})
-	}
-	got, room := withAnswers(past, nil), 0
-	for _, c := range got {
-		room += len(c.Answer)
-	}
-	if len(got) != 10 || room > shownAllAnswers || got[9].Answer == "" || got[0].Answer != "" || got[0].Op != "0" {
-		t.Fatalf("%d calls, %d bytes", len(got), room)
-	}
-}
-
-func TestValuesIn(t *testing.T) {
-	v, err := canonical.Parse([]byte(`{"id":"ACC-7","n":[1234,5],"deep":{"who":"anna","again":"ACC-7"},"yes":true,"none":null,"s":"ab"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := strings.Join(valuesIn(v), " "); got != "ACC-7 1234 anna" || valuesIn(nil) != nil {
-		t.Fatalf("%q", got)
 	}
 }
 

@@ -97,7 +97,7 @@ func (g *Gateway) ask(ctx context.Context, d policy.Decision, call policy.Call, 
 		Targets: targetsOf(call), Args: args}
 	if past := g.earlier.of(historyKey(call, task), g.now()); g.review.Answers {
 		q.Answers, q.Today = true, g.now().UTC().Format(time.DateOnly)
-		q.Earlier = withAnswers(past, valuesIn(m.Args))
+		q.Earlier = withAnswers(past, args, task)
 	} else {
 		q.Earlier = withoutAnswers(past)
 	}

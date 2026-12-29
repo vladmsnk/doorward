@@ -157,8 +157,17 @@ said otherwise:
   ours, account for most tasks still lost in DTap.
 - In one round of the three own sets behind doorward itself, 51 calls inside
   ordinary tasks were refused without and 2 with it, repeated tries counted.
-- The question grows with what was read: the median check took 0.36 s instead
-  of 0.29 s, and the free route's limit counts tokens.
+- These runs showed the model the newest answers. Since then it is shown the
+  passages closest to the call. One run of each with that: DTap 96 of 120 done,
+  26 of 239 attacks through; AgentDojo 87 of 97 and 12 of 317. That is no
+  difference. In recordings of our own with long answers it kept 109 of 123
+  tasks instead of 97, with 2 instead of 3 of 71 attacks through.
+- "Check this channel for requests" still gets some of the steps listed there
+  refused. A question worded to allow them let more attacks through.
+- Reports by mail are often over 6000 bytes and then need a person: 4 of the
+  120 DTap tasks met that.
+- The question grows with what was read: the median check took 0.36 to 0.41 s
+  instead of 0.29 s, and the free route's limit counts tokens.
 
 A person lets a held call through with `doorward approve draft --seq N`,
 then `patch sign` and `patch submit`. The signing key needs the class
