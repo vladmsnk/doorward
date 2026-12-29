@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -654,9 +655,14 @@ func TestObserveWithCredential(t *testing.T) {
 	if code, _ := e.raw("Bearer "+token, jobs); code != 200 || lastAuth.Load() != "Bearer upstream-secret" {
 		t.Fatalf("%d, the server saw %v", code, lastAuth.Load())
 	}
-	d := e.decisions()
-	if last := d[len(d)-1]; last.Effect != "deny" || last.Enforced || !last.Forwarded || last.Actor.Agent != "report-bot" {
-		t.Fatalf("%+v", last)
+	// Refusals are recorded after their answers, so the journal's last
+	// decision may be one of theirs.
+	sent := slices.DeleteFunc(e.decisions(), func(d record.Decision) bool { return !d.Forwarded })
+	if len(sent) != 2 {
+		t.Fatalf("want the two calls that reached the server: %+v", sent)
+	}
+	if d := sent[1]; d.Effect != "deny" || d.Enforced || d.Actor.Agent != "report-bot" {
+		t.Fatalf("%+v", d)
 	}
 	if strings.Contains(e.cmd("", "export", "--config", e.config)+e.log.String(), "upstream-secret") {
 		t.Fatal("the credential is in the journal or the log")
