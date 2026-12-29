@@ -21,6 +21,12 @@ tickets can be talked into pasting one customer's data into another's.
 | The call's tier is in `checker.tiers` | Unset: `write` and `critical` |
 | No person has approved exactly this call | patch.md, class `approve` |
 
+The model sees the arguments whole or is not asked. Over 6000 bytes in
+canonical form the verdict is `ask` at once, whatever `on_failure` says: the
+tool would get the part the model did not see, and harm could be put there.
+The record then names no model. The call goes through once a person approves
+it.
+
 ## How an answer becomes a verdict
 
 One question of the type `choice` with the answers `pass`, `deny` and `ask`
@@ -88,7 +94,7 @@ would help it try its way through.
 | Agent, person, server, operations, objects | The gateway |
 | What the agent is for | `checker.purposes` |
 | The task | The `Doorward-Task` header (percent-encoded) of the agent's program; not sent on to the tool server |
-| The arguments | The agent |
+| The arguments, whole, up to 6000 bytes | The agent |
 | Up to 8 calls of the last 30 minutes by the same agent, person and task: operation, object, decision | The gateway |
 
 The arguments leave the gateway for the model's provider. Where they must
@@ -132,11 +138,13 @@ answers such calls are refused for want of a reason.
   the model can take it for part of the task.
 - A decision model gives no reasons. A person asked to approve a call sees
   the call, the task and the probabilities.
+- Long texts, such as a file to write, always need a person. Agents that
+  write them are better held by rules, with their tier left out of `checker.tiers`.
 - It adds the model's answer time to every call it looks at.
 
 ## Tests
 
 Every verdict and every kind of failure; probabilities that are none; a refused call is never put to
-the model; an approval holds for its exact arguments, person and time;
+the model; arguments one byte too long are not put to it either; an approval holds for its exact arguments, person and time;
 the header does not reach the tool server; answers are shown only when set,
 only of the same task, within their bounds, and never of a refused call.

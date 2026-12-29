@@ -42,15 +42,11 @@ func check(ctx context.Context, cfg *Config, server, token string, out io.Writer
 	c := &checker{cfg: cfg, out: out, client: &http.Client{Timeout: checkTimeout}}
 	servers := cfg.Servers
 	if server != "" {
-		servers = nil
-		for _, s := range cfg.Servers {
-			if s.Name == server {
-				servers = []ServerConfig{s}
-			}
-		}
-		if servers == nil {
+		s, ok := cfg.server(server)
+		if !ok {
 			return fmt.Errorf("server %q is not in the configuration", server)
 		}
+		servers = []ServerConfig{s}
 	}
 	c.database(ctx)
 	keys := c.identity(ctx)

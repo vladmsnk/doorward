@@ -122,7 +122,7 @@ func (h *history) of(key string, now time.Time) []pastCall {
 func (r *Review) remembered(c policy.Call, m message.Message, attempt, effect string) pastCall {
 	past := pastCall{attempt: attempt, EarlierCall: EarlierCall{Server: c.Server, Op: c.Op, Object: c.Object, Effect: effect}}
 	if r.Answers {
-		past.Args = clip(argsText(m), shownArgs)
+		past.Args = clip(argsJSON(m), shownArgs)
 	}
 	return past
 }

@@ -338,12 +338,19 @@ func (c *Config) check() error {
 	return nil
 }
 
+func (c *Config) server(name string) (ServerConfig, bool) {
+	for _, s := range c.Servers {
+		if s.Name == name {
+			return s, true
+		}
+	}
+	return ServerConfig{}, false
+}
+
 // audience is what a token for a server must have in aud.
 func (c *Config) audience(server string) string {
-	for _, s := range c.Servers {
-		if s.Name == server && s.Audience != nil {
-			return *s.Audience
-		}
+	if s, ok := c.server(server); ok && s.Audience != nil {
+		return *s.Audience
 	}
 	return httpgw.Resource(c.PublicURL, server)
 }

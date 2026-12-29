@@ -148,3 +148,17 @@ func TestLateAnswerAfterTheTaskWasForgotten(t *testing.T) {
 		t.Fatal("a late answer brought the task back")
 	}
 }
+
+func TestTooLongArgumentsAreClippedOnlyAmongEarlierCalls(t *testing.T) {
+	a := &answering{verdict: policy.VerdictPass}
+	f := reviewed(t, a, "deny")
+	f.g.review.Answers = true
+	long := strings.Replace(build("run-tests"), `"arguments":{`, `"arguments":{"note":"`+strings.Repeat("a", maxArgs)+`",`, 1)
+	if f.g.Decide(context.Background(), Request{Server: "ci", HTTPMethod: "POST", Body: []byte(long), Authorization: tok("deploy-bot"), Task: "one"}).Forward || len(a.asked) != 0 {
+		t.Fatal("a call the model cannot see whole was put to it or went through")
+	}
+	f.ask("run-tests", "one")
+	if e := a.asked[0].Earlier; len(e) != 1 || e[0].Effect != policy.Deny || e[0].Args == "" || len(e[0].Args) > shownArgs+len(" [cut]") {
+		t.Fatalf("%+v", e)
+	}
+}

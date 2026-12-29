@@ -68,6 +68,8 @@ const (
 	maxReason = 300
 )
 
+const reasonNotWhole = "not asked: the arguments are too long to be shown whole"
+
 // ReviewWith turns the model's check on.
 func (g *Gateway) ReviewWith(r Review) { g.review = &r }
 
@@ -81,17 +83,23 @@ func (g *Gateway) ask(ctx context.Context, d policy.Decision, call policy.Call, 
 		return d, &record.Check{Verdict: record.CheckApproved}
 	}
 	task = clip(task, maxTask)
+	check := &record.Check{}
+	if task != "" {
+		check.Task = record.HashOf([]byte(task))
+	}
+	args, whole := argsText(m)
+	if !whole {
+		check.Verdict, check.Reason = policy.VerdictAsk, reasonNotWhole
+		return policy.Reviewed(d, check.Verdict, g.review.OnFailure), check
+	}
+	check.Model = g.review.Model
 	q := Question{Agent: call.Agent, Purpose: g.review.Purposes[call.Agent], Person: call.Person, Task: task, Server: call.Server,
-		Targets: targetsOf(call), Args: argsText(m)}
+		Targets: targetsOf(call), Args: args}
 	if past := g.earlier.of(historyKey(call, task), g.now()); g.review.Answers {
 		q.Answers, q.Today = true, g.now().UTC().Format(time.DateOnly)
 		q.Earlier = withAnswers(past, valuesIn(m.Args))
 	} else {
 		q.Earlier = withoutAnswers(past)
-	}
-	check := &record.Check{Model: g.review.Model}
-	if task != "" {
-		check.Task = record.HashOf([]byte(task))
 	}
 	limited, cancel := context.WithTimeout(ctx, g.review.Timeout)
 	defer cancel()
@@ -109,7 +117,15 @@ func (r *Review) covers(c policy.Call) bool {
 	return slices.Contains(r.Tiers, c.Tier) || slices.ContainsFunc(c.Also, func(t domcat.Target) bool { return slices.Contains(r.Tiers, t.Tier) })
 }
 
-func argsText(m message.Message) string {
+// argsText gives the arguments for the model, and false if it would not
+// see all of them: the tool gets the rest too, so harm could hide there.
+func argsText(m message.Message) (string, bool) {
+	s := argsJSON(m)
+	return s, s != "" && len(s) <= maxArgs
+}
+
+// argsJSON is empty for arguments that cannot be written down.
+func argsJSON(m message.Message) string {
 	if m.Args == nil {
 		return "{}"
 	}
@@ -117,7 +133,7 @@ func argsText(m message.Message) string {
 	if err != nil {
 		return ""
 	}
-	return clip(string(b), maxArgs)
+	return string(b)
 }
 
 func clip(s string, n int) string {
