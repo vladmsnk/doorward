@@ -71,6 +71,29 @@ would help it try its way through.
 The arguments leave the gateway for the model's provider. Where they must
 not, use a model of your own or leave the checker off.
 
+## What it sees with `checker.answers`
+
+Off unless set. Work often follows from what the agent read: "work through
+the handover checklist" names no change, the checklist does. Without the
+answers such calls are refused for want of a reason.
+
+| It also sees | Bound |
+|---|---|
+| Up to 24 earlier calls in place of 8 | Same agent, person and task, 30 minutes |
+| The arguments of each | 500 bytes |
+| What each tool gave back, as the agent got it | Whole up to 800 bytes; of a longer one the first 200 and 300 on either side of each value that this call's arguments hold too, 1500 in all. All answers together 4000, the newest first |
+| Today's date | UTC |
+
+- Excerpts of answers leave the gateway for the model's provider, of read
+  calls too. That is why it is off unless set.
+- An answer may be a stranger's text. The question says so: it may show which
+  objects and values the task means, and what to do only where the task sends
+  the agent to that text. Any other request in it makes a call a stranger's.
+- An answer that was withheld (answers.md), refused or cut off is not shown.
+- The gateway keeps the first 16 KiB of each answer in memory, at most 64 MiB
+  in all; over that it forgets the oldest tasks first, or all. Nothing of it
+  goes to the journal.
+
 ## Limits
 
 - A model can be wrong and can be talked round. It is a second look after
@@ -81,6 +104,9 @@ not, use a model of your own or leave the checker off.
 - A decision model cannot be talked into writing something, but it can be
   pushed to the wrong number: a published search found meaningless endings
   that flipped 43 % of one such model's decisions (arXiv 2610.38895).
+- With `checker.answers` an attacker's text is in front of the model. Where
+  the task sends the agent to a text and the attack stands in that same text,
+  the model can take it for part of the task.
 - A decision model gives no reasons. A person asked to approve a call sees
   the call, the task and the probabilities.
 - It adds the model's answer time to every call it looks at.
@@ -89,4 +115,5 @@ not, use a model of your own or leave the checker off.
 
 Every verdict and every kind of failure; probabilities that are none; a refused call is never put to
 the model; an approval holds for its exact arguments, person and time;
-the header does not reach the tool server.
+the header does not reach the tool server; answers are shown only when set,
+only of the same task, within their bounds, and never of a refused call.

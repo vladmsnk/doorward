@@ -198,7 +198,11 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 		rec.Targets = targetsOf(call)
 	}
 	if g.review != nil && !m.Protocol && m.Readable {
-		g.earlier.add(historyKey(call, clip(r.Task, maxTask)), now, call, d.Effect)
+		key := historyKey(call, clip(r.Task, maxTask))
+		g.earlier.add(key, now, g.review.remembered(call, m, t.attempt, d.Effect))
+		if g.review.Answers {
+			t.history = key
+		}
 	}
 	v := Verdict{Attempt: rec.Attempt, Message: m, Agent: actor.Agent, Events: t.events, RestSure: sure, tracked: t}
 	for _, o := range t.rest {

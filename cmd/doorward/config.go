@@ -64,6 +64,9 @@ type CheckerConfig struct {
 	// OnFailure is "deny" (default) or "pass" when no answer comes.
 	OnFailure string `json:"on_failure,omitempty"`
 	Timeout   string `json:"timeout,omitempty"`
+	// Answers shows the model what the agent read before, so the provider
+	// sees excerpts of tool answers too.
+	Answers bool `json:"answers,omitempty"`
 }
 
 func (c *CheckerConfig) check() error {
@@ -113,7 +116,7 @@ func (c *CheckerConfig) review() (gateway.Review, error) {
 	}
 	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, MaxIdleConnsPerHost: 32}}
 	return gateway.Review{Reviewer: decision.New(c.URL, c.Model, key, passAt, client), Model: c.Model, Tiers: tiers, Purposes: c.Purposes,
-		OnFailure: cmp.Or(c.OnFailure, policy.ReviewFailureClose), Timeout: timeout}, nil
+		OnFailure: cmp.Or(c.OnFailure, policy.ReviewFailureClose), Timeout: timeout, Answers: c.Answers}, nil
 }
 
 type IdentityConfig struct {

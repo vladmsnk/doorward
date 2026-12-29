@@ -64,3 +64,19 @@ func TestStoppedForms(t *testing.T) {
 		}
 	}
 }
+
+func TestText(t *testing.T) {
+	for msg, want := range map[string]string{
+		`{"result":{"content":[{"type":"text","text":"a"},{"type":"image","data":"x"},{"type":"text","text":"b"}]}}`: "a\nb",
+		`{"result":{"structuredContent":{"b":1,"a":"x"}}}`:                                                           `{"a":"x","b":1}`,
+		`{"result":{"content":[{"type":"text","text":"a"}],"structuredContent":{"b":1}}}`:                            "a",
+		`{"result":{"content":"text"}}`:                                                                              "",
+		`{"result":[]}`:                                                                                              "",
+		`{"error":{"message":"no"}}`:                                                                                 "",
+		`not json`:                                                                                                   "",
+	} {
+		if got := Text([]byte(msg)); got != want {
+			t.Errorf("%s: %q, want %q", msg, got, want)
+		}
+	}
+}

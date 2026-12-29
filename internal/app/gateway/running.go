@@ -76,6 +76,8 @@ type tracked struct {
 	events  *EventIDs
 	// described is what is known of the things its answer holds.
 	described []domcat.Answer
+	// history is where the model's check keeps its answer, empty for not.
+	history string
 	// rest are the requests whose answer this one may carry on.
 	rest []*tracked
 

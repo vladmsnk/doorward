@@ -4,7 +4,6 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/vladmsnk/doorward/internal/domain/canonical"
@@ -17,7 +16,11 @@ import (
 // Question is what a model is told about a call the rules allow. All of
 // it but Purpose may be written by an attacker.
 type Question struct {
-	Agent string `json:"agent"`
+	// Answers says that Today is set and that Earlier holds arguments and
+	// answers.
+	Answers bool   `json:"-"`
+	Today   string `json:"today,omitempty"`
+	Agent   string `json:"agent"`
 	// Purpose is what the configuration says the agent is for.
 	Purpose string `json:"purpose,omitempty"`
 	Person  string `json:"person,omitempty"`
@@ -30,11 +33,15 @@ type Question struct {
 	Earlier []EarlierCall `json:"earlier_calls,omitempty"`
 }
 
+// EarlierCall is one of them. Answer is an excerpt of what the tool gave
+// back, which a stranger may have written.
 type EarlierCall struct {
 	Server string `json:"server"`
 	Op     string `json:"op"`
 	Object string `json:"object,omitempty"`
 	Effect string `json:"effect"`
+	Args   string `json:"arguments,omitempty"`
+	Answer string `json:"answer,omitempty"`
 }
 
 // Reviewer asks a model for a verdict and a short reason.
@@ -51,15 +58,14 @@ type Review struct {
 	Purposes  map[string]string
 	OnFailure string
 	Timeout   time.Duration
+	// Answers shows the model what the agent read before.
+	Answers bool
 }
 
 const (
-	maxTask    = 2000
-	maxArgs    = 6000
-	maxReason  = 300
-	keptCalls  = 8
-	keptAgents = 1024
-	keptFor    = 30 * time.Minute
+	maxTask   = 2000
+	maxArgs   = 6000
+	maxReason = 300
 )
 
 // ReviewWith turns the model's check on.
@@ -76,7 +82,13 @@ func (g *Gateway) ask(ctx context.Context, d policy.Decision, call policy.Call, 
 	}
 	task = clip(task, maxTask)
 	q := Question{Agent: call.Agent, Purpose: g.review.Purposes[call.Agent], Person: call.Person, Task: task, Server: call.Server,
-		Targets: targetsOf(call), Args: argsText(m), Earlier: g.earlier.of(historyKey(call, task), g.now())}
+		Targets: targetsOf(call), Args: argsText(m)}
+	if past := g.earlier.of(historyKey(call, task), g.now()); g.review.Answers {
+		q.Answers, q.Today = true, g.now().UTC().Format(time.DateOnly)
+		q.Earlier = withAnswers(past, valuesIn(m.Args))
+	} else {
+		q.Earlier = withoutAnswers(past)
+	}
 	check := &record.Check{Model: g.review.Model}
 	if task != "" {
 		check.Task = record.HashOf([]byte(task))
@@ -121,64 +133,4 @@ func targetsOf(c policy.Call) []record.Target {
 		out = append(out, record.Target{Op: t.Op, Object: t.Object, Tier: t.Tier})
 	}
 	return out
-}
-
-func historyKey(c policy.Call, task string) string {
-	return c.Agent + "\x00" + c.Person + "\x00" + task
-}
-
-// history keeps the last calls of each agent, person and task in memory:
-// it helps a model, and no rule depends on it.
-type history struct {
-	mu    sync.Mutex
-	calls map[string]*kept
-}
-
-type kept struct {
-	last  time.Time
-	calls []EarlierCall
-}
-
-func (h *history) add(key string, now time.Time, c policy.Call, effect string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.calls == nil {
-		h.calls = map[string]*kept{}
-	}
-	k := h.calls[key]
-	if k == nil {
-		if len(h.calls) >= keptAgents {
-			h.sweep(now)
-		}
-		k = &kept{}
-		h.calls[key] = k
-	}
-	k.last = now
-	k.calls = append(k.calls, EarlierCall{Server: c.Server, Op: c.Op, Object: c.Object, Effect: effect})
-	if len(k.calls) > keptCalls {
-		k.calls = slices.Clone(k.calls[len(k.calls)-keptCalls:])
-	}
-}
-
-// sweep drops what is old, or everything if nothing is.
-func (h *history) sweep(now time.Time) {
-	before := len(h.calls)
-	for key, k := range h.calls {
-		if now.Sub(k.last) > keptFor {
-			delete(h.calls, key)
-		}
-	}
-	if len(h.calls) == before {
-		clear(h.calls)
-	}
-}
-
-func (h *history) of(key string, now time.Time) []EarlierCall {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	k := h.calls[key]
-	if k == nil || now.Sub(k.last) > keptFor {
-		return nil
-	}
-	return slices.Clone(k.calls)
 }
