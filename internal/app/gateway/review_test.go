@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -75,6 +76,34 @@ func TestReviewVerdicts(t *testing.T) {
 		}
 		if len(a.asked) != 1 || a.asked[0].Purpose != "runs tests" || a.asked[0].Person != "anna" || a.asked[0].Targets[0].Object != "run-tests" {
 			t.Errorf("%s: asked %+v", x.name, a.asked)
+		}
+	}
+}
+
+func TestArgumentsTheModelCannotSeeWholeNeedAPerson(t *testing.T) {
+	call := func(more string) string {
+		return `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"triggerBuild","arguments":{"jobFullName":"run-tests","note":` + more + `}}}`
+	}
+	room := maxArgs - len(`{"jobFullName":"run-tests","note":""}`)
+	text := func(n int) string { return `"` + strings.Repeat("a", n) + `"` }
+	for _, x := range []struct {
+		name, note string
+		asked      bool
+	}{
+		{"as long as is shown", text(room), true},
+		{"one byte longer", text(room + 1), false},
+		{"much longer", text(10 * maxArgs), false},
+	} {
+		a := &answering{verdict: policy.VerdictPass}
+		f := reviewed(t, a, "pass")
+		v := f.g.Decide(context.Background(), Request{Server: "ci", HTTPMethod: "POST", Body: []byte(call(x.note)), Authorization: tok("deploy-bot"), Task: "run the tests"})
+		d := lastDecision(t, f.store)
+		if v.Forward != x.asked || (len(a.asked) == 1) != x.asked {
+			t.Errorf("%s: forward %v, asked %d", x.name, v.Forward, len(a.asked))
+		}
+		if !x.asked && (d.Reason != policy.ReasonNeedsPerson || d.Check == nil || d.Check.Verdict != policy.VerdictAsk || d.Check.Model != "" ||
+			d.Check.Task != record.HashOf([]byte("run the tests"))) {
+			t.Errorf("%s: %+v %+v", x.name, d, d.Check)
 		}
 	}
 }
