@@ -48,6 +48,9 @@ type Client struct {
 	poll   string // empty: the stream's settings are to be read
 	stream identity.Stream
 	said   string // of the stream, in the log
+	// fewer, if not 0, is how many events to ask for after an answer was
+	// too long, until none are left.
+	fewer int
 }
 
 // New does not connect. Secrets and events go to the configured addresses
@@ -86,6 +89,9 @@ func (c *Client) Poll(ctx context.Context, a standing.Answers) (standing.Batch, 
 		Ack     []string           `json:"ack,omitempty"`
 		SetErrs map[string]refusal `json:"setErrs,omitempty"`
 	}{Max: maxEvents, Now: true, Ack: a.Done, SetErrs: map[string]refusal{}}
+	if c.fewer != 0 {
+		ask.Max = c.fewer
+	}
 	for id, err := range a.Refused {
 		ask.SetErrs[id] = refusal{errorCode(err), err.Error()}
 	}
@@ -96,11 +102,19 @@ func (c *Client) Poll(ctx context.Context, a standing.Answers) (standing.Batch, 
 	if errors.As(err, new(statusError)) {
 		c.poll = ""
 	}
+	if errors.Is(err, errTooLong) {
+		c.fewer = max(1, ask.Max/2)
+	}
 	if err != nil {
 		return standing.Batch{}, err
 	}
+	if len(got.Sets) == 0 {
+		c.fewer = 0
+	}
 	return standing.Batch{Events: got.Sets, Stream: c.stream}, nil
 }
+
+var errTooLong = errors.New("ssf: the answer is too long")
 
 // errorCode names a refusal as RFC 8935 section 2.4 does.
 func errorCode(err error) string {
@@ -298,5 +312,12 @@ func (c *Client) do(req *http.Request, into any) error {
 	if resp.StatusCode == http.StatusNoContent {
 		return nil
 	}
-	return json.NewDecoder(io.LimitReader(resp.Body, maxAnswer)).Decode(into)
+	body := &io.LimitedReader{R: resp.Body, N: maxAnswer + 1}
+	if err := json.NewDecoder(body).Decode(into); err != nil {
+		if body.N == 0 {
+			return errTooLong
+		}
+		return err
+	}
+	return nil
 }
