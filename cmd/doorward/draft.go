@@ -69,15 +69,15 @@ func (a *app) toolsOf(ctx context.Context, server string) ([]record.Tool, error)
 	if tools := a.cat.Tools(server); len(tools) > 0 {
 		return tools, nil
 	}
-	i := slices.IndexFunc(a.cfg.Servers, func(s ServerConfig) bool { return s.Name == server })
-	if i < 0 {
+	srv, ok := a.cfg.server(server)
+	if !ok {
 		return nil, fmt.Errorf("server %q is not configured", server)
 	}
-	header, err := a.cfg.Servers[i].authorization()
+	header, err := srv.authorization()
 	if err != nil {
 		return nil, err
 	}
-	tools, err := mcpclient.NewWith(a.cfg.Servers[i].Upstream, "doorward-catalog", header, &http.Client{Timeout: checkTimeout}).List(ctx)
+	tools, err := mcpclient.NewWith(srv.Upstream, "doorward-catalog", header, &http.Client{Timeout: checkTimeout}).List(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("ask server %s for its tools: %w", server, err)
 	}
