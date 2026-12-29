@@ -10,7 +10,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -90,43 +89,12 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer, l
 	if slices.Contains([]string{"patch", "catalog", "baseline", "grant", "approve", "enforce"}, cmd) && len(rest) > 0 {
 		cmd, rest = cmd+" "+rest[0], rest[1:]
 	}
-	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
-	configPath := fs.String("config", "doorward.json", "configuration file")
-	file := fs.String("file", "", "exported journal")
-	kid := fs.String("kid", "", "key id")
-	keyOut := fs.String("out", "", "key file to write")
-	keyFile := fs.String("key", "", "signing key file")
-	server := fs.String("server", "", "server name")
-	agent := fs.String("agent", "", "agent name")
-	seq := fs.Int64("seq", 0, "record of the refused call")
-	profilePath := fs.String("profile", "", "service profile")
-	since := fs.Duration("since", 7*24*time.Hour, "how far back to look")
-	expiresIn := fs.Duration("expires-in", 0, "how long a grant lasts; 0 for no end")
-	role := fs.String("role", "", "role of the profile to grant")
-	policyPath := fs.String("policy", "", "the access policy in plain words")
-	look := fs.Bool("look", false, "let the model call read-only tools; its provider then sees their answers")
-	refused := fs.Bool("refused", false, "give the model the calls refused since --since")
-	var ops, objects, people list
-	fs.Var(&people, "person", "person the agent may act for, \"-\" for the agent on its own (repeatable; default anyone)")
-	fs.Var(&ops, "op", "operation to grant; may be repeated")
-	fs.Var(&objects, "object", "object the grant is limited to; may be repeated")
-	inf := initFlags{}
-	fs.StringVar(&inf.from, "from", "", "the agents' MCP client file")
-	fs.StringVar(&inf.issuer, "issuer", "", "identity provider's issuer URL")
-	fs.StringVar(&inf.publicURL, "public-url", "", "URL agents reach doorward at")
-	fs.StringVar(&inf.dir, "dir", ".", "directory to write to")
-	var gf guardianFlags
-	fs.StringVar(&gf.gateway, "gateway", "", "gateway base URL")
-	fs.StringVar(&gf.tokenEnv, "token-env", "", "variable holding a bearer token")
-	fs.StringVar(&gf.tokenFile, "token-file", "", "file holding a bearer token; the guardian reads it before each call")
-	fs.DurationVar(&gf.every, "every", 30*time.Second, "time between runs")
-	fs.BoolVar(&gf.once, "once", false, "run once and exit")
-	fs.DurationVar(&gf.ttl, "ttl", time.Hour, "how long the guardian's patches last")
-	if err := fs.Parse(rest); err != nil {
+	o, fs, err := parseFlags(cmd, rest)
+	if err != nil {
 		return err
 	}
 	withApp := func(f func(*app) error) error {
-		cfg, err := loadConfig(*configPath)
+		cfg, err := loadConfig(o.config)
 		if err != nil {
 			return err
 		}
@@ -142,27 +110,27 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer, l
 		fmt.Fprintln(out, version)
 		return nil
 	case "init":
-		inf.kid = *kid
-		return initialize(ctx, inf, out)
+		o.init.kid = o.kid
+		return initialize(ctx, o.init, out)
 	case "serve":
-		cfg, err := loadConfig(*configPath)
+		cfg, err := loadConfig(o.config)
 		if err != nil {
 			return err
 		}
 		return serve(ctx, cfg, log, nil)
 	case "check":
-		cfg, err := loadConfig(*configPath)
+		cfg, err := loadConfig(o.config)
 		if err != nil {
 			return err
 		}
-		token, err := tokenFrom(gf.tokenFile, gf.tokenEnv)
+		token, err := tokenFrom(o.guardian.tokenFile, o.guardian.tokenEnv)
 		if err != nil {
 			return err
 		}
-		return check(ctx, cfg, *server, token, out)
+		return check(ctx, cfg, o.server, token, out)
 	case "verify":
-		if *file != "" {
-			return verifyFile(*file, out)
+		if o.file != "" {
+			return verifyFile(o.file, out)
 		}
 		return withApp(func(a *app) error {
 			n, err := a.j.Verify(ctx)
@@ -175,9 +143,9 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer, l
 	case "export":
 		return withApp(func(a *app) error { return a.j.Export(ctx, out) })
 	case "keygen":
-		return keygen(*kid, *keyOut, out)
+		return keygen(o.kid, o.keyOut, out)
 	case "patch sign":
-		return sign(*keyFile, fs.Arg(0), in, out)
+		return sign(o.keyFile, fs.Arg(0), in, out)
 	case "patch submit", "patch propose":
 		body, err := readArg(fs.Arg(0), in)
 		if err != nil {
@@ -214,30 +182,30 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer, l
 			return err
 		})
 	case "patch withdraw":
-		return withApp(func(a *app) error { return withdrawDraft(ctx, a, *agent, *server, out, os.Stderr) })
+		return withApp(func(a *app) error { return withdrawDraft(ctx, a, o.agent, o.server, out, os.Stderr) })
 	case "withdrawal":
 		return withApp(func(a *app) error { return withdrawal(ctx, a, fs.Arg(0), out) })
 	case "guardian":
-		gf.key = *keyFile
-		return runGuardian(ctx, gf, out, log)
+		o.guardian.key = o.keyFile
+		return runGuardian(ctx, o.guardian, out, log)
 	case "catalog draft":
-		return withApp(func(a *app) error { return catalogDraft(ctx, a, *server, *profilePath, out, os.Stderr) })
+		return withApp(func(a *app) error { return catalogDraft(ctx, a, o.server, o.profile, out, os.Stderr) })
 	case "adapt":
-		cfg, err := loadConfig(*configPath)
+		cfg, err := loadConfig(o.config)
 		if err != nil {
 			return err
 		}
-		return adaptTo(ctx, cfg, adaptAsked{server: *server, policy: *policyPath, profile: *profilePath, dir: inf.dir, look: *look, refused: *refused, since: *since}, out)
+		return adaptTo(ctx, cfg, adaptAsked{server: o.server, policy: o.policy, profile: o.profile, dir: o.init.dir, look: o.look, refused: o.refused, since: o.since}, out)
 	case "grant draft":
 		return withApp(func(a *app) error {
-			return grantDraft(a, grantAsked{*agent, *server, *profilePath, *role, ops, objects, people, *expiresIn}, out, os.Stderr)
+			return grantDraft(a, grantAsked{o.agent, o.server, o.profile, o.role, o.ops, o.objects, o.people, o.expiresIn}, out, os.Stderr)
 		})
 	case "approve draft":
-		return withApp(func(a *app) error { return approveDraft(ctx, a, *seq, *expiresIn, out, os.Stderr) })
+		return withApp(func(a *app) error { return approveDraft(ctx, a, o.seq, o.expiresIn, out, os.Stderr) })
 	case "enforce draft":
-		return withApp(func(a *app) error { return enforceDraft(ctx, a, *server, *since, out, os.Stderr) })
+		return withApp(func(a *app) error { return enforceDraft(ctx, a, o.server, o.since, out, os.Stderr) })
 	case "baseline draft":
-		return withApp(func(a *app) error { return baselineDraft(ctx, a, *server, *since, out) })
+		return withApp(func(a *app) error { return baselineDraft(ctx, a, o.server, o.since, out) })
 	}
 	fmt.Fprint(out, usage)
 	return errUsage
@@ -315,7 +283,7 @@ func keygen(kid, path string, out io.Writer) error {
 	enc := base64.RawURLEncoding.EncodeToString
 	k := jwk{Kty: "OKP", Crv: "Ed25519", Kid: kid, X: enc(pub), D: enc(priv.Seed())}
 	b, _ := json.MarshalIndent(k, "", "  ")
-	if err := os.WriteFile(path, append(b, '\n'), 0o600); err != nil { //nolint:gosec // the operator names the file
+	if err := os.WriteFile(path, append(b, '\n'), 0o600); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, `{"kid": %q, "role": "human", "classes": ["widen", "narrow", "observe", "revoke", "settings"], "public_key": %q}`+"\n", kid, enc(pub))
