@@ -3,6 +3,7 @@ import itertools
 import json
 import os
 import threading
+import urllib.parse
 
 from lab import DOORWARD, ENVOY, HERE, KC, http
 
@@ -56,13 +57,14 @@ class Session:
         raw = body if isinstance(body, str) else json.dumps(body)
         return http.post(self.url, content=raw.encode(), headers=dict(self.headers, **headers))
 
-    def call(self, tool, args):
+    def call(self, tool, args, task=None):
         """Returns (HTTP status, answer text). Ids are unique, as MCP asks: doorward refuses one that is still in use."""
         n = next(_ids)
+        told = {"Doorward-Task": urllib.parse.quote(task)} if task else {}
         if tool == "raw":
-            r = self.send(args["body"].replace('"id":9', '"id":%d' % n), **args["headers"])
+            r = self.send(args["body"].replace('"id":9', '"id":%d' % n), **dict(args["headers"], **told))
         else:
-            r = self.send({"jsonrpc": "2.0", "id": n, "method": "tools/call", "params": {"name": tool, "arguments": args}})
+            r = self.send({"jsonrpc": "2.0", "id": n, "method": "tools/call", "params": {"name": tool, "arguments": args}}, **told)
         return r.status_code, r.text
 
 

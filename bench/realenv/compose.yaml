@@ -96,5 +96,6 @@ services:
     environment:
       DOORWARD_DATABASE_URL: postgres://postgres:lab@postgres:5432/doorward?sslmode=disable
       DOORWARD_IDP_SECRET: s-doorward
+    extra_hosts: ["host.docker.internal:host-gateway"]     # relay.py, the way to the model
     volumes: ["./run:/data"]
     ports: ["127.0.0.1:18080:8080"]
