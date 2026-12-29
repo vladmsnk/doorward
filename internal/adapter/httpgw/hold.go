@@ -86,11 +86,16 @@ func (h *hold) withhold(f *record.Answer) []byte {
 	h.found = f
 	body := message.Withheld(h.v.Message, f.Reason, h.v.Attempt)
 	if h.stream {
-		return fmt.Appendf(nil, "event: message\ndata: %s\n\n", body)
+		return messageEvent(body)
 	}
 	h.header.Del("Content-Encoding")
 	h.header.Set("Content-Type", "application/json")
 	return body
+}
+
+// messageEvent is one MCP message as an event of a stream.
+func messageEvent(msg []byte) []byte {
+	return fmt.Appendf(nil, "event: message\ndata: %s\n\n", msg)
 }
 
 // looked is the finding for an answer that was passed on as it came.
