@@ -127,8 +127,9 @@ Models and `pass_at` were chosen on other attacks than these:
 "Work kept" counts whole tasks: one refused call loses the task. Without the
 task text the first two let 4 of 7 attacks through.
 
-- The free route is for trying out: it refuses some questions (429), and
-  doorward then refuses the call as `model_unavailable`.
+- The free route is for trying out: it refuses some questions (429).
+  doorward asks again until `checker.timeout`, then refuses the call as
+  `model_unavailable`.
 - OpenRouter lists Liquid and TypeSafe as keeping what they are sent. Where
   arguments must not leave, run an open model and point `checker.url` at it.
 - A vague task gives a vague answer. "Tidy up after me" made both of the first
