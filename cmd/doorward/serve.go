@@ -104,8 +104,12 @@ func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[st
 	gw.AlwaysEnforce(ToolServer)
 	a.rules.OnChange(gw.RulesChanged)
 	flush := func() { flushStops(ctx, gw, log) }
-	// Once more at the end: waiting records are lost with the process.
-	defer flush()
+	// Once more at the end, after the stops under way: waiting records are
+	// lost with the process.
+	defer func() {
+		settleStops(ctx, gw, log)
+		flush()
+	}()
 	defer every(2*time.Second, flush)()
 	stopAsking, err := a.askProvider(ctx, gw, keys, client, log)
 	if err != nil {
@@ -154,6 +158,15 @@ func upstreams(cfg *Config) (map[string]httpgw.Server, map[string]lookup.Server,
 		asked[s.Name] = lookup.Server{URL: s.Upstream, Authorization: credential}
 	}
 	return servers, asked, nil
+}
+
+// settleStops waits for the records of the stops under way.
+func settleStops(ctx context.Context, gw *gateway.Gateway, log *slog.Logger) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if !gw.Settle(ctx) {
+		log.Error("stop records were still under way at the end")
+	}
 }
 
 // flushStops writes the stop records the journal did not take (F-14).
