@@ -28,8 +28,8 @@ running requests ([withdrawal.md](withdrawal.md)).
 4. Decide by the rules (rules.md); a call they allow may be put to a
    model (checker.md).
 5. Append the `decision` record, with a 2 s deadline (R-5). A refusal is
-   answered first and appended after, up to 64 in one append (R-5a,
-   proposed); its `ts` is when it was decided. These are still recorded
+   answered first and appended after, up to 64 in one append (R-5a);
+   its `ts` is when it was decided. These are still recorded
    first: what the model held back, for a person approves it by its number;
    a request over 64 KiB. With 1024 waiting, a refusal waits for a place.
 6. Forward or refuse, by mode:

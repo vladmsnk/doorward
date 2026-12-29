@@ -16,8 +16,8 @@
 | F-12 | Model endpoint fails | Proposal without the explanation | Same |
 | F-13 | The rule set cannot be refreshed (a patch record does not verify, the database is unreachable) | Forward; `/healthz` 503 | Refuse `503`, record `rules_stale`: a narrowing or revoking patch may be missing |
 | F-21 | The server does not answer a lookup in 5 s, or not usably (catalog.md) | Forward; the record says `object_invalid` | Refuse |
-| F-22 | The model does not answer in `checker.timeout`, or not usably (checker.md) | It is not asked | Refuse, reason `model_unavailable`; with `on_failure: "pass"` forward, and the record says `failed` |
-| F-23 (proposed) | Doorward is killed before the records of refusals are written | The same for requests without a valid token | Up to 1024 refusals are not on record, and nothing says so but the attempt id the agent was told. An orderly end writes them first |
+| F-22 | The model does not answer in `checker.timeout`, or not usably (checker.md); while it is busy it is asked again until then | It is not asked | Refuse, reason `model_unavailable`; with `on_failure: "pass"` forward, and the record says `failed` |
+| F-23 | Doorward is killed before the records of refusals are written | The same for requests without a valid token | Up to 1024 refusals are not on record, and nothing says so but the attempt id the agent was told. An orderly end writes them first |
 
 Withdrawal, proposed with W-1 to W-6:
 

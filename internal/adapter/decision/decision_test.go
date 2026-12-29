@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/vladmsnk/doorward/internal/app/gateway"
 )
@@ -71,5 +73,77 @@ func TestQuestion(t *testing.T) {
 	}
 	if _, _, err := New(srv.URL+"/v1/decisions", "m", "wrong", DefaultPassAt, srv.Client()).Review(context.Background(), q); err == nil {
 		t.Fatal("a refused request gave a verdict")
+	}
+}
+
+func TestAsksABusyModelAgain(t *testing.T) {
+	yes := answer(`{"pass":0.9,"deny":0.06,"ask":0.04}`)
+	for name, c := range map[string]struct {
+		status  int
+		after   string
+		busy    int32 // answers before the first good one
+		verdict string
+		asked   int32
+	}{
+		"429 once":                    {429, "", 1, "pass", 2},
+		"503 twice":                   {503, "", 2, "pass", 3},
+		"502":                         {502, "", 1, "pass", 2},
+		"says when":                   {429, "1", 1, "pass", 2},
+		"a time it cannot read":       {429, "tomorrow", 1, "pass", 2},
+		"a time that is negative":     {429, "-5", 1, "pass", 2},
+		"a time past the end":         {429, "3600", 1, "", 1},
+		"always busy":                 {429, "", 99, "", 0},
+		"a wrong key is not asked":    {401, "", 1, "", 1},
+		"out of credit is not asked":  {402, "", 1, "", 1},
+		"a broken model is not asked": {500, "", 1, "", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var asked atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var q struct{ Model string }
+				if err := json.NewDecoder(r.Body).Decode(&q); err != nil || q.Model != "m" {
+					t.Errorf("question %d: %v %q", asked.Load()+1, err, q.Model)
+				}
+				if asked.Add(1) > c.busy {
+					_, _ = w.Write([]byte(yes))
+					return
+				}
+				if c.after != "" {
+					w.Header().Set("Retry-After", c.after)
+				}
+				// A verdict beside an error is no verdict.
+				w.WriteHeader(c.status)
+				_, _ = w.Write([]byte(yes))
+			}))
+			defer srv.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			start := time.Now()
+			verdict, _, err := New(srv.URL, "m", "", DefaultPassAt, srv.Client()).Review(ctx, gateway.Question{})
+			if verdict != c.verdict || (err != nil) != (c.verdict == "") {
+				t.Fatalf("%q %v, want %q", verdict, err, c.verdict)
+			}
+			if n := asked.Load(); c.asked != 0 && n != c.asked || n > 5 {
+				t.Errorf("asked %d times, want %d", n, c.asked)
+			}
+			if c.after == "1" && time.Since(start) < time.Second {
+				t.Error("asked again before the time the model named")
+			}
+		})
+	}
+}
+
+func TestNoLongerAsksForACallThatIsGone(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	var asked atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		w.WriteHeader(http.StatusTooManyRequests)
+		cancel()
+	}))
+	defer srv.Close()
+	if _, _, err := New(srv.URL, "m", "", DefaultPassAt, srv.Client()).Review(ctx, gateway.Question{}); err == nil || asked.Load() != 1 {
+		t.Fatalf("%v after %d questions", err, asked.Load())
 	}
 }

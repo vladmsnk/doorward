@@ -10,8 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/vladmsnk/doorward/internal/app/gateway"
 	"github.com/vladmsnk/doorward/internal/domain/policy"
@@ -59,15 +62,40 @@ type question struct {
 }
 
 // Review returns the verdict and, in place of a reason, the probabilities.
+// While the model is busy it asks again until ctx ends.
 func (r *Reviewer) Review(ctx context.Context, q gateway.Question) (verdict, reason string, err error) {
 	body, err := json.Marshal(map[string]any{"model": r.model, "state": q,
 		"questions": map[string]question{"verdict": {Type: "choice", Instructions: instructions, Criteria: criteria}}})
 	if err != nil {
 		return "", "", err
 	}
+	for wait := firstWait; ; wait = min(2*wait, longestWait) {
+		raw, busy, err := r.send(ctx, body)
+		if err == nil {
+			return r.verdict(raw)
+		}
+		if busy == nil {
+			return "", "", err
+		}
+		jittered := wait/2 + rand.N(wait/2) //nolint:gosec // spreads load, guards nothing
+		if !pause(ctx, max(busy.after, jittered)) {
+			return "", "", err
+		}
+	}
+}
+
+const (
+	firstWait   = 500 * time.Millisecond
+	longestWait = 4 * time.Second
+)
+
+// overload is an answer that says to ask again, after a time if it names one.
+type overload struct{ after time.Duration }
+
+func (r *Reviewer) send(ctx context.Context, body []byte) (raw []byte, busy *overload, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.url, bytes.NewReader(body))
 	if err != nil {
-		return "", "", err
+		return nil, nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if r.key != "" {
@@ -75,17 +103,36 @@ func (r *Reviewer) Review(ctx context.Context, q gateway.Question) (verdict, rea
 	}
 	resp, err := r.hc.Do(req)
 	if err != nil {
-		return "", "", err
+		return nil, nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
-	if err != nil {
-		return "", "", err
+	switch resp.StatusCode {
+	case http.StatusOK:
+		raw, err = io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
+		return raw, nil, err
+	case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable:
+		busy = &overload{}
+		if s, err := strconv.ParseUint(resp.Header.Get("Retry-After"), 10, 16); err == nil {
+			busy.after = time.Duration(s) * time.Second
+		}
 	}
-	if resp.StatusCode != http.StatusOK {
-		return "", "", fmt.Errorf("decision: status %d", resp.StatusCode)
+	return nil, busy, fmt.Errorf("decision: status %d", resp.StatusCode)
+}
+
+// pause reports whether the wait is over before ctx is. It does not wait
+// at all for what would come too late.
+func pause(ctx context.Context, d time.Duration) bool {
+	if end, ok := ctx.Deadline(); ok && time.Until(end) <= d {
+		return false
 	}
-	return r.verdict(raw)
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 var errNoVerdict = errors.New("decision: no usable probabilities")

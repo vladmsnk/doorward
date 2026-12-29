@@ -35,6 +35,12 @@ API is refused at start.
 | Otherwise | `deny` |
 | One is missing or outside 0 to 1, or the sum is off by more than 0.05 | No answer |
 
+A model that is busy (429, 502, 503) is asked again while `checker.timeout`
+lasts: after a random 0.25 to 0.5 s, then twice as long each time, up to 2
+to 4 s, and never before the seconds its `Retry-After` names. If the next
+try would come after the timeout, that is no answer at once. No other error
+is tried again.
+
 `pass_at` belongs to one model: the same number is strict for one and lax
 for another. Measure before changing the model or the number.
 
