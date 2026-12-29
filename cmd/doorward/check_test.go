@@ -145,3 +145,20 @@ func TestRefusedTokensAreExplainedOnceAMinute(t *testing.T) {
 		t.Fatal("again after a minute")
 	}
 }
+
+func TestCheckOfOneServer(t *testing.T) {
+	srv := strictServer(t, "")
+	path := writeConfig(t, fmt.Sprintf(`{"public_url":"http://doorward.test","database_url_env":"CHECK_NO_DATABASE",%s,
+		"servers":[{"name":"ci","upstream":%q},{"name":"wiki","upstream":%q}]}`, signer, srv.URL, srv.URL))
+	for _, name := range []string{"crm", "doorward"} {
+		out, err := runCmd("check", "--config", path, "--server", name)
+		if err == nil || err.Error() != `server "`+name+`" is not in the configuration` || out != "" {
+			t.Errorf("%s: %v\n%s", name, err, out)
+		}
+	}
+	// The database is not there, so the check fails after it reported.
+	out, err := runCmd("check", "--config", path, "--server", "wiki")
+	if err == nil || !strings.Contains(out, "ok    server wiki: 2 tools") || strings.Contains(out, "server ci") {
+		t.Errorf("%v\n%s", err, out)
+	}
+}
