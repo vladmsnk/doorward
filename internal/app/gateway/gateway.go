@@ -54,6 +54,8 @@ type Gateway struct {
 
 	running  running
 	refusals refusals
+	// stopping counts the stops whose record is not written or kept yet.
+	stopping sync.WaitGroup
 
 	mu        sync.Mutex
 	gapMu     sync.Mutex

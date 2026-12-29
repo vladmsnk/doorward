@@ -310,7 +310,7 @@ func (g *Gateway) stop(t *tracked, enforced bool, rec record.Stop, withdrawn tim
 	rec.Connection, rec.Answer, rec.Messages = p.Connection, p.Answer, p.Messages
 	rec.Withdrawn, rec.At = record.Time(withdrawn), record.Time(at)
 	rec.MS = max(0, at.Truncate(time.Millisecond).Sub(withdrawn.Truncate(time.Millisecond)).Milliseconds())
-	go func() {
+	g.stopping.Go(func() {
 		if enforced {
 			rec.Action = record.Stopped
 			ctx, cancel := context.WithTimeout(context.Background(), cancelDeadline)
@@ -318,12 +318,12 @@ func (g *Gateway) stop(t *tracked, enforced bool, rec record.Stop, withdrawn tim
 			cancel()
 		}
 		written := make(chan int64, 1)
-		go func() {
+		g.stopping.Go(func() {
 			if ready != nil {
 				<-ready
 			}
 			written <- g.recordStop(&rec, t.seq)
-		}()
+		})
 		if enforced {
 			told := Stopped{Why: WhyRevoked, Attempt: t.attempt}
 			select {
@@ -332,7 +332,24 @@ func (g *Gateway) stop(t *tracked, enforced bool, rec record.Stop, withdrawn tim
 			}
 			t.conn.Stopped(told)
 		}
+	})
+}
+
+// Settle waits until every stop made so far is recorded or waits for
+// Flush, and reports false if ctx ended first. A process must call it
+// before it ends, or a stop may leave no record.
+func (g *Gateway) Settle(ctx context.Context) bool {
+	done := make(chan struct{})
+	go func() {
+		g.stopping.Wait()
+		close(done)
 	}()
+	select {
+	case <-done:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 // stateFor gives the rule set as it applies to a server: one that is
