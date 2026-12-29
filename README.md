@@ -158,6 +158,8 @@ export.
    ([docs/deploy.md](docs/deploy.md#withdrawals-at-the-identity-provider)).
    Set `DOORWARD_DATABASE_URL` (PostgreSQL 16), the credential variable,
    and `DOORWARD_UI_PASSWORD` if the pages listen beyond loopback.
+   Then try it: `doorward check --config doorward.json --token-file agent.token`
+   says what is missing, and which agent a token stands for.
 4. **Run** `doorward serve --config doorward.json` and point each agent's
    MCP client at `https://doorward.example.com/mcp/ci`.
 5. **Close the direct path.** Only doorward gets the server's credential, and the network lets only doorward reach the server.
@@ -183,6 +185,7 @@ role, network, keys and their retirement, backups.
 | Command | Does |
 |---|---|
 | `serve --config F` | Gateway, pages and doorward's own tool server |
+| `check --config F [--server S] [--token-env V \| --token-file F]` | Tries the database, the identity provider and every server, and explains a token. Changes nothing |
 | `keygen --kid K --out F` | An Ed25519 signing key and its config line |
 | `patch sign --key F [patch.json]` | Canonicalize, check and sign a patch |
 | `patch submit --config F [patch.jws]` | Accept a signed patch |

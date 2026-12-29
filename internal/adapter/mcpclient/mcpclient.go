@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/vladmsnk/doorward/internal/app/guardian"
+	"github.com/vladmsnk/doorward/internal/domain/catalog"
 	"github.com/vladmsnk/doorward/internal/domain/message"
 	"github.com/vladmsnk/doorward/internal/domain/patch"
 	"github.com/vladmsnk/doorward/internal/domain/policy"
@@ -23,9 +24,10 @@ import (
 )
 
 type Client struct {
-	url   string
-	token func() (string, error)
-	hc    *http.Client
+	url  string
+	name string
+	auth func() (string, error)
+	hc   *http.Client
 
 	mu      sync.Mutex
 	id      int
@@ -35,7 +37,19 @@ type Client struct {
 
 // New calls the MCP endpoint at url with the bearer token token returns.
 func New(url string, token func() (string, error), hc *http.Client) *Client {
-	return &Client{url: url, token: token, hc: hc}
+	return &Client{url: url, name: "doorward-guardian", hc: hc, auth: func() (string, error) {
+		tok, err := token()
+		if err != nil || tok == "" {
+			return "", err
+		}
+		return "Bearer " + tok, nil
+	}}
+}
+
+// NewWith calls the MCP endpoint at url as the named client, with a whole
+// Authorization header, none when it is empty.
+func NewWith(url, name, authorization string, hc *http.Client) *Client {
+	return &Client{url: url, name: name, hc: hc, auth: func() (string, error) { return authorization, nil }}
 }
 
 var ErrRefused = errors.New("mcpclient: the call was refused")
@@ -49,12 +63,12 @@ func (c *Client) post(ctx context.Context, msg map[string]any) ([]byte, http.Hea
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	req.Header.Set("MCP-Protocol-Version", "2025-11-25")
-	tok, err := c.token()
+	auth, err := c.auth()
 	if err != nil {
 		return nil, nil, err
 	}
-	if tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
+	if auth != "" {
+		req.Header.Set("Authorization", auth)
 	}
 	if c.session != "" {
 		req.Header.Set("Mcp-Session-Id", c.session)
@@ -104,19 +118,63 @@ func (c *Client) rpc(ctx context.Context, method string, params any) (json.RawMe
 	return r.Result, nil
 }
 
+func (c *Client) start(ctx context.Context) error {
+	if c.started {
+		return nil
+	}
+	if _, err := c.rpc(ctx, "initialize", map[string]any{"protocolVersion": "2025-11-25", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": c.name, "version": "1"}}); err != nil {
+		return err
+	}
+	if _, _, err := c.post(ctx, map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"}); err != nil {
+		return err
+	}
+	c.started = true
+	return nil
+}
+
+// maxPages bounds a tool list whose cursor never ends.
+const maxPages = 100
+
+// List returns the tools the server offers, every page of them.
+func (c *Client) List(ctx context.Context) ([]record.Tool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.start(ctx); err != nil {
+		return nil, err
+	}
+	var tools []record.Tool
+	params := map[string]any{}
+	for range maxPages {
+		res, err := c.rpc(ctx, "tools/list", params)
+		if err != nil {
+			return nil, err
+		}
+		page, err := catalog.ToolsFromAnswer(append(append([]byte(`{"result":`), res...), '}'))
+		if err != nil {
+			return nil, err
+		}
+		tools = catalog.Merge(tools, page)
+		var next struct {
+			Cursor string `json:"nextCursor"`
+		}
+		if err := json.Unmarshal(res, &next); err != nil {
+			return nil, err
+		}
+		if next.Cursor == "" {
+			return tools, nil
+		}
+		params["cursor"] = next.Cursor
+	}
+	return nil, fmt.Errorf("mcpclient: the tool list has more than %d pages", maxPages)
+}
+
 // Tool calls one tool and returns its structured content.
 func (c *Client) Tool(ctx context.Context, name string, args any) (json.RawMessage, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.started {
-		if _, err := c.rpc(ctx, "initialize", map[string]any{"protocolVersion": "2025-11-25", "capabilities": map[string]any{},
-			"clientInfo": map[string]any{"name": "doorward-guardian", "version": "1"}}); err != nil {
-			return nil, err
-		}
-		if _, _, err := c.post(ctx, map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"}); err != nil {
-			return nil, err
-		}
-		c.started = true
+	if err := c.start(ctx); err != nil {
+		return nil, err
 	}
 	res, err := c.rpc(ctx, "tools/call", map[string]any{"name": name, "arguments": args})
 	if err != nil {

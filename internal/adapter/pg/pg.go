@@ -58,6 +58,20 @@ func Open(ctx context.Context, dsn string) (*DB, error) {
 	return db, nil
 }
 
+// Probe connects, creates nothing, and reports whether the tables exist.
+func Probe(ctx context.Context, dsn string) (bool, error) {
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		return false, fmt.Errorf("pg: %w", err)
+	}
+	defer pool.Close()
+	ok, err := (&DB{pool: pool}).ready(ctx)
+	if err != nil {
+		return false, fmt.Errorf("pg: %w", err)
+	}
+	return ok, nil
+}
+
 // Urgent is the same journal over connections of its own, for what a
 // withdrawal needs: however many calls wait to be recorded, it does not
 // wait behind them (W-3).

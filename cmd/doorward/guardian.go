@@ -38,16 +38,7 @@ func runGuardian(ctx context.Context, f guardianFlags, out io.Writer, log *slog.
 	if f.gateway == "" {
 		return errors.New("guardian needs --gateway, the gateway's base URL")
 	}
-	token := func() (string, error) {
-		switch {
-		case f.tokenFile != "":
-			b, err := os.ReadFile(f.tokenFile)
-			return strings.TrimSpace(string(b)), err
-		case f.tokenEnv != "":
-			return os.Getenv(f.tokenEnv), nil
-		}
-		return "", nil
-	}
+	token := func() (string, error) { return tokenFrom(f.tokenFile, f.tokenEnv) }
 	hc := &http.Client{Timeout: 30 * time.Second}
 	client := mcpclient.New(strings.TrimRight(f.gateway, "/")+"/mcp/"+ToolServer, token, hc)
 	var signer guardian.Signer

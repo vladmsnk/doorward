@@ -19,7 +19,8 @@ const (
 	cacheFor     = 5 * time.Minute
 	refetchAfter = 30 * time.Second
 	maxJWKS      = 1 << 20
-	leeway       = time.Minute
+	// Leeway allows for clocks that differ (spec/identity.md).
+	Leeway       = time.Minute
 	fetchTimeout = 5 * time.Second
 )
 
@@ -46,7 +47,7 @@ func New(issuer, jwksURL string, audience func(string) string, client *http.Clie
 // old or the token names a key not yet seen. When the provider cannot be
 // reached, the cached keys still serve (F-5).
 func (v *Verifier) Verify(ctx context.Context, server, token string) (identity.Claims, error) {
-	pol := identity.Policy{Issuer: v.issuer, Audience: v.audience(server), Leeway: leeway}
+	pol := identity.Policy{Issuer: v.issuer, Audience: v.audience(server), Leeway: Leeway}
 	keys := v.current(ctx, false)
 	c, err := identity.Verify(token, keys, pol, v.now())
 	if errors.Is(err, identity.ErrKid) {
@@ -113,11 +114,16 @@ func (v *Verifier) refresh(ctx context.Context, done chan struct{}, started time
 }
 
 func (v *Verifier) fetch(ctx context.Context) (identity.KeySet, error) {
-	req, err := http.NewRequestWithContext(ctx, "GET", v.url, nil)
+	return Fetch(ctx, v.url, v.client)
+}
+
+// Fetch reads the key set at url once.
+func Fetch(ctx context.Context, url string, client *http.Client) (identity.KeySet, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := v.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}

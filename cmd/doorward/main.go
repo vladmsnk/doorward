@@ -31,6 +31,9 @@ var version = "dev"
 const usage = `usage: doorward <command> [flags]
 
   serve      --config doorward.json        run the gateway
+  check      --config doorward.json [--server S] [--token-env V | --token-file F]
+                                           try the database, the identity provider and every
+                                           server; with an agent's token, say who it is
   verify     --config doorward.json | --file export.jsonl
   export     --config doorward.json        write the journal, one record per line
   keygen     --kid NAME --out FILE         make an Ed25519 signing key (JWK)
@@ -85,8 +88,8 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer, l
 	since := fs.Duration("since", 7*24*time.Hour, "how far back to look")
 	var gf guardianFlags
 	fs.StringVar(&gf.gateway, "gateway", "", "gateway base URL")
-	fs.StringVar(&gf.tokenEnv, "token-env", "", "variable holding the guardian's bearer token")
-	fs.StringVar(&gf.tokenFile, "token-file", "", "file holding the guardian's bearer token, read before each call")
+	fs.StringVar(&gf.tokenEnv, "token-env", "", "variable holding a bearer token")
+	fs.StringVar(&gf.tokenFile, "token-file", "", "file holding a bearer token; the guardian reads it before each call")
 	fs.DurationVar(&gf.every, "every", 30*time.Second, "time between runs")
 	fs.BoolVar(&gf.once, "once", false, "run once and exit")
 	fs.DurationVar(&gf.ttl, "ttl", time.Hour, "how long the guardian's patches last")
@@ -115,6 +118,16 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out io.Writer, l
 			return err
 		}
 		return serve(ctx, cfg, log, nil)
+	case "check":
+		cfg, err := loadConfig(*configPath)
+		if err != nil {
+			return err
+		}
+		token, err := tokenFrom(gf.tokenFile, gf.tokenEnv)
+		if err != nil {
+			return err
+		}
+		return check(ctx, cfg, *server, token, out)
 	case "verify":
 		if *file != "" {
 			return verifyFile(*file, out)
