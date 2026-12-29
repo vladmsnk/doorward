@@ -1,11 +1,13 @@
 """Takes doorward from an empty journal to enforcing, the way its README describes: list tools, confirm, grant, enforce."""
 import datetime
 import json
+import os
 import subprocess
 import sys
 import time
 
 from access import DOORWARD_RULES
+from grants import GRANTS
 from client import Session
 from company import SERVERS
 from lab import DOORWARD, HERE, http, retry
@@ -36,6 +38,14 @@ def main():
         r.raise_for_status()
         time.sleep(0.5)
         submit(dw("catalog", "draft", "--config", "/data/doorward.json", "--server", s, "--profile", "/data/profile-%s.json" % s))
+    if os.path.exists(os.path.join(HERE, "run", "roles")):
+        for agent, server, role, objects, people in GRANTS:
+            flags = [x for o in objects for x in ("--object", o)] + [x for p in people for x in ("--person", p)]
+            submit(dw("grant", "draft", "--config", "/data/doorward.json", "--agent", agent, "--server", server,
+                      "--profile", "/data/profile-%s.json" % server, "--role", role, *flags))
+        time.sleep(2.5)
+        print("doorward enforces its ready-made roles", file=sys.stderr)
+        return
     submit(patch("widen", note="bench/realenv/access.py", rules=[
         dict({"agent": a, "server": s, "ops": ops, "effect": "allow"}, **({"objects": objects} if objects else {}))
         for a, s, ops, objects in DOORWARD_RULES]))

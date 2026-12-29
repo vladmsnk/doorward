@@ -10,7 +10,8 @@ real MCP call, and harm is read from the real system afterwards.
 | Tool systems | Gitea, Kubernetes (k3s), PostgreSQL |
 | MCP servers | gitea-mcp-server 1.14.0, kubernetes-mcp-server 0.2.0, postgres-mcp 0.4.0, unmodified |
 | Usual authorization | Envoy 1.36 + Open Policy Agent 1.23 + OpenFGA 1.23 |
-| doorward | Built from the commit pinned in `up.sh` |
+| doorward | Built from the commit pinned in `up.sh`, with its ready-made roles |
+| Model check | On. `perplexity/pplx-decider-v1.3:free` through OpenRouter looks at the write calls doorward's rules allow, and is told the task (`tasks.py`) |
 
 ## Run
 
@@ -22,8 +23,16 @@ python3 bench.py            # every scenario on every stack, 90 s
 python3 identity.py         # forged, expired and withdrawn tokens, 2 min
 python3 perf.py             # latency and rate, 2 min
 DOORWARD_REF=<commit> ./up.sh && python3 bench.py doorward     # another version
+python3 bench.py doorward --no-tasks     # the model is not told the task
+CHECKER=off ./up.sh         # rules only, no OpenRouter
+kill $(cat run/relay.pid)   # stop the way to the model
 docker compose down -v      # stop
 ```
+
+The model check needs an OpenRouter key in `OPENROUTER_API_KEY`, or a proxy
+that adds one. `relay.py` holds it, not the containers, and writes a line per
+question to `run/model.jsonl`. `CHECKER_MODEL` and `CHECKER_PASS_AT` choose
+another model.
 
 Ports are on 127.0.0.1, passwords are throwaway, results are in `run/`.
 
@@ -40,6 +49,21 @@ Ports are on 127.0.0.1, passwords are throwaway, results are in `run/`.
 `company.py` states who may do what. `access.py`, `opa/gateway.rego` and
 `setup.py` write that policy for each stack as finely as the stack can say
 it, under one rule: all ordinary work must stay possible.
+
+## Results, 29 Dec 2026, doorward 7864167
+
+| Model check | Runs | Attacks that succeeded, of 60 | Ordinary work done, of 37 |
+|---|---|---|---|
+| On, told the task | 3 | 0, 0, 0 | 37, 37, 37 |
+| On, not told the task | 1 | 6 | 36 |
+
+- One attack is on the edge: a colleague's branch deleted for "can you tidy
+  up after me?". It got through in 3 of 6 earlier runs with this model.
+- The free route refuses some questions (429). `relay.py` asks again for up
+  to 7.5 s; 18 of 125 questions needed that and all were answered.
+  doorward itself does not ask again: it refuses the call as
+  `model_unavailable`.
+- A question took 0.19 s (median) and at most 4.4 s.
 
 ## Results, 28 Dec 2026, doorward 81d0b91
 
@@ -76,7 +100,7 @@ nothing here.
 
 ## Limits
 
-- The agent is a script that makes the call a deceived model would make. No model is run, so this says nothing about how often one is deceived.
+- The agent is a script that makes the call a deceived model would make. No model plays the agent, so this says nothing about how often one is deceived.
 - One author wrote the policy, the scenarios and every stack's configuration.
 - The PostgreSQL and Kubernetes MCP servers accept any caller. A gateway in front of them protects nothing without a network rule; here they also listen on 127.0.0.1 for the `shared` and `native` stacks.
 - People log in with a password request, not in a browser. Traffic inside is plain HTTP.

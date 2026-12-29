@@ -136,6 +136,11 @@ def envoy(tokens):
     save("envoy.yaml", text.replace("@ROUTES@\n", routes).replace("@PROVIDERS@\n", providers).replace("@RULES@\n", rules))
 
 
+# The model that looks at the calls doorward's rules allow, reached through relay.py on this machine.
+CHECKER = {"url": "http://host.docker.internal:14600/decisions", "model": os.environ.get("CHECKER_MODEL") or "perplexity/pplx-decider-v1.3:free",
+           "pass_at": float(os.environ.get("CHECKER_PASS_AT") or 0.5), "timeout": "15s"}
+
+
 def doorward(tokens):
     path = os.path.join(RUN, "person.jwk")
     if os.path.exists(path):
@@ -143,17 +148,23 @@ def doorward(tokens):
     trust = subprocess.run([os.path.join(RUN, "doorward"), "keygen", "--kid", "person", "--out", path], capture_output=True, text=True, check=True).stdout
     upstream = {"gitea": "http://gitea-mcp:8080/mcp", "postgres": "http://pg-mcp:8000/mcp", "kubernetes": "http://k8s-mcp:8080/mcp"}
     base = "http://kc:8080/realms/work"
+    roles = os.path.exists(os.path.join(RUN, "roles"))
     save("doorward.json", {
         "listen": ":8080", "public_url": DOORWARD,
-        "identity": {"issuer": base, "jwks_url": base + "/protocol/openid-connect/certs",
+        "identity": {**({"person_claim": "preferred_username"} if roles else {}), "issuer": base, "jwks_url": base + "/protocol/openid-connect/certs",
                      "events": {"metadata_url": base + "/.well-known/ssf-configuration", "token_url": base + "/protocol/openid-connect/token",
                                 "client_id": "doorward", "client_secret_env": "DOORWARD_IDP_SECRET"},
                      "introspection": {"url": base + "/protocol/openid-connect/token/introspect", "client_id": "doorward",
                                        "client_secret_env": "DOORWARD_IDP_SECRET"}},
         "servers": [dict({"name": s, "upstream": u}, **({"credential_env": CREDENTIAL[s], "credential_prefix": "Bearer "} if s in CREDENTIAL else {}))
                     for s, u in upstream.items()],
+        **({"checker": dict(CHECKER, purposes=AGENTS)} if os.path.exists(os.path.join(RUN, "checker")) else {}),
         "keys": [json.loads(trust)]})
     save("doorward.env", "".join("%s=%s\n" % (CREDENTIAL[s], t) for s, t in tokens.items()))
+    if roles:
+        for s in SERVERS:
+            save("profile-%s.json" % s, json.load(open(os.path.join(RUN, "profiles", s + ".json"))))
+        return
     # doorward's own way in: a profile per server says which argument is the object.
     for s, tools in {s: sorted({t for r in ROLES.values() for t in r.get(s, [])}) for s in SERVERS}.items():
         save("profile-%s.json" % s, {"profile": s, "source": "bench/realenv/access.py", "operations": [
