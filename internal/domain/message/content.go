@@ -1,7 +1,6 @@
 package message
 
 import (
-	"bytes"
 	"slices"
 
 	"github.com/vladmsnk/doorward/internal/domain/canonical"
@@ -88,9 +87,7 @@ func Event(stream []byte, end bool) (raw, rest []byte) {
 
 // EventData is the data of one event, nil when it has none.
 func EventData(raw []byte) []byte {
-	raw = bytes.TrimPrefix(raw, []byte("\ufeff"))
-	raw = bytes.ReplaceAll(bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n")), []byte("\r"), []byte("\n"))
-	if all := events(append(raw, "\n\n"...)); len(all) > 0 {
+	if all := events(raw); len(all) > 0 {
 		return all[0]
 	}
 	return nil
