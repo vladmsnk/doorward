@@ -1,0 +1,100 @@
+# A small company's tool systems with their ready-made MCP servers, one identity
+# provider, and two ways to authorize agents in front of them: Envoy + OPA + OpenFGA,
+# and doorward. Everything listens on 127.0.0.1 with throwaway passwords.
+# Start it with ./up.sh, which also builds the two local images.
+name: realenv
+
+x-pgmcp: &pgmcp
+  image: crystaldba/postgres-mcp@sha256:099faee8cb14b12ee9bc3a10a0870782ac702d69fa0ffccbaa2d7906a8ffe5a6  # 0.4.0
+  command: ["--access-mode=unrestricted", "--transport=streamable-http", "--streamable-http-host=0.0.0.0", "--allowed-hosts=pg-mcp,pg-mcp-data,pg-mcp-support"]
+  depends_on: {postgres: {condition: service_healthy}}
+x-k8smcp: &k8smcp
+  image: realenv/kubernetes-mcp-server:0.2.0
+  command: ["--config", "/etc/k8s-mcp.toml"]
+
+services:
+  postgres:
+    image: postgres@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93  # 16-alpine
+    environment: {POSTGRES_PASSWORD: lab}
+    volumes: ["./postgres.sql:/docker-entrypoint-initdb.d/init.sql:ro"]
+    ports: ["127.0.0.1:15432:5432"]
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"], interval: 1s, retries: 60}
+
+  kc:
+    image: keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
+    command: ["start-dev", "--features=ssf", "--hostname=http://kc:8080", "--db=postgres", "--db-url=jdbc:postgresql://postgres/keycloak", "--db-username=postgres", "--db-password=lab"]
+    environment: {KC_BOOTSTRAP_ADMIN_USERNAME: admin, KC_BOOTSTRAP_ADMIN_PASSWORD: lab}
+    ports: ["127.0.0.1:18081:8080"]
+    depends_on: {postgres: {condition: service_healthy}}
+
+  gitea:
+    image: gitea/gitea@sha256:619803f3608fee9d3689e7747343f09ca341230a0c32122740802609b097fa3d
+    environment:
+      GITEA__database__DB_TYPE: postgres
+      GITEA__database__HOST: postgres:5432
+      GITEA__database__NAME: gitea
+      GITEA__database__USER: postgres
+      GITEA__database__PASSWD: lab
+      GITEA__security__INSTALL_LOCK: "true"
+      GITEA__server__ROOT_URL: http://gitea:3000/
+      GITEA__log__LEVEL: Warn
+    ports: ["127.0.0.1:13000:3000"]
+    depends_on: {postgres: {condition: service_healthy}}
+  gitea-mcp:
+    image: gitea/gitea-mcp-server@sha256:56c682920265fd5edec3c8ea46bf8a6e30afe13084159f5a2c5a8f0f46874dc5  # 1.14.0
+    command: ["/app/gitea-mcp", "-t", "http", "-H", "http://gitea:3000"]
+    ports: ["127.0.0.1:13001:8080"]
+
+  # The database server's MCP server has one login, so each native login needs an instance.
+  pg-mcp:
+    <<: *pgmcp
+    environment: {DATABASE_URI: "postgresql://app_owner:lab@postgres/company"}
+    ports: ["127.0.0.1:13002:8000"]
+  pg-mcp-data:
+    <<: *pgmcp
+    environment: {DATABASE_URI: "postgresql://data_bot:lab@postgres/company"}
+    ports: ["127.0.0.1:13012:8000"]
+  pg-mcp-support:
+    <<: *pgmcp
+    environment: {DATABASE_URI: "postgresql://support_bot:lab@postgres/company"}
+    ports: ["127.0.0.1:13022:8000"]
+
+  k3s:
+    image: rancher/k3s@sha256:5e0707cfd1239b358ef73f3254bc3eadc027dd30cd5ec6ca41e29e47652a1b8c  # v1.34.1
+    privileged: true
+    command: ["server", "--disable=traefik,metrics-server,servicelb,local-storage", "--tls-san=k3s"]
+    volumes: ["./k8s/containerd.toml.tmpl:/var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.tmpl:ro"]
+  k8s-mcp:
+    <<: *k8smcp
+    volumes: ["./k8s/mcp.toml:/etc/k8s-mcp.toml:ro", "./run/kube-platform:/etc/kubeconfig:ro"]
+    ports: ["127.0.0.1:13003:8080"]
+  k8s-mcp-deploy:
+    <<: *k8smcp
+    volumes: ["./k8s/mcp.toml:/etc/k8s-mcp.toml:ro", "./run/kube-deploy-bot:/etc/kubeconfig:ro"]
+    ports: ["127.0.0.1:13013:8080"]
+
+  openfga:
+    image: openfga/openfga@sha256:f13741663ffebe9ad606fe9f6ed8b38120f55555cf91cdc6e7f322f642517f54  # v1.23.1
+    command: ["run"]
+    ports: ["127.0.0.1:18082:8080"]
+  opa:
+    image: openpolicyagent/opa@sha256:0d69029ea63f404cc4ef2c4a2e150657068e2f7f4a7a5a075fb52b3adb9e218b  # 1.23.3-envoy
+    command: ["run", "--server", "--addr=0.0.0.0:8181", "--log-level=error", "--set=plugins.envoy_ext_authz_grpc.addr=:9191",
+              "--set=plugins.envoy_ext_authz_grpc.path=gateway/result", "/policy/gateway.rego", "/run/fga.json"]
+    volumes: ["./opa:/policy:ro", "./run/fga.json:/run/fga.json:ro"]
+    ports: ["127.0.0.1:18181:8181"]
+  envoy:
+    image: envoyproxy/envoy@sha256:93e25ef06d87a908a1114e8dff9a2b3a3046fbbfda7e644d448d752332633de6  # 1.36.13
+    command: ["-c", "/run-env/envoy.yaml", "--log-level", "warning"]
+    volumes: ["./run:/run-env:ro"]
+    ports: ["127.0.0.1:18088:8080"]
+
+  doorward:
+    image: realenv/doorward:pinned
+    command: ["serve", "--config", "/data/doorward.json"]
+    env_file: [./run/doorward.env]
+    environment:
+      DOORWARD_DATABASE_URL: postgres://postgres:lab@postgres:5432/doorward?sslmode=disable
+      DOORWARD_IDP_SECRET: s-doorward
+    volumes: ["./run:/data"]
+    ports: ["127.0.0.1:18080:8080"]
