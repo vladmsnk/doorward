@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptrace"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/vladmsnk/doorward/internal/app/gateway"
 	"github.com/vladmsnk/doorward/internal/domain/identity"
@@ -28,6 +30,11 @@ const InternalHeader = "X-Doorward-Internal"
 // AgentHeader tells doorward's own tool server which agent called it, as
 // the gateway attributed the call. Incoming copies are removed.
 const AgentHeader = "X-Doorward-Agent"
+
+// TaskHeader carries what the agent's program was asked to do, as
+// percent-encoded UTF-8, for a model that checks calls. The tool server
+// does not get it.
+const TaskHeader = "Doorward-Task"
 
 type Server struct {
 	Upstream *url.URL
@@ -99,7 +106,7 @@ func (h *Handler) metadata(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
-	if h.gw.Missed() > 0 || h.gw.Unwritten() > 0 || (h.cfg.Health != nil && h.cfg.Health(r.Context()) != nil) {
+	if h.gw.Missed() > 0 || h.gw.Unwritten() > 0 || h.gw.RefusalsStuck() || (h.cfg.Health != nil && h.cfg.Health(r.Context()) != nil) {
 		http.Error(w, "journal unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -123,6 +130,12 @@ func (h *Handler) mcp(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "doorward: more than one Authorization header", http.StatusBadRequest)
 		return
 	}
+	task, err := taskOf(r.Header)
+	if err != nil {
+		http.Error(w, "doorward: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	r.Header.Del(TaskHeader)
 	body, tooLarge, err := readBody(r)
 	if err != nil {
 		http.Error(w, "doorward: cannot read request", http.StatusBadRequest)
@@ -133,6 +146,7 @@ func (h *Handler) mcp(w http.ResponseWriter, r *http.Request) {
 		Headers:       headersOf(r.Header),
 		Authorization: r.Header.Get("Authorization"), UserAgent: r.UserAgent(),
 		SessionID: r.Header.Get("Mcp-Session-Id"),
+		Task:      task,
 		Resume:    r.Method == http.MethodGet && len(r.Header.Values("Last-Event-Id")) > 0,
 		// Joined, several match no event that was given.
 		LastEvent: strings.Join(r.Header.Values("Last-Event-Id"), ", "),
@@ -178,6 +192,18 @@ func readBody(r *http.Request) ([]byte, bool, error) {
 		return nil, false, err
 	}
 	return b, len(b) > message.MaxBody, nil
+}
+
+func taskOf(h http.Header) (string, error) {
+	values := h.Values(TaskHeader)
+	if len(values) == 0 {
+		return "", nil
+	}
+	task, err := url.PathUnescape(values[0])
+	if len(values) > 1 || err != nil || !utf8.ValidString(task) {
+		return "", errors.New("unreadable " + TaskHeader + " header")
+	}
+	return task, nil
 }
 
 func headersOf(h http.Header) message.Headers {
@@ -239,9 +265,9 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, name string, s
 		c.closing = closingCancels(up.Header)
 		c.tell, c.keeps = canceller(h.cfg.Client, up, v.Message, c.where), sizeOf(v.Message, up.Header)
 	}
-	if c.tell != nil || r.Method == http.MethodGet {
+	if c.tell != nil || r.Method == http.MethodGet || v.ChecksAnswer() {
 		// Whoever cannot read the event ids does not know the rest when
-		// it is asked for.
+		// it is asked for, nor what an answer holds.
 		up.Header.Set("Accept-Encoding", "identity")
 	}
 	start := h.cfg.Now()
@@ -282,8 +308,17 @@ func (h *Handler) exchange(w http.ResponseWriter, up *http.Request, c *call, v g
 	defer func() { _ = resp.Body.Close() }()
 	c.begin(resp)
 	seen := &bounded{}
-	complete := c.relay(w, resp, seen)
+	var held *hold
+	pass := edit(asItIs)
+	if v.Holds() && resp.StatusCode < 400 {
+		held = h.hold(v, resp)
+		pass = held.edit
+	}
+	complete := c.relay(w, resp, seen, pass)
 	out.HTTP, out.SessionID = resp.StatusCode, resp.Header.Get("Mcp-Session-Id")
+	if held != nil {
+		out.Answer = held.found
+	}
 	if !complete {
 		return
 	}
@@ -296,6 +331,9 @@ func (h *Handler) exchange(w http.ResponseWriter, up *http.Request, c *call, v g
 		return
 	}
 	sse := strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream")
+	if v.ChecksAnswer() && !v.Holds() {
+		out.Answer = h.looked(v, seen, sse)
+	}
 	if msg, isErr, found := message.Answer(seen.Bytes(), sse, v.Message.ID); found {
 		if isErr {
 			out.Status = "error"
@@ -306,9 +344,13 @@ func (h *Handler) exchange(w http.ResponseWriter, up *http.Request, c *call, v g
 }
 
 // bounded keeps the first maxInspect bytes written to it.
-type bounded struct{ bytes.Buffer }
+type bounded struct {
+	bytes.Buffer
+	cut bool
+}
 
 func (b *bounded) Write(p []byte) (int, error) {
+	b.cut = b.cut || len(p) > maxInspect-b.Len()
 	if room := maxInspect - b.Len(); room > 0 {
 		b.Buffer.Write(p[:min(len(p), room)])
 	}

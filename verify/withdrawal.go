@@ -9,10 +9,16 @@ import (
 	"time"
 )
 
-// schemaOf is the one schema of each kind.
-func schemaOf(kind string) int64 {
-	if kind == "stop" || kind == "signal" {
+// schemaOf is the schema of a kind; a decision or outcome with members of
+// schema 3 is written as such.
+func schemaOf(kind string, n *node) int64 {
+	switch {
+	case kind == "stop" || kind == "signal":
 		return 2
+	case kind == "decision" && (n.get("targets") != nil || n.get("check") != nil):
+		return 3
+	case kind == "outcome" && n.get("answer") != nil:
+		return 3
 	}
 	return 1
 }

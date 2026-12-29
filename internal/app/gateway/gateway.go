@@ -1,5 +1,5 @@
-// Package gateway decides one MCP request and records it before it is
-// forwarded (spec/gateway.md). Forwarding itself is the HTTP adapter's.
+// Package gateway decides one MCP request and records it, before it is
+// forwarded or after it is refused (spec/gateway.md). Forwarding itself is the HTTP adapter's.
 package gateway
 
 import (
@@ -11,7 +11,7 @@ import (
 
 	"github.com/vladmsnk/doorward/internal/app/catalog"
 	"github.com/vladmsnk/doorward/internal/app/journal"
-	"github.com/vladmsnk/doorward/internal/domain/canonical"
+	"github.com/vladmsnk/doorward/internal/app/lookup"
 	domcat "github.com/vladmsnk/doorward/internal/domain/catalog"
 	"github.com/vladmsnk/doorward/internal/domain/identity"
 	"github.com/vladmsnk/doorward/internal/domain/message"
@@ -45,10 +45,15 @@ type Gateway struct {
 	provider Provider
 	now      func() time.Time
 	newID    func() string
-	// agentClaim names the agent of a token.
-	agentClaim identity.AgentClaim
+	review   *Review
+	earlier  history
+	texts    map[string]domcat.TextReader
+	asker    lookup.Asker
+	// names says which claims name the agent and the person of a token.
+	names identity.Names
 
-	running running
+	running  running
+	refusals refusals
 
 	mu        sync.Mutex
 	gapMu     sync.Mutex
@@ -73,9 +78,13 @@ func New(j *journal.Journal, cat *catalog.Catalog, rules Rules, verifier Verifie
 // must not wait behind the records of calls (W-3).
 func (g *Gateway) RecordStopsIn(j *journal.Journal) { g.stops = j }
 
-// NameAgentsBy sets the claim that names the agent of a token, the same
-// one the verifier requires.
-func (g *Gateway) NameAgentsBy(claim identity.AgentClaim) { g.agentClaim = claim }
+// NameBy sets the claims that name the agent and the person of a token;
+// the agent's is the one the verifier requires.
+func (g *Gateway) NameBy(names identity.Names) { g.names = names }
+
+// ReadTexts sets the readers of texts that hold what a call acts on, by
+// the name a confirmation gives them.
+func (g *Gateway) ReadTexts(readers map[string]domcat.TextReader) { g.texts = readers }
 
 // AlwaysEnforce puts servers in enforce mode whatever the rule set says,
 // as for doorward's own tool server, which shows the whole journal.
@@ -95,6 +104,8 @@ type Request struct {
 	Authorization string
 	UserAgent     string
 	SessionID     string
+	// Task is what the agent's program says it was asked to do.
+	Task string
 	// Resume is set on a GET that names the last event it has, LastEvent.
 	Resume    bool
 	LastEvent string
@@ -133,9 +144,9 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 	}
 	seen, now := g.running.mark(), g.now()
 	state := g.stateFor(r.Server, g.rules.Current())
-	call := policy.Call{Agent: actor.Agent, Grade: actor.Grade, Server: r.Server, Op: m.Op, Readable: m.Readable,
+	call := policy.Call{Agent: actor.Agent, Grade: actor.Grade, Person: actor.Principal, Server: r.Server, Readable: m.Readable,
 		ArgsExact: m.ArgsRecord == nil || m.ArgsRecord.Withheld == ""}
-	call.Tier, call.Object, call.HasObject, call.ObjectInvalid = g.tier(state, r.Server, m)
+	call.Target, call.Also, call.Invalid = g.read(ctx, state, r.Server, m, authErr == nil)
 	var d policy.Decision
 	if authErr != nil {
 		d = policy.Decision{Effect: policy.Deny, Reason: record.ReasonUnauthenticated, Enforced: state.Mode(r.Server) == policy.Enforce}
@@ -154,6 +165,8 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 		var stopped bool
 		if t.rest, sure, stopped = g.running.restOf(t.place, r.LastEvent, now); stopped && d.Enforced {
 			d = policy.Decision{Effect: policy.Deny, Reason: record.ReasonResume, Enforced: true}
+		} else if d.Enforced && g.checksAnswers(state, r.Server) {
+			d = policy.Decision{Effect: policy.Deny, Reason: record.ReasonAnswerUnchecked, Enforced: true}
 		}
 	}
 	if d.Enforced && d.Effect == policy.Allow {
@@ -169,28 +182,38 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 	case unreachable:
 		d = policy.Decision{Effect: policy.Deny, Reason: record.ReasonUnreachable, Enforced: true}
 	}
+	d, check := g.ask(ctx, d, call, m, state, r.Task)
 	if d.Enforced && d.Effect == policy.Allow && !g.running.claim(t) {
 		d = policy.Decision{Effect: policy.Deny, Reason: record.ReasonIDInUse, Enforced: true}
 	}
 	t.allowed = d.Effect == policy.Allow
+	t.described = g.described(state, call)
 	forward := authErr == nil && (!d.Enforced || d.Effect == policy.Allow)
 	rec := &record.Decision{
-		Attempt: t.attempt, Server: r.Server, Method: m.Method, Op: m.Op, Object: call.Object, Tier: call.Tier,
+		Attempt: t.attempt, Server: r.Server, Method: m.Method, Op: call.Op, Object: call.Object, Tier: call.Tier,
 		Readable: m.Readable, Unreadable: m.Unreadable, Actor: actor, Args: m.ArgsRecord, Rules: state.Version,
 		Effect: d.Effect, Rule: d.Rule, Reason: d.Reason, Enforced: d.Enforced, Forwarded: forward, Watch: d.Watch,
+	}
+	if rec.Check = check; len(call.Also) > 0 {
+		rec.Targets = targetsOf(call)
+	}
+	if g.review != nil && !m.Protocol && m.Readable {
+		g.earlier.add(historyKey(call, clip(r.Task, maxTask)), now, call, d.Effect)
 	}
 	v := Verdict{Attempt: rec.Attempt, Message: m, Agent: actor.Agent, Events: t.events, RestSure: sure, tracked: t}
 	for _, o := range t.rest {
 		v.Rest = append(v.Rest, o.conn)
 	}
-	if err := g.append(ctx, g.j, rec); err != nil {
-		if d.Enforced {
-			g.running.remove(t)
-			return Verdict{Status: 503, Body: []byte("doorward: journal unavailable\n"), Attempt: rec.Attempt, Message: m}
+	if forward || !g.recordLater(ctx, rec, now, len(r.Body)) {
+		if err := g.append(ctx, g.j, rec); err != nil {
+			if d.Enforced {
+				g.running.remove(t)
+				return Verdict{Status: 503, Body: []byte("doorward: journal unavailable\n"), Attempt: rec.Attempt, Message: m}
+			}
+			g.missed()
+		} else {
+			v.Seq, t.seq = rec.Seq, rec.Seq
 		}
-		g.missed()
-	} else {
-		v.Seq, t.seq = rec.Seq, rec.Seq
 	}
 	switch {
 	case authErr != nil:
@@ -203,38 +226,32 @@ func (g *Gateway) Decide(ctx context.Context, r Request) Verdict {
 		v.Forward = true
 		v.InjectCredential = d.Enforced
 	default:
-		v.Status, v.Body = message.Refusal(m, d.Reason, v.Seq)
+		v.Status, v.Body = message.Refusal(m, d.Reason, v.Attempt, v.Seq)
 	}
 	return v
 }
 
-func (g *Gateway) tier(s *policy.State, server string, m message.Message) (tier, object string, has, invalid bool) {
+// read lists what a call does, as its confirmation says how to read it.
+// Unconfirmed operations are known by their name alone.
+func (g *Gateway) read(ctx context.Context, s *policy.State, server string, m message.Message, known bool) (target domcat.Target, also []domcat.Target, invalid string) {
+	target = domcat.Target{Op: m.Op, Tool: m.Op, Tier: domcat.Unconfirmed}
 	if !m.Readable {
-		return domcat.Unconfirmed, "", false, false
+		return target, nil, ""
 	}
 	if m.Protocol {
-		return domcat.Protocol, "", false, false
+		target.Tier = domcat.Protocol
+		return target, nil, ""
 	}
-	tier, arg := domcat.TierOf(g.cat.Tool(server, m.Op), s.Confirmation(server, m.Op))
-	if arg == "" || m.Args == nil {
-		return tier, "", false, false
+	c := domcat.InForce(g.cat.Tool(server, m.Op), s.Confirmation(server, m.Op))
+	if c == nil {
+		return target, nil, ""
 	}
-	if !m.Args.IsObject() {
-		return tier, "", false, true
+	target.Tier = c.Tier
+	targets, invalid := c.Read(m.Args, domcat.Sources{Texts: g.texts, Find: g.finder(ctx, s, server, known)})
+	if invalid != "" {
+		return target, nil, invalid
 	}
-	for _, mem := range m.Args.Members() {
-		if mem.Name != arg && canonical.FoldKey(mem.Name) == canonical.FoldKey(arg) {
-			return tier, "", false, true
-		}
-	}
-	switch v := m.Args.Get(arg); {
-	case v == nil:
-		return tier, "", false, false
-	case !v.IsString():
-		return tier, "", false, true
-	default:
-		return tier, v.Str(), true, false
-	}
+	return targets[0], targets[1:], ""
 }
 
 var errNoToken = errors.New("gateway: no bearer token")
@@ -252,12 +269,12 @@ func (g *Gateway) actor(ctx context.Context, r Request, m message.Message) (reco
 		}
 		if err != nil && !errors.Is(err, ErrProviderUnreachable) {
 			unverified, _ := identity.ReadUnverified(tok)
-			return g.agentClaim.Actor(unverified, identity.GradeAsserted, client), c, err
+			return g.names.Actor(unverified, identity.GradeAsserted, client), c, err
 		}
-		return g.agentClaim.Actor(c, identity.GradeVerified, client), c, err
+		return g.names.Actor(c, identity.GradeVerified, client), c, err
 	}
 	if c, ok := identity.ReadUnverified(tok); ok {
-		return g.agentClaim.Actor(c, identity.GradeAsserted, client), c, nil
+		return g.names.Actor(c, identity.GradeAsserted, client), c, nil
 	}
 	return record.Actor{Client: client, Grade: identity.GradeUnknown}, identity.Claims{}, nil
 }
@@ -331,6 +348,8 @@ type Outcome struct {
 	SessionID string
 	// ToolList is the JSON-RPC answer to a tools/list request, if read.
 	ToolList []byte
+	// Answer is what the check of the answer found, nil without one.
+	Answer *record.Answer
 	// Held is not 0 when the connection ended without the answer and the
 	// tool server may work on: the bytes the adapter keeps to cancel it.
 	Held int64
@@ -353,7 +372,7 @@ func (g *Gateway) Done(ctx context.Context, server string, v Verdict, o Outcome)
 			_ = g.cat.Saw(ctx, server, tools)
 		}
 	}
-	rec := &record.Outcome{Attempt: v.Attempt, Status: o.Status, HTTP: o.HTTP, MS: o.Elapsed.Milliseconds()}
+	rec := &record.Outcome{Attempt: v.Attempt, Status: o.Status, HTTP: o.HTTP, MS: o.Elapsed.Milliseconds(), Answer: o.Answer}
 	if err := g.append(ctx, g.j, rec); err != nil {
 		g.missed()
 	}

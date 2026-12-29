@@ -19,7 +19,6 @@ import (
 	"github.com/vladmsnk/doorward/internal/app/catalog"
 	"github.com/vladmsnk/doorward/internal/app/journal"
 	"github.com/vladmsnk/doorward/internal/domain/canonical"
-	domcat "github.com/vladmsnk/doorward/internal/domain/catalog"
 	"github.com/vladmsnk/doorward/internal/domain/patch"
 	"github.com/vladmsnk/doorward/internal/domain/policy"
 	"github.com/vladmsnk/doorward/internal/domain/record"
@@ -258,17 +257,16 @@ func (r *Rules) accept(p patch.Patch, digest string, next *policy.State, at time
 	r.untold = append(r.untold, policy.Change{State: next, Patch: digest, At: at})
 }
 
-// Tier gives an operation's tier under a rule set.
-func (r *Rules) Tier(s *policy.State, server, op string) string {
-	tier, _ := domcat.TierOf(r.cat.Tool(server, op), s.Confirmation(server, op))
-	return tier
+// Operation describes an operation under a rule set.
+func (r *Rules) Operation(s *policy.State, server, op string) policy.Operation {
+	return s.Operation(server, op, r.cat.Tool)
 }
 
 func (r *Rules) context(found map[int64]record.Decision) patch.Context {
 	return patch.Context{
 		State: r.Current(), Accepted: maps.Clone(r.accepted), Revoked: maps.Clone(r.revoked), Servers: r.servers,
-		Evidence: func(seq int64) (record.Decision, bool) { d, ok := found[seq]; return d, ok },
-		Tier:     r.Tier, ProposalTTL: r.cfg.ProposalTTL, Now: r.now(), RequireVerified: r.cfg.RequireVerified,
+		Evidence:  func(seq int64) (record.Decision, bool) { d, ok := found[seq]; return d, ok },
+		Operation: r.Operation, ProposalTTL: r.cfg.ProposalTTL, Now: r.now(), RequireVerified: r.cfg.RequireVerified,
 	}
 }
 
@@ -493,7 +491,7 @@ func (r *Rules) Replay(ctx context.Context, payload []byte, since time.Time) ([]
 		}
 		return nil
 	})
-	return patch.Replay(before, after, recs, r.Tier), err
+	return patch.Replay(before, after, recs, r.Operation), err
 }
 
 // Active lists the rules in force at now, newest first.

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/vladmsnk/doorward/internal/app/journal"
+	domcat "github.com/vladmsnk/doorward/internal/domain/catalog"
 	"github.com/vladmsnk/doorward/internal/domain/identity"
 	"github.com/vladmsnk/doorward/internal/domain/policy"
 	"github.com/vladmsnk/doorward/internal/domain/record"
@@ -73,6 +74,8 @@ type tracked struct {
 	// agent has.
 	answers bool
 	events  *EventIDs
+	// described is what is known of the things its answer holds.
+	described []domcat.Answer
 	// rest are the requests whose answer this one may carry on.
 	rest []*tracked
 

@@ -1,10 +1,12 @@
 package patch
 
 import (
+	"cmp"
 	"math"
 	"slices"
 	"time"
 
+	"github.com/vladmsnk/doorward/internal/domain/catalog"
 	"github.com/vladmsnk/doorward/internal/domain/identity"
 	"github.com/vladmsnk/doorward/internal/domain/policy"
 	"github.com/vladmsnk/doorward/internal/domain/record"
@@ -49,8 +51,8 @@ type Context struct {
 	Servers  map[string]bool
 	// Evidence returns the decision record with a seq, if there is one.
 	Evidence func(seq int64) (record.Decision, bool)
-	// Tier gives the tier of an operation under a rule set, for self-tests.
-	Tier func(s *policy.State, server, op string) string
+	// Operation describes an operation under a rule set, for self-tests.
+	Operation func(s *policy.State, server, op string) policy.Operation
 	// ProposalTTL bounds the expiry of an unsigned proposal.
 	ProposalTTL time.Duration
 	Now         time.Time
@@ -74,7 +76,7 @@ func Check(p Patch, digest string, signer *Key, c Context) []string {
 		if signer.RetiredAfter > 0 {
 			add(CodeKeyRetired)
 		}
-	} else if p.Class == Widen || p.Class == Revoke || p.Class == Settings {
+	} else if widening(p.Class) {
 		add(CodeGuardianWidens)
 	}
 	if p.Expires != "" {
@@ -104,6 +106,11 @@ func Check(p Patch, digest string, signer *Key, c Context) []string {
 	}
 	for _, cf := range p.Catalog {
 		if !c.Servers[cf.Server] {
+			add(CodeUnknownServer)
+		}
+	}
+	for _, a := range p.Approve {
+		if !c.Servers[a.Server] {
 			add(CodeUnknownServer)
 		}
 	}
@@ -147,8 +154,13 @@ func Recheck(p Patch, signer Key, seq int64, at time.Time, evidence func(seq int
 	return codes
 }
 
+// widening: a class no guardian signs (R-7).
+func widening(class string) bool {
+	return class == Widen || class == Revoke || class == Settings || class == Approve
+}
+
 func checkKey(p Patch, k Key, add func(string)) {
-	if k.Role == RoleGuardian && (p.Class == Widen || p.Class == Revoke || p.Class == Settings) {
+	if k.Role == RoleGuardian && (widening(p.Class)) {
 		add(CodeGuardianWidens)
 	}
 	if !k.May(p.Class) {
@@ -198,9 +210,8 @@ func checkGuardian(p Patch, maxTTL time.Duration, now time.Time, evidence func(i
 func selfTestPasses(p Patch, digest string, c Context) bool {
 	after := Apply(c.State, p, digest)
 	decide := func(call Call) string {
-		pc := policy.Call{Agent: call.Agent, Grade: identity.GradeVerified, Server: call.Server, Op: call.Op,
-			Object: call.Object, HasObject: call.Object != "", Readable: true, ArgsExact: true}
-		pc.Tier = c.Tier(after, call.Server, call.Op)
+		pc := policy.Call{Agent: call.Agent, Person: call.Person, Grade: identity.GradeVerified, Server: call.Server, Readable: true, ArgsExact: true}
+		pc.Target, pc.Invalid = target(call.Op, call.Object, c.Operation(after, call.Server, call.Op))
 		return policy.Decide(pc, after, c.Now).Effect
 	}
 	for _, call := range p.SelfTest.Deny {
@@ -214,6 +225,31 @@ func selfTestPasses(p Patch, digest string, c Context) bool {
 		}
 	}
 	return true
+}
+
+// target gives an operation and object, as a patch or a record names them,
+// the meaning they have under a rule set.
+func target(op, object string, known policy.Operation) (t catalog.Target, invalid string) {
+	if known.Whole {
+		invalid = policy.ReasonNotRead
+	}
+	return catalog.Target{Op: op, Tool: known.Tool, Tier: known.Tier, Object: object, HasObject: object != "", Built: known.Built}, invalid
+}
+
+// recorded is a recorded call as a rule set reads it.
+func recorded(d record.Decision, operation func(op string) policy.Operation) policy.Call {
+	c := policy.Call{Agent: d.Actor.Agent, Person: d.Actor.Principal, Grade: d.Actor.Grade, Server: d.Server, Readable: d.Readable,
+		ArgsExact: d.Args == nil || d.Args.Withheld == ""}
+	if d.Tier == catalog.Protocol {
+		c.Target = catalog.Target{Op: d.Op, Tier: d.Tier}
+		return c
+	}
+	c.Target, c.Invalid = target(d.Op, d.Object, operation(d.Op))
+	for _, t := range d.Targets[min(1, len(d.Targets)):] {
+		also, invalid := target(t.Op, t.Object, operation(t.Op))
+		c.Also, c.Invalid = append(c.Also, also), cmp.Or(c.Invalid, invalid)
+	}
+	return c
 }
 
 // Change is one recorded call whose effect a candidate rule set changes.
@@ -230,7 +266,7 @@ type Change struct {
 // Replay decides recorded calls again under two rule sets, each at the
 // record's time, and lists those whose effect differs. Mode is not part
 // of the comparison: replay shows what the rules say.
-func Replay(before, after *policy.State, recs []record.Decision, tier func(s *policy.State, server, op string) string) []Change {
+func Replay(before, after *policy.State, recs []record.Decision, operation func(s *policy.State, server, op string) policy.Operation) []Change {
 	var out []Change
 	for _, d := range recs {
 		if !d.Readable || !d.Authenticated() {
@@ -241,13 +277,8 @@ func Replay(before, after *policy.State, recs []record.Decision, tier func(s *po
 			continue
 		}
 		decide := func(s *policy.State) string {
-			c := policy.Call{Agent: d.Actor.Agent, Grade: identity.GradeVerified, Server: d.Server, Op: d.Op,
-				Object: d.Object, HasObject: d.Object != "", Readable: true,
-				ArgsExact: d.Args == nil || d.Args.Withheld == ""}
-			c.Tier = d.Tier
-			if c.Tier != "protocol" {
-				c.Tier = tier(s, d.Server, d.Op)
-			}
+			c := recorded(d, func(op string) policy.Operation { return operation(s, d.Server, op) })
+			c.Grade = identity.GradeVerified
 			return policy.Decide(c, s, at).Effect
 		}
 		b, a := decide(before), decide(after)

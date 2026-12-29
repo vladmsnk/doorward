@@ -16,6 +16,9 @@ disagree, the spec wins until it is changed.
 | [catalog.md](catalog.md) | Operations, tiers, confirmations, service profiles |
 | [rules.md](rules.md) | Rules, the decision, modes |
 | [patch.md](patch.md) | Patches: format, classes, signature, checks, rule set version |
+| [checker.md](checker.md) | A model looks at calls the rules allow, and can only hold them back |
+| [answers.md](answers.md) | What an answer may hold: only what the agent could have asked for (proposed) |
+| [adapt.md](adapt.md) | A model drafts tiers, readings and rules for a new server; a person signs |
 | [guardian.md](guardian.md) | The guardian: detectors, proposals, the doorward tool server |
 | [gateway.md](gateway.md) | The gateway: forwarding, refusals, credentials |
 | [withdrawal.md](withdrawal.md) | What happens to running requests when access is withdrawn (proposed) |
@@ -34,5 +37,6 @@ disagree, the spec wins until it is changed.
 Rewritten on 26 Nov 2026 for the plan in [docs/ROADMAP.md](../docs/ROADMAP.md).
 The R invariants were accepted by the maintainer that day. Items marked
 **proposed** wait for the maintainer. On 24 Dec 2026 the withdrawal
-specification and W-1 to W-6 were added, all proposed. No outside review
-yet.
+specification and W-1 to W-6 were added, all proposed. On 28 Dec 2026
+the maintainer changed R-3 and R-4: a model may hold back a call the rules
+allow. No outside review yet.

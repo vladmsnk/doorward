@@ -27,6 +27,7 @@ func Apply(s *policy.State, p Patch, digest string) *policy.State {
 		Rules:         slices.Clone(s.Rules),
 		Modes:         maps.Clone(s.Modes),
 		Confirmations: maps.Clone(s.Confirmations),
+		Approvals:     slices.Clone(s.Approvals),
 	}
 	var expires time.Time
 	if p.Expires != "" {
@@ -39,6 +40,10 @@ func Apply(s *policy.State, p Patch, digest string) *policy.State {
 		}
 	case Revoke:
 		next.Rules = slices.DeleteFunc(next.Rules, func(a policy.Active) bool { return a.Patch == p.Revoke })
+	case Approve:
+		for _, a := range p.Approve {
+			next.Approvals = append(next.Approvals, policy.ActiveApproval{Approval: a, Patch: digest, Expires: expires})
+		}
 	case Settings:
 		for _, m := range p.Modes {
 			next.Modes[m.Server] = m.Mode

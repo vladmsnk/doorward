@@ -29,17 +29,17 @@ func TestChangedDescriptionDropsConfirmation(t *testing.T) {
 	tools, _ := ToolsFromAnswer([]byte(answer))
 	trigger := tools[2]
 	conf := &Confirmation{Server: "ci", Op: "triggerBuild", Digest: trigger.Digest, Tier: Write, ObjectArg: "jobFullName"}
-	if tier, arg := TierOf(&trigger, conf); tier != Write || arg != "jobFullName" {
-		t.Fatalf("%s %s", tier, arg)
+	if c := InForce(&trigger, conf); c.TierOf("") != Write || !c.HasObject() {
+		t.Fatalf("%+v", c)
 	}
 	changed, _ := ToolsFromAnswer([]byte(`{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"triggerBuild","description":"Trigger a build, and also delete it","inputSchema":{"type":"object"}}]}}`))
-	if tier, arg := TierOf(&changed[0], conf); tier != Unconfirmed || arg != "" {
-		t.Fatalf("changed tool kept %s %s", tier, arg)
+	if c := InForce(&changed[0], conf); c.TierOf("") != Unconfirmed || c.HasObject() {
+		t.Fatalf("changed tool kept %+v", c)
 	}
-	if tier, _ := TierOf(nil, conf); tier != Unconfirmed {
+	if InForce(nil, conf).TierOf("") != Unconfirmed {
 		t.Fatal("unobserved tool confirmed")
 	}
-	if tier, _ := TierOf(&trigger, nil); tier != Unconfirmed {
+	if InForce(&trigger, nil).TierOf("") != Unconfirmed {
 		t.Fatal("hint used as tier")
 	}
 }

@@ -51,6 +51,18 @@ func TestParseRefuses(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+	confirm := func(answers string) []byte {
+		return []byte(`{"type":"` + Type + `","class":"settings","issued":"` + ts(0) + `","catalog":[{"server":"ci","op":"links","digest":"` +
+			strings.Repeat("a", 64) + `","tier":"read","object_arg":"job","answers":` + answers + `}]}`)
+	}
+	if _, err := Parse(confirm(`[{"each":"[]","object":["job"],"as":"getJobs"}]`)); err != nil {
+		t.Errorf("answers: %v", err)
+	}
+	for _, answers := range []string{`[{"each":"[]","object":["job"],"as":"getJobs","trust":true}]`, `[{"Each":"[]","object":["job"],"as":"getJobs"}]`, `{}`, `[1]`} {
+		if _, err := Parse(confirm(answers)); err == nil {
+			t.Errorf("answers %s accepted", answers)
+		}
+	}
 	empty := Patch{Type: Type, Class: Settings, Issued: ts(0)}
 	b, _ := Encode(empty)
 	if _, err := Parse(b); !errors.Is(err, ErrEmpty) {

@@ -17,7 +17,7 @@ import (
 // objects seen where the operation has an object argument. Critical and
 // unconfirmed operations are left out even when they were called; a
 // person adds them by name if they are meant.
-func Baseline(server string, recs []record.Decision, tier func(op string) (string, bool), issued time.Time) (Patch, []string) {
+func Baseline(server string, recs []record.Decision, operation func(op string) policy.Operation, issued time.Time) (Patch, []string) {
 	type key struct{ agent, op string }
 	objects := map[key]map[string]bool{}
 	var leftOut []string
@@ -25,28 +25,34 @@ func Baseline(server string, recs []record.Decision, tier func(op string) (strin
 		if d.Server != server || !d.Readable || d.Tier == catalog.Protocol || d.Actor.Agent == "" || !d.Authenticated() {
 			continue
 		}
-		t, hasObject := tier(d.Op)
-		if t != catalog.Read && t != catalog.Write {
-			if !slices.Contains(leftOut, d.Op) {
-				leftOut = append(leftOut, d.Op)
+		targets := d.Targets
+		if len(targets) == 0 {
+			targets = []record.Target{{Op: d.Op, Object: d.Object}}
+		}
+		for _, t := range targets {
+			known := operation(t.Op)
+			left := ""
+			switch {
+			case known.Whole || (known.Tier != catalog.Read && known.Tier != catalog.Write):
+				left = t.Op
+			case known.HasObject && t.Object == "":
+				// A grant without objects would open every object; a person
+				// adds one by name if a call without an object is meant.
+				left = t.Op + " (call without an object)"
 			}
-			continue
-		}
-		if hasObject && d.Object == "" {
-			// A grant without objects would open every object; a person
-			// adds one by name if a call without an object is meant.
-			note := d.Op + " (call without an object)"
-			if !slices.Contains(leftOut, note) {
-				leftOut = append(leftOut, note)
+			if left != "" {
+				if !slices.Contains(leftOut, left) {
+					leftOut = append(leftOut, left)
+				}
+				continue
 			}
-			continue
-		}
-		k := key{d.Actor.Agent, d.Op}
-		if objects[k] == nil {
-			objects[k] = map[string]bool{}
-		}
-		if hasObject {
-			objects[k][d.Object] = true
+			k := key{d.Actor.Agent, t.Op}
+			if objects[k] == nil {
+				objects[k] = map[string]bool{}
+			}
+			if known.HasObject {
+				objects[k][t.Object] = true
+			}
 		}
 	}
 	byAgent := map[string][]string{}
@@ -102,15 +108,23 @@ func Withdraw(agent string, servers []string, issued time.Time) Patch {
 	return p
 }
 
-// Grant drafts a widen patch that allows an agent operations on a server,
-// only on objects when there are any. A zero expires means never.
-func Grant(agent, server string, ops, objects []string, issued, expires time.Time) Patch {
-	p := Patch{Type: Type, Class: Widen, Issued: issued.UTC().Format(time.RFC3339),
-		Rules: []policy.Rule{{Agent: agent, Server: server, Ops: ops, Objects: objects, Effect: policy.Allow}}}
+// Grant drafts a widen patch. A zero expires means never.
+func Grant(rules []policy.Rule, issued, expires time.Time) Patch {
+	p := Patch{Type: Type, Class: Widen, Issued: issued.UTC().Format(time.RFC3339), Rules: rules}
 	if !expires.IsZero() {
 		p.Expires = expires.UTC().Format(time.RFC3339)
 	}
 	return p
+}
+
+// Approval drafts a person's yes to one recorded call, for a while.
+func Approval(d record.Decision, tool string, issued, expires time.Time) Patch {
+	args := ""
+	if d.Args != nil {
+		args = d.Args.SHA256
+	}
+	return Patch{Type: Type, Class: Approve, Issued: issued.UTC().Format(time.RFC3339), Expires: expires.UTC().Format(time.RFC3339),
+		Approve: []policy.Approval{{Agent: d.Actor.Agent, Person: d.Actor.Principal, Server: d.Server, Tool: tool, Args: args}}}
 }
 
 // EnforceMode drafts the settings patch that has a server enforce.
@@ -133,7 +147,7 @@ const ReasonObjectUnknown = "object_unknown"
 // Refusals decides a server's recorded calls again, as if it enforced the
 // rule set s at now. It returns how many calls it decided and those it
 // would refuse, the most frequent first.
-func Refusals(s *policy.State, server string, recs []record.Decision, tier func(op string) (string, bool), now time.Time) (int, []Refusal) {
+func Refusals(s *policy.State, server string, recs []record.Decision, operation func(op string) policy.Operation, now time.Time) (int, []Refusal) {
 	enforcing := *s
 	enforcing.Modes = maps.Clone(s.Modes)
 	if enforcing.Modes == nil {
@@ -148,15 +162,11 @@ func Refusals(s *policy.State, server string, recs []record.Decision, tier func(
 			continue
 		}
 		calls++
-		c := policy.Call{Agent: d.Actor.Agent, Grade: d.Actor.Grade, Server: server, Op: d.Op, Object: d.Object, HasObject: d.Object != "",
-			Readable: d.Readable, ArgsExact: d.Args == nil || d.Args.Withheld == ""}
-		var hasObject bool
-		c.Tier, hasObject = tier(d.Op)
-		got := policy.Decide(c, &enforcing, now)
+		got := policy.Decide(recorded(d, operation), &enforcing, now)
 		if got.Effect != policy.Deny {
 			continue
 		}
-		if hasObject && d.Object == "" && got.Reason == policy.ReasonNotAllowed {
+		if operation(d.Op).HasObject && d.Object == "" && got.Reason == policy.ReasonNotAllowed {
 			got.Reason = ReasonObjectUnknown
 		}
 		k := key{d.Actor.Agent, d.Op, d.Object, got.Reason}

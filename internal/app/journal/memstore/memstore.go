@@ -47,7 +47,21 @@ func (s *Store) AppendUnless(_ context.Context, kinds []string, after int64, sea
 	return s.appendLocked(seal)
 }
 
+// AppendAll appends every line seal gives, or none.
+func (s *Store) AppendAll(_ context.Context, seal func(int64, string) ([][]byte, error)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.appendAllLocked(seal)
+}
+
 func (s *Store) appendLocked(seal func(int64, string) ([]byte, error)) error {
+	return s.appendAllLocked(func(seq int64, hash string) ([][]byte, error) {
+		line, err := seal(seq, hash)
+		return [][]byte{line}, err
+	})
+}
+
+func (s *Store) appendAllLocked(seal func(int64, string) ([][]byte, error)) error {
 	if s.Fail != nil {
 		return s.Fail
 	}
@@ -56,16 +70,19 @@ func (s *Store) appendLocked(seal func(int64, string) ([]byte, error)) error {
 		h, _ := record.Decode(s.lines[seq-1])
 		hash = h.Hash
 	}
-	line, err := seal(seq, hash)
+	lines, err := seal(seq, hash)
 	if err != nil {
 		return err
 	}
-	h, err := record.Decode(line)
-	if err != nil {
-		return err
+	var kinds []string
+	for _, line := range lines {
+		h, err := record.Decode(line)
+		if err != nil {
+			return err
+		}
+		kinds = append(kinds, h.Kind)
 	}
-	s.lines = append(s.lines, line)
-	s.kinds = append(s.kinds, h.Kind)
+	s.lines, s.kinds = append(s.lines, lines...), append(s.kinds, kinds...)
 	return nil
 }
 

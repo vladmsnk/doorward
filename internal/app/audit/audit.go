@@ -68,6 +68,9 @@ func (a *Audit) Calls(ctx context.Context, limit int) ([]Call, error) {
 			if err := record.DecodeAs(line, &o); err == nil {
 				if i, ok := index[o.Attempt]; ok {
 					calls[i].Outcome = o.Status
+					if o.Answer != nil && o.Answer.Effect != record.AnswerPassed {
+						calls[i].Outcome += ", answer " + strings.ReplaceAll(o.Answer.Effect, "_", " ")
+					}
 				}
 			}
 			return nil
@@ -155,7 +158,7 @@ func (a *Audit) Verify(ctx context.Context) (int64, error) { return a.j.Verify(c
 type Operation struct {
 	Server, Op, Digest string
 	Suggested          string
-	Tier, ObjectArg    string
+	Tier, Object       string
 	Confirmed          bool
 	Stale              bool
 }
@@ -169,9 +172,9 @@ func (a *Audit) Catalog() []Operation {
 	for _, server := range servers {
 		for _, t := range a.cat.Tools(server) {
 			conf := s.Confirmation(server, t.Name)
-			tier, arg := domcat.TierOf(&t, conf)
+			known := domcat.InForce(&t, conf)
 			out = append(out, Operation{Server: server, Op: t.Name, Digest: t.Digest[:12], Suggested: domcat.Suggest(t),
-				Tier: tier, ObjectArg: arg, Confirmed: tier != domcat.Unconfirmed, Stale: conf != nil && conf.Digest != t.Digest})
+				Tier: known.TierOf(""), Object: known.Reads(), Confirmed: known != nil, Stale: conf != nil && conf.Digest != t.Digest})
 		}
 	}
 	return out

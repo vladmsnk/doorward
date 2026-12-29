@@ -19,7 +19,7 @@ func state(rules ...Rule) *State {
 }
 
 func call(op, tier string) Call {
-	return Call{Agent: "deploy-bot", Grade: "asserted", Server: "ci", Op: op, Tier: tier, Readable: true, ArgsExact: true}
+	return Call{Agent: "deploy-bot", Grade: "asserted", Server: "ci", Target: catalog.Target{Op: op, Tier: tier}, Readable: true, ArgsExact: true}
 }
 
 func TestSteps(t *testing.T) {
@@ -41,7 +41,7 @@ func TestSteps(t *testing.T) {
 		{"unreadable", state(allowAll), unreadable, Deny, ReasonUnreadable},
 		{"protocol with no rules", state(), call("rpc:tools/list", catalog.Protocol), Allow, ReasonProtocol},
 		{"inexact numbers", state(allowAll), inexact, Deny, ReasonArgsInexact},
-		{"invalid object", state(allowAll), Call{Agent: "deploy-bot", Server: "ci", Op: "triggerBuild", Tier: catalog.Write, Readable: true, ArgsExact: true, ObjectInvalid: true}, Deny, ReasonObjectBad},
+		{"invalid object", state(allowAll), Call{Agent: "deploy-bot", Server: "ci", Target: catalog.Target{Op: "triggerBuild", Tier: catalog.Write}, Readable: true, ArgsExact: true, Invalid: ReasonObjectBad}, Deny, ReasonObjectBad},
 		{"default deny (R-1)", state(), call("getJobs", catalog.Read), Deny, ReasonNotAllowed},
 		{"allowed", state(allowAll), call("getJobs", catalog.Read), Allow, ReasonAllowed},
 		{"deny wins (R-2)", state(allowAll, denyBuild), withObj(call("triggerBuild", catalog.Write), "run-tests"), Deny, ReasonDenied},
@@ -108,10 +108,13 @@ func randomRule(r *rand.Rand) Rule {
 
 func randomCall(r *rand.Rand) Call {
 	pick := func(xs ...string) string { return xs[r.IntN(len(xs))] }
-	c := Call{Agent: pick("a", "b"), Grade: pick("asserted", "verified"), Server: pick("s1", "s2"), Op: pick("x", "y", "z"),
-		Tier: pick(catalog.Read, catalog.Write, catalog.Critical, catalog.Unconfirmed), Readable: true, ArgsExact: true}
+	c := Call{Agent: pick("a", "b"), Grade: pick("asserted", "verified"), Server: pick("s1", "s2"), Target: catalog.Target{Op: pick("x", "y", "z"),
+		Tier: pick(catalog.Read, catalog.Write, catalog.Critical, catalog.Unconfirmed)}, Readable: true, ArgsExact: true}
 	if r.IntN(2) == 0 {
 		c.Object, c.HasObject = pick("o1", "o2"), true
+	}
+	if r.IntN(3) == 0 {
+		c.Also = []catalog.Target{{Op: pick("x", "y"), Tier: catalog.Write, Object: "o1", HasObject: true}}
 	}
 	return c
 }
@@ -242,7 +245,7 @@ func TestWithdrawn(t *testing.T) {
 func TestTimeAloneWithdrawsNothing(t *testing.T) {
 	r := rand.New(rand.NewPCG(11, 13))
 	allowed := 0
-	for range 20000 {
+	for range 30000 {
 		s := Genesis()
 		s.Modes["s1"] = Enforce
 		for range r.IntN(8) {

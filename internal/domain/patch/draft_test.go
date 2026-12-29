@@ -1,6 +1,7 @@
 package patch
 
 import (
+	"cmp"
 	"slices"
 	"testing"
 	"time"
@@ -16,12 +17,8 @@ func TestBaseline(t *testing.T) {
 		return record.Decision{Server: "ci", Op: op, Object: object, Readable: true, Tier: "write", Actor: record.Actor{Agent: agent}}
 	}
 	tiers := map[string]string{"getJobs": catalog.Read, "triggerBuild": catalog.Write, "replayBuild": catalog.Critical}
-	tier := func(op string) (string, bool) {
-		t, ok := tiers[op]
-		if !ok {
-			return catalog.Unconfirmed, false
-		}
-		return t, op == "triggerBuild"
+	operation := func(op string) policy.Operation {
+		return policy.Operation{Tier: cmp.Or(tiers[op], catalog.Unconfirmed), HasObject: op == "triggerBuild"}
 	}
 	recs := []record.Decision{
 		rec("deploy-bot", "triggerBuild", "run-tests"), rec("deploy-bot", "triggerBuild", "deploy-staging"), rec("deploy-bot", "triggerBuild", "run-tests"),
@@ -29,7 +26,7 @@ func TestBaseline(t *testing.T) {
 		rec("report-bot", "newTool", ""), rec("report-bot", "triggerBuild", ""), {Server: "crm", Op: "getJobs", Readable: true, Actor: record.Actor{Agent: "x"}},
 		{Server: "ci", Op: "rpc:tools/list", Tier: catalog.Protocol, Readable: true, Actor: record.Actor{Agent: "y"}},
 	}
-	p, leftOut := Baseline("ci", recs, tier, time.Date(2026, 11, 26, 0, 0, 0, 0, time.UTC))
+	p, leftOut := Baseline("ci", recs, operation, time.Date(2026, 11, 26, 0, 0, 0, 0, time.UTC))
 	if len(leftOut) != 3 || leftOut[0] != "newTool" || leftOut[1] != "replayBuild" || leftOut[2] != "triggerBuild (call without an object)" {
 		t.Fatalf("critical and unconfirmed operations must be left out: %v", leftOut)
 	}
@@ -73,7 +70,7 @@ func TestWithdraw(t *testing.T) {
 		{"deploy-bot", "rpc:tools/list", catalog.Protocol, policy.Allow},
 		{"report-bot", "getJobs", catalog.Read, policy.Allow},
 	} {
-		if d := policy.Decide(policy.Call{Agent: x.agent, Server: "ci", Op: x.op, Tier: x.tier, Readable: true, ArgsExact: true, Grade: identity.GradeVerified}, s, now); d.Effect != x.want {
+		if d := policy.Decide(policy.Call{Agent: x.agent, Server: "ci", Target: catalog.Target{Op: x.op, Tier: x.tier}, Readable: true, ArgsExact: true, Grade: identity.GradeVerified}, s, now); d.Effect != x.want {
 			t.Errorf("%s %s: %+v", x.agent, x.op, d)
 		}
 	}
@@ -85,7 +82,9 @@ func TestRefusals(t *testing.T) {
 		return record.Decision{Head: record.Head{TS: "2026-12-27T00:00:00.000Z"}, Server: "ci", Op: op, Object: object, Readable: true, Tier: "unconfirmed",
 			Actor: record.Actor{Agent: agent, Grade: grade}}
 	}
-	tier := func(op string) (string, bool) { return catalog.Write, op == "triggerBuild" }
+	operation := func(op string) policy.Operation {
+		return policy.Operation{Tier: catalog.Write, HasObject: op == "triggerBuild"}
+	}
 	grant := func(ops, objects []string, expires time.Time) policy.Active {
 		return policy.Active{Expires: expires, Rule: policy.Rule{Agent: "bot", Server: "ci", Ops: ops, Objects: objects, Effect: policy.Allow}}
 	}
@@ -106,7 +105,7 @@ func TestRefusals(t *testing.T) {
 		rec("bot", "triggerBuild", "prod", verified), rec("bot", "triggerBuild", "prod", verified),
 		rec("bot", "triggerBuild", "", verified), rec("bot", "getLog", "", verified), rec("bot", "getJobs", "", identity.GradeAsserted),
 		rec("other", "getJobs", "", verified), unreadable, refusedToken, protocol, elsewhere,
-	}, tier, now)
+	}, operation, now)
 	want := []Refusal{
 		{"bot", "triggerBuild", "prod", policy.ReasonNotAllowed, 2, "2026-12-27T00:00:00.000Z"},
 		{"bot", "", "", "unreadable", 1, "2026-12-27T00:00:00.000Z"},
@@ -125,7 +124,7 @@ func TestRefusals(t *testing.T) {
 
 func TestDraftsAreValidPatches(t *testing.T) {
 	now := time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)
-	for _, p := range []Patch{Grant("bot", "ci", []string{"getJobs"}, nil, now, time.Time{}), Grant("bot", "ci", []string{"a", "b"}, []string{"x,y"}, now, now.Add(time.Hour)), EnforceMode("ci", now)} {
+	for _, p := range []Patch{Grant([]policy.Rule{{Agent: "bot", Server: "ci", Ops: []string{"a", "b"}, Objects: []string{"x,y"}, Effect: policy.Allow}}, now, now.Add(time.Hour)), EnforceMode("ci", now)} {
 		if err := p.validate(); err != nil {
 			t.Errorf("%+v: %v", p, err)
 		}

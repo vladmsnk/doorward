@@ -23,27 +23,35 @@ running requests ([withdrawal.md](withdrawal.md)).
 
 1. Read the body, at most 4 MiB plus one byte. Keep the exact bytes (I-8).
 2. Read the message (message.md) and the actor (identity.md).
-3. Look up the tier and object (catalog.md).
-4. Decide (rules.md).
-5. Append the `decision` record, with a 2 s deadline (R-5).
+3. Read what the call does and on which objects, asking the server where
+   the confirmation says so (catalog.md).
+4. Decide by the rules (rules.md); a call they allow may be put to a
+   model (checker.md).
+5. Append the `decision` record, with a 2 s deadline (R-5). A refusal is
+   answered first and appended after, up to 64 in one append (R-5a,
+   proposed); its `ts` is when it was decided. These are still recorded
+   first: what the model held back, for a person approves it by its number;
+   a request over 64 KiB. With 1024 waiting, a refusal waits for a place.
 6. Forward or refuse, by mode:
 
 | Situation | Observe | Enforce |
 |---|---|---|
 | Decision `allow` | Forward | Forward |
 | Decision `deny` | Forward | Refuse |
-| Append failed | Forward; count a gap (I-5) | Refuse with `503` |
+| Append failed | Forward; count a gap (I-5) | Refuse with `503`; a refusal stays the answer it was, and its record waits |
 
 7. Track the request, and decide again if anything changed since step 4
    ([withdrawal.md](withdrawal.md)). Then stream the answer back
-   unchanged; for a `tools/list` answer, read a copy for the catalog.
+   unchanged, after its things were looked at where the confirmation
+   describes them ([answers.md](answers.md)); for a `tools/list` answer,
+   read a copy for the catalog.
 8. Append the `outcome` record. A stopped request's is `unknown`.
 
 ## Refusal
 
 | Request | Answer |
 |---|---|
-| `tools/call` | `200`, JSON-RPC result `{"content":[{"type":"text","text":"doorward: denied (<reason>), record <seq>"}],"isError":true}` with the request's `id` |
+| `tools/call` | `200`, JSON-RPC result `{"content":[{"type":"text","text":"doorward: denied (<reason>), record <seq>"}],"isError":true}` with the request's `id`; `record pending, attempt <id>` while the record is not written |
 | Other request | `200`, JSON-RPC error code `-32001`, message `doorward: denied (<reason>)` |
 | Notification, response, `GET`, `DELETE` | `403` |
 | Unreadable | `400`, JSON-RPC error `-32700`, `id` null |
@@ -57,6 +65,7 @@ running requests ([withdrawal.md](withdrawal.md)).
 | Header | Upstream gets |
 |---|---|
 | `Authorization` | Observe, or no credential configured: the agent's, unchanged (I-10). Enforce with a credential configured: removed, replaced by the configured credential. Observe with `observe_with_credential` (proposed, I-10a): the same as enforce |
+| `Doorward-Task` | Removed: it is for doorward (checker.md) |
 | `Accept-Encoding` (proposed) | `identity` on a `GET` and on a request that may need a cancel (withdrawal.md): doorward has to read their event ids. Else unchanged |
 | Every other header | Unchanged |
 | Hop-by-hop headers | Removed (RFC 9110 section 7.6.1) |

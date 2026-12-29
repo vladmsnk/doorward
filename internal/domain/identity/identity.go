@@ -43,7 +43,9 @@ type Claims struct {
 	// Appid is Entra ID's client in v1.0 tokens, Cid is Okta's.
 	Appid, Cid string
 	// Sid is the provider's session (OpenID Connect).
-	Sid           string
+	Sid string
+	// Username is preferred_username (OpenID Connect), UPN is Entra ID's.
+	Username, UPN string
 	Aud           []string
 	Exp, Nbf, Iat *float64
 }
@@ -51,6 +53,34 @@ type Claims struct {
 // AgentClaim is the claim that names the agent. The zero value takes the
 // first there is of act.sub, client_id and azp.
 type AgentClaim string
+
+// PersonClaim is the claim that names the person an agent acts for. The
+// zero value is sub.
+type PersonClaim string
+
+func (by PersonClaim) Known() bool {
+	return by == "" || by == "sub" || by == "preferred_username" || by == "upn"
+}
+
+// Person names whom the agent acts for, "" when it acts on its own. A
+// token without the configured claim keeps its sub: taking its person for
+// nobody would give it the rights of an agent on its own.
+func (by PersonClaim) Person(c Claims, agent string) string {
+	name := ""
+	switch by {
+	case "preferred_username":
+		name = c.Username
+		if name == "service-account-"+strings.ToLower(agent) {
+			return ""
+		}
+	case "upn":
+		name = c.UPN
+	}
+	if name = cmp.Or(name, c.Sub); name == agent {
+		return ""
+	}
+	return name
+}
 
 // Known reports whether the claim may be configured.
 func (by AgentClaim) Known() bool {
@@ -79,14 +109,16 @@ func (by AgentClaim) agent(c Claims) string {
 	return ""
 }
 
+// Names says which claims name the agent and the person.
+type Names struct {
+	Agent  AgentClaim
+	Person PersonClaim
+}
+
 // Actor names the agent and principal of claims.
-func (by AgentClaim) Actor(c Claims, grade, client string) record.Actor {
-	agent := by.agent(c)
-	a := record.Actor{Agent: agent, Client: client, Grade: grade}
-	if c.Sub != agent {
-		a.Principal = c.Sub
-	}
-	return a
+func (n Names) Actor(c Claims, grade, client string) record.Actor {
+	agent := n.Agent.agent(c)
+	return record.Actor{Agent: agent, Principal: n.Person.Person(c, agent), Client: client, Grade: grade}
 }
 
 // FromHeader returns the token of an Authorization header, if it is a
@@ -159,6 +191,7 @@ func claimsOf(p *canonical.Value) Claims {
 		ClientID: str(p.Get("client_id")), Azp: str(p.Get("azp")),
 		Appid: str(p.Get("appid")), Cid: str(p.Get("cid")),
 		ActSub: str(p.Get("act").Get("sub")), Sid: str(p.Get("sid")),
+		Username: str(p.Get("preferred_username")), UPN: str(p.Get("upn")),
 		Exp: num(p.Get("exp")), Nbf: num(p.Get("nbf")), Iat: num(p.Get("iat")),
 	}
 	switch aud := p.Get("aud"); {

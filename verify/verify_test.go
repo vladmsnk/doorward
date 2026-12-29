@@ -30,6 +30,23 @@ func TestGoldenJournalVerifies(t *testing.T) {
 	}
 }
 
+func TestCheckedJournalVerifies(t *testing.T) {
+	lines := golden(t, "journal-checked.jsonl")
+	rep, err := run(lines)
+	if err != nil || rep.Decisions != 6 || rep.Patches != 1 {
+		t.Fatalf("%v %+v", err, rep)
+	}
+	for i, l := range lines {
+		changed := strings.Replace(strings.Replace(l, `"verdict":"deny"`, `"verdict":"pass"`, 1), `"effect":"withheld"`, `"effect":"passed"`, 1)
+		if changed == l {
+			continue
+		}
+		if _, err := run(slices.Replace(slices.Clone(lines), i, i+1, changed)); err == nil {
+			t.Fatal("a changed verdict or finding went unnoticed")
+		}
+	}
+}
+
 func TestRecordExampleIsNotEvidence(t *testing.T) {
 	if _, err := run(golden(t, "journal.jsonl")); err == nil {
 		t.Fatal("the record example names a made-up rule set version and carries no real signature")
@@ -259,7 +276,7 @@ func TestMembersAreReadByExactName(t *testing.T) {
 }
 
 func FuzzVerify(f *testing.F) {
-	for _, l := range append(golden(f, "journal-patches.jsonl"), golden(f, "journal-withdrawal.jsonl")...) {
+	for _, l := range slices.Concat(golden(f, "journal-patches.jsonl"), golden(f, "journal-withdrawal.jsonl"), golden(f, "journal-checked.jsonl")) {
 		f.Add([]byte(l))
 	}
 	f.Add([]byte(`{"a":1,"A":2,"ſ":[1e21,-0,"\u0001"]}`))

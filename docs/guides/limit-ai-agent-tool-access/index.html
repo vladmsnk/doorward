@@ -103,7 +103,7 @@
 <div class="scroll"><table>
 <tr><th>Attempt by <code>deploy-bot</code></th><th>Result</th></tr>
 <tr><td><code>triggerBuild</code> on <code>run-tests</code></td><td>Forwarded to the server with doorward's credential</td></tr>
-<tr><td><code>triggerBuild</code> on <code>deploy-prod</code></td><td>Refused: <code>doorward: denied (not_allowed), record 412</code></td></tr>
+<tr><td><code>triggerBuild</code> on <code>deploy-prod</code></td><td>Refused: <code>doorward: denied (not_allowed), record pending, attempt 6c1e3a157cf1568d</code></td></tr>
 <tr><td><code>createPipeline</code></td><td>Refused: no rule names this critical operation</td></tr>
 <tr><td>Calling the server directly, around doorward</td><td>The server refuses: the agent's token is not its credential</td></tr>
 </table></div><p>The refusal is an ordinary MCP tool result with <code>isError</code> set, so the agent reads why it was refused and which journal record says so. <code>make demo</code> runs these four cases among its checks.</p>

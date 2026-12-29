@@ -17,6 +17,8 @@ import (
 type Store interface {
 	Append(ctx context.Context, seal func(lastSeq int64, lastHash string) ([]byte, error)) error
 	AppendUnless(ctx context.Context, kinds []string, after int64, seal func(lastSeq int64, lastHash string) ([]byte, error)) error
+	// AppendAll appends every line seal gives, or none.
+	AppendAll(ctx context.Context, seal func(lastSeq int64, lastHash string) ([][]byte, error)) error
 	Scan(ctx context.Context, after int64, kinds []string, fn func(line []byte) error) error
 	Get(ctx context.Context, seq int64) ([]byte, error)
 }
@@ -49,6 +51,50 @@ func (j *Journal) AppendUnless(ctx context.Context, kinds []string, after int64,
 	return j.store.AppendUnless(ctx, kinds, after, func(lastSeq int64, lastHash string) ([]byte, error) {
 		return record.Seal(r, lastSeq, lastHash, ts)
 	})
+}
+
+// Late is a decision recorded after it was answered, and when it was made.
+type Late struct {
+	Decision *record.Decision
+	At       time.Time
+}
+
+var errWritten = errors.New("journal: an earlier try may have written these")
+
+// AppendLate appends decisions together, each with the time it was made.
+// It may be called again with the same decisions after an error: a try
+// whose answer was lost may have reached the journal, and none is written
+// twice.
+func (j *Journal) AppendLate(ctx context.Context, late []Late) error {
+	tried := late[0].Decision.Head
+	for {
+		err := j.store.AppendAll(ctx, func(lastSeq int64, lastHash string) ([][]byte, error) {
+			if tried.Hash != "" && lastSeq >= tried.Seq {
+				return nil, errWritten
+			}
+			lines := make([][]byte, 0, len(late))
+			for _, l := range late {
+				line, err := record.Seal(l.Decision, lastSeq, lastHash, l.At)
+				if err != nil {
+					return nil, err
+				}
+				lines, lastSeq, lastHash = append(lines, line), l.Decision.Seq, l.Decision.Hash
+			}
+			return lines, nil
+		})
+		if !errors.Is(err, errWritten) {
+			return err
+		}
+		line, err := j.store.Get(ctx, tried.Seq)
+		if err != nil {
+			return err
+		}
+		h, err := record.Decode(line)
+		if err != nil || h.Hash == tried.Hash {
+			return err
+		}
+		tried = record.Head{}
+	}
 }
 
 // Scan passes each line after a seq, optionally only of some kinds.
