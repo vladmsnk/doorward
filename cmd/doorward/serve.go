@@ -112,15 +112,9 @@ func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[st
 		return err
 	}
 	defer stopAsking()
-	servers, asked := map[string]httpgw.Server{}, map[string]lookup.Server{}
-	for _, s := range cfg.Servers {
-		u, _ := url.Parse(s.Upstream)
-		srv := httpgw.Server{Upstream: u, Observed: s.ObserveWithCredential, Scopes: s.Scopes}
-		if srv.Credential, err = s.authorization(); err != nil {
-			return err
-		}
-		servers[s.Name] = srv
-		asked[s.Name] = lookup.Server{URL: s.Upstream, Authorization: srv.Credential}
+	servers, asked, err := upstreams(cfg)
+	if err != nil {
+		return err
 	}
 	gw.LookUpWith(lookup.New(asked, client))
 	toolsLn, err := net.Listen("tcp", "127.0.0.1:0")
@@ -144,6 +138,22 @@ func serve(ctx context.Context, cfg *Config, log *slog.Logger, ready func(map[st
 		Version: func() string { return a.rules.Current().Version }})
 	return run(ctx, log, a, []listener{{name: "gateway", addr: cfg.Listen, handler: front}, {name: "ui", addr: cfg.UIListen, handler: pages},
 		{name: "tools", ln: toolsLn, handler: tools}}, ready)
+}
+
+// upstreams returns the configured servers, as the gateway forwards to them
+// and as it looks objects up in them.
+func upstreams(cfg *Config) (map[string]httpgw.Server, map[string]lookup.Server, error) {
+	servers, asked := map[string]httpgw.Server{}, map[string]lookup.Server{}
+	for _, s := range cfg.Servers {
+		u, _ := url.Parse(s.Upstream)
+		credential, err := s.authorization()
+		if err != nil {
+			return nil, nil, err
+		}
+		servers[s.Name] = httpgw.Server{Upstream: u, Observed: s.ObserveWithCredential, Scopes: s.Scopes, Credential: credential}
+		asked[s.Name] = lookup.Server{URL: s.Upstream, Authorization: credential}
+	}
+	return servers, asked, nil
 }
 
 // flushStops writes the stop records the journal did not take (F-14).
