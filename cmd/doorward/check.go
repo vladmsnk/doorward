@@ -127,14 +127,10 @@ func (c *checker) signers() {
 
 func (c *checker) server(ctx context.Context, s ServerConfig) {
 	what := "server " + s.Name
-	header := ""
-	if s.CredentialEnv != "" {
-		secret := os.Getenv(s.CredentialEnv)
-		if secret == "" {
-			c.fail(what, s.CredentialEnv+" is not set")
-			return
-		}
-		header = s.CredentialPrefix + secret
+	header, err := s.authorization()
+	if err != nil {
+		c.fail(what, s.CredentialEnv+" is not set")
+		return
 	}
 	tools, err := mcpclient.NewWith(s.Upstream, "doorward-check", header, c.client).List(ctx)
 	if err != nil {

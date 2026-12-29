@@ -125,6 +125,17 @@ expiry: on every configured server, doorward's own included, a `deny` of
 beside the draft: when no call by that name is recorded, which servers
 only observe, and which servers it covers.
 
+`doorward grant draft` drafts a `widen` patch for one agent and server. It
+says beside the draft when an operation is unknown, critical or
+unconfirmed, and when an object was given for one without a confirmed
+object argument.
+
+`doorward enforce draft` drafts the `settings` patch that has a server
+enforce. Beside it, it decides the recorded calls again under the present
+rule set, as if the server enforced now, and lists those it would refuse
+by agent, operation, object and reason. `object_unknown` marks a call
+recorded before its object argument was confirmed.
+
 ## Tests
 
 One negative test per check code; a round trip sign/verify; a byte changed

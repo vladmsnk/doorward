@@ -101,7 +101,7 @@ of them without writing JSON by hand or reading the source.
 | # | Step | State |
 |---|---|---|
 | 26 | `doorward check`; the log says why a token is refused | done |
-| 27 | Drafts for a server without a profile; what enforce mode would refuse | planned |
+| 27 | Drafts for a server without a profile; what enforce mode would refuse | done |
 | 28 | `doorward init`: a configuration from the agents' MCP client file | planned |
 | 29 | Observe with doorward's credential (changes I-10) | waits for the maintainer |
 | 30 | Tokens as Keycloak, Entra ID and Okta issue them (changes spec/identity.md) | waits for the maintainer |

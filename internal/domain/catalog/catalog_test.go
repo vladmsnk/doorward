@@ -74,3 +74,17 @@ func TestProfileDraft(t *testing.T) {
 		}
 	}
 }
+
+func TestDraftFromHints(t *testing.T) {
+	tools, _ := ToolsFromAnswer([]byte(answer))
+	got := DraftFromHints("ci", tools)
+	want := map[string]string{"deleteJob": Critical, "getJobs": Read, "triggerBuild": Write}
+	if len(got) != len(want) {
+		t.Fatalf("%+v", got)
+	}
+	for i, c := range got {
+		if c.Tier != want[c.Op] || c.Digest != tools[i].Digest || c.Server != "ci" || c.ObjectArg != "" {
+			t.Errorf("%+v", c)
+		}
+	}
+}

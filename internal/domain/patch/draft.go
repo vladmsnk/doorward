@@ -1,6 +1,8 @@
 package patch
 
 import (
+	"cmp"
+	"maps"
 	"slices"
 	"sort"
 	"time"
@@ -98,4 +100,78 @@ func Withdraw(agent string, servers []string, issued time.Time) Patch {
 		p.Rules = append(p.Rules, policy.Rule{Agent: agent, Server: s, Ops: []string{policy.Any}, Effect: policy.Deny})
 	}
 	return p
+}
+
+// Grant drafts a widen patch that allows an agent operations on a server,
+// only on objects when there are any. A zero expires means never.
+func Grant(agent, server string, ops, objects []string, issued, expires time.Time) Patch {
+	p := Patch{Type: Type, Class: Widen, Issued: issued.UTC().Format(time.RFC3339),
+		Rules: []policy.Rule{{Agent: agent, Server: server, Ops: ops, Objects: objects, Effect: policy.Allow}}}
+	if !expires.IsZero() {
+		p.Expires = expires.UTC().Format(time.RFC3339)
+	}
+	return p
+}
+
+// EnforceMode drafts the settings patch that has a server enforce.
+func EnforceMode(server string, issued time.Time) Patch {
+	return Patch{Type: Type, Class: Settings, Issued: issued.UTC().Format(time.RFC3339), Modes: []Mode{{Server: server, Mode: policy.Enforce}},
+		Note: "From now on calls without a grant are refused on " + server}
+}
+
+// Refusal is a kind of recorded call that enforce mode would refuse.
+type Refusal struct {
+	Agent, Op, Object, Reason string
+	Calls                     int
+	Last                      string
+}
+
+// ReasonObjectUnknown is the reason of a recorded call whose object was
+// not known yet: nobody can say whether a grant covers it.
+const ReasonObjectUnknown = "object_unknown"
+
+// Refusals decides a server's recorded calls again, as if it enforced the
+// rule set s at now. It returns how many calls it decided and those it
+// would refuse, the most frequent first.
+func Refusals(s *policy.State, server string, recs []record.Decision, tier func(op string) (string, bool), now time.Time) (int, []Refusal) {
+	enforcing := *s
+	enforcing.Modes = maps.Clone(s.Modes)
+	if enforcing.Modes == nil {
+		enforcing.Modes = map[string]string{}
+	}
+	enforcing.Modes[server] = policy.Enforce
+	type key struct{ agent, op, object, reason string }
+	found := map[key]*Refusal{}
+	calls := 0
+	for _, d := range recs {
+		if d.Server != server || !d.Authenticated() || d.Tier == catalog.Protocol {
+			continue
+		}
+		calls++
+		c := policy.Call{Agent: d.Actor.Agent, Grade: d.Actor.Grade, Server: server, Op: d.Op, Object: d.Object, HasObject: d.Object != "",
+			Readable: d.Readable, ArgsExact: d.Args == nil || d.Args.Withheld == ""}
+		var hasObject bool
+		c.Tier, hasObject = tier(d.Op)
+		got := policy.Decide(c, &enforcing, now)
+		if got.Effect != policy.Deny {
+			continue
+		}
+		if hasObject && d.Object == "" && got.Reason == policy.ReasonNotAllowed {
+			got.Reason = ReasonObjectUnknown
+		}
+		k := key{d.Actor.Agent, d.Op, d.Object, got.Reason}
+		if found[k] == nil {
+			found[k] = &Refusal{Agent: k.agent, Op: k.op, Object: k.object, Reason: k.reason}
+		}
+		found[k].Calls++
+		found[k].Last = max(found[k].Last, d.TS)
+	}
+	var out []Refusal
+	for _, r := range found {
+		out = append(out, *r)
+	}
+	slices.SortFunc(out, func(a, b Refusal) int {
+		return cmp.Or(b.Calls-a.Calls, cmp.Compare(a.Agent, b.Agent), cmp.Compare(a.Op, b.Op), cmp.Compare(a.Object, b.Object), cmp.Compare(a.Reason, b.Reason))
+	})
+	return calls, out
 }

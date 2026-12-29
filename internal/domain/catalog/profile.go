@@ -58,3 +58,14 @@ func Draft(server string, p Profile, observed []record.Tool) (confirmed []Confir
 	}
 	return confirmed, unknown
 }
+
+// DraftFromHints confirms every observed tool at the tier its own hints
+// suggest. The server wrote the hints, so the draft proves nothing until
+// a person has read it.
+func DraftFromHints(server string, observed []record.Tool) []Confirmation {
+	var out []Confirmation
+	for _, t := range observed {
+		out = append(out, Confirmation{Server: server, Op: t.Name, Digest: t.Digest, Tier: Suggest(t)})
+	}
+	return out
+}

@@ -163,17 +163,16 @@ export.
 4. **Run** `doorward serve --config doorward.json` and point each agent's
    MCP client at `https://doorward.example.com/mcp/ci`.
 5. **Close the direct path.** Only doorward gets the server's credential, and the network lets only doorward reach the server.
-6. **Grant, then enforce:**
+6. **Grant, then enforce.** Each draft goes to a file; review it, then sign and submit it:
 
    ```sh
-   doorward catalog draft --config doorward.json --server ci --profile profiles/ci.json > catalog.json
-   doorward baseline draft --config doorward.json --server ci > grant.json
-   # review both, then for each:
+   doorward catalog draft  --config doorward.json --server ci > catalog.json   # add --profile profiles/ci.json where a profile exists
+   doorward baseline draft --config doorward.json --server ci > grant.json     # what agents were seen using, or:
+   doorward grant draft    --config doorward.json --agent deploy-bot --server ci --op getJobs > grant.json
+   doorward enforce draft  --config doorward.json --server ci > enforce.json   # says which recorded calls would be refused
+
    doorward patch sign --key you.jwk catalog.json | doorward patch submit --config doorward.json
    ```
-
-   Enforce with a signed settings patch:
-   `{"type":"doorward.patch.v1","class":"settings","issued":"…","modes":[{"server":"ci","mode":"enforce"}]}`.
 7. **Optionally run the guardian:** `doorward guardian --gateway https://doorward.example.com --token-env GUARDIAN_TOKEN`,
    after granting its agent the four tools of doorward's own `doorward` server.
 
@@ -192,8 +191,10 @@ role, network, keys and their retirement, backups.
 | `patch withdraw --config F --agent NAME [--server S]` | Draft one patch that takes all access of an agent away |
 | `withdrawal --config F [RECORD]` | List withdrawals, or report one: who, when, what stopped and how fast, what went on |
 | `patch propose / list / show` | Store, list and print proposals |
-| `catalog draft --config F --server S --profile P` | Draft catalog confirmations from a profile |
+| `catalog draft --config F --server S [--profile P]` | Draft catalog confirmations from a reviewed profile, or from the server's own hints |
 | `baseline draft --config F --server S [--since 168h]` | Draft a grant from recorded use |
+| `grant draft --config F --agent A --server S --op O [--object X] [--expires-in D]` | Draft a grant |
+| `enforce draft --config F --server S [--since 168h]` | Draft the switch to enforce mode, and list the recorded calls it would refuse |
 | `guardian --gateway URL …` | Propose patches from the journal |
 | `verify --config F \| --file F`, `export --config F` | Check and export the journal |
 | `doorward-verify [--keys doorward.json] export.jsonl` | The independent verifier |
