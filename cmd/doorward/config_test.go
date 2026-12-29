@@ -52,12 +52,18 @@ func TestConfigRefuses(t *testing.T) {
 	} {
 		cases[name] = `{"public_url":"http://x","identity":{"issuer":"https://idp","jwks_url":"https://idp/k",` + extra + `}}`
 	}
+	const first = `"url":"https://m/v1/decisions","model":"m"`
 	for name, checker := range map[string]string{ //nolint:gosec // addresses, no secrets
 		"a chat model for a checker": `"url":"https://m/v1/chat/completions","model":"m"`,
 		"a checker's base address":   `"url":"https://m/v1","model":"m"`,
 		"a checker without a model":  `"url":"https://m/v1/decisions"`,
 		"a checker that passes all":  `"url":"https://m/v1/decisions","model":"m","pass_at":0`,
 		"a probability above one":    `"url":"https://m/v1/decisions","model":"m","pass_at":50`,
+		"a fallback without a model": first + `,"fallback":{"url":"https://n/v1/decisions","pass_at":0.4}`,
+		"a fallback that is a chat":  first + `,"fallback":{"url":"https://n/v1/chat/completions","model":"n","pass_at":0.4}`,
+		"a fallback without a bar":   first + `,"fallback":{"url":"https://n/v1/decisions","model":"n"}`,
+		"a fallback that passes all": first + `,"fallback":{"url":"https://n/v1/decisions","model":"n","pass_at":0}`,
+		"a fallback's key in a file": first + `,"fallback":{"url":"https://n/v1/decisions","model":"n","pass_at":0.4,"key":"k"}`,
 	} {
 		cases[name] = `{"public_url":"http://x","checker":{` + checker + `}}`
 	}
@@ -107,6 +113,7 @@ func TestConfigTakesDecisionModels(t *testing.T) {
 	for _, checker := range []string{
 		`"url":"https://m/api/v1/decisions","model":"m"`,
 		`"url":"http://127.0.0.1:8090/v1/systemone","model":"m","pass_at":0.7`,
+		`"url":"https://m/api/v1/decisions","model":"m","fallback":{"url":"https://n/v1/decisions","model":"n","pass_at":0.41,"key_env":"K"}`,
 	} {
 		if _, err := loadConfig(writeConfig(t, `{"public_url":"http://x","checker":{`+checker+`}}`)); err != nil {
 			t.Errorf("%s: %v", checker, err)
