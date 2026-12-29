@@ -17,39 +17,39 @@ import (
 // Config is doorward.json. Unknown members are refused, so a misspelt
 // setting is an error, not a silent default.
 type Config struct {
-	Listen         string          `json:"listen"`
-	UIListen       string          `json:"ui_listen"`
-	PublicURL      string          `json:"public_url"`
-	DatabaseURLEnv string          `json:"database_url_env"`
-	Identity       *IdentityConfig `json:"identity"`
-	Servers        []ServerConfig  `json:"servers"`
-	Keys           []KeyConfig     `json:"keys"`
-	ProposalTTL    string          `json:"proposal_ttl"`
-	Guardian       *GuardianConfig `json:"guardian"`
+	Listen         string          `json:"listen,omitempty"`
+	UIListen       string          `json:"ui_listen,omitempty"`
+	PublicURL      string          `json:"public_url,omitempty"`
+	DatabaseURLEnv string          `json:"database_url_env,omitempty"`
+	Identity       *IdentityConfig `json:"identity,omitempty"`
+	Servers        []ServerConfig  `json:"servers,omitempty"`
+	Keys           []KeyConfig     `json:"keys,omitempty"`
+	ProposalTTL    string          `json:"proposal_ttl,omitempty"`
+	Guardian       *GuardianConfig `json:"guardian,omitempty"`
 }
 
 type IdentityConfig struct {
-	Issuer        string               `json:"issuer"`
-	JWKSURL       string               `json:"jwks_url"`
-	Introspection *IntrospectionConfig `json:"introspection"`
-	Events        *EventsConfig        `json:"events"`
+	Issuer        string               `json:"issuer,omitempty"`
+	JWKSURL       string               `json:"jwks_url,omitempty"`
+	Introspection *IntrospectionConfig `json:"introspection,omitempty"`
+	Events        *EventsConfig        `json:"events,omitempty"`
 }
 
 // IntrospectionConfig turns token checks on: the provider is asked
 // whether each token is still active (RFC 7662).
 type IntrospectionConfig struct {
-	URL             string `json:"url"`
-	ClientID        string `json:"client_id"`
-	ClientSecretEnv string `json:"client_secret_env"`
+	URL             string `json:"url,omitempty"`
+	ClientID        string `json:"client_id,omitempty"`
+	ClientSecretEnv string `json:"client_secret_env,omitempty"`
 }
 
 // EventsConfig turns security events on: the provider is polled for
 // ended sessions and accounts (Shared Signals).
 type EventsConfig struct {
-	MetadataURL     string `json:"metadata_url"`
-	TokenURL        string `json:"token_url"`
-	ClientID        string `json:"client_id"`
-	ClientSecretEnv string `json:"client_secret_env"`
+	MetadataURL     string `json:"metadata_url,omitempty"`
+	TokenURL        string `json:"token_url,omitempty"`
+	ClientID        string `json:"client_id,omitempty"`
+	ClientSecretEnv string `json:"client_secret_env,omitempty"`
 }
 
 func (c *IdentityConfig) check() error {
@@ -71,26 +71,26 @@ func isHTTP(s string) bool {
 }
 
 type ServerConfig struct {
-	Name             string `json:"name"`
-	Upstream         string `json:"upstream"`
-	CredentialEnv    string `json:"credential_env"`
-	CredentialPrefix string `json:"credential_prefix"`
+	Name             string `json:"name,omitempty"`
+	Upstream         string `json:"upstream,omitempty"`
+	CredentialEnv    string `json:"credential_env,omitempty"`
+	CredentialPrefix string `json:"credential_prefix,omitempty"`
 }
 
 type KeyConfig struct {
-	KID       string   `json:"kid"`
-	Role      string   `json:"role"`
-	Classes   []string `json:"classes"`
-	PublicKey string   `json:"public_key"`
-	MaxTTL    string   `json:"max_ttl"`
+	KID       string   `json:"kid,omitempty"`
+	Role      string   `json:"role,omitempty"`
+	Classes   []string `json:"classes,omitempty"`
+	PublicKey string   `json:"public_key,omitempty"`
+	MaxTTL    string   `json:"max_ttl,omitempty"`
 	// RetiredAfter is the last journal seq at which the key's patches
 	// count: earlier patches still verify, later ones are refused.
-	RetiredAfter int64 `json:"retired_after"`
+	RetiredAfter int64 `json:"retired_after,omitempty"`
 }
 
 // GuardianConfig names the agent the guardian acts as; see spec/guardian.md.
 type GuardianConfig struct {
-	Agent string `json:"agent"`
+	Agent string `json:"agent,omitempty"`
 }
 
 // ToolServer is the reserved name of doorward's own tool server.

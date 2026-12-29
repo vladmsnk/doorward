@@ -137,9 +137,22 @@ export.
 ## Deploy
 
 1. **Build.** `make build` writes `bin/doorward` and `bin/doorward-verify`; or use the `Dockerfile`.
-2. **Make a signing key** on your own machine: `doorward keygen --kid you --out you.jwk`.
-   It prints the line for `keys`. The private key never goes to the server.
-3. **Configure** `doorward.json`:
+2. **Start from what agents use now.** Give `init` their MCP client file (`.mcp.json`, `mcp.json`) and your identity provider:
+
+   ```sh
+   doorward init --from .mcp.json --issuer https://login.example.com \
+     --public-url https://doorward.example.com --kid you
+   ```
+
+   | It writes | For |
+   |---|---|
+   | `doorward.json` | The server: every HTTP server of the file, the provider's keys, your public key |
+   | `doorward.env` | The server: the names of the secrets, to fill in |
+   | `clients.json` | The agents, in place of their file: doorward's addresses, no credentials |
+   | `you.jwk` | You: the signing key. It never goes to the server |
+
+   It overwrites nothing, copies no secret, and lists what it left as it is, such as local (stdio) servers.
+3. **Check** `doorward.json`:
 
    ```json
    {
@@ -183,6 +196,7 @@ role, network, keys and their retirement, backups.
 
 | Command | Does |
 |---|---|
+| `init --from FILE --issuer URL --public-url URL --kid K [--dir D]` | Writes a configuration for the servers agents use now |
 | `serve --config F` | Gateway, pages and doorward's own tool server |
 | `check --config F [--server S] [--token-env V \| --token-file F]` | Tries the database, the identity provider and every server, and explains a token. Changes nothing |
 | `keygen --kid K --out F` | An Ed25519 signing key and its config line |
