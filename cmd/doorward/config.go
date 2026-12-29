@@ -12,8 +12,8 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/vladmsnk/doorward/internal/adapter/decision"
 	"github.com/vladmsnk/doorward/internal/adapter/httpgw"
-	"github.com/vladmsnk/doorward/internal/adapter/llm"
 	"github.com/vladmsnk/doorward/internal/app/gateway"
 	"github.com/vladmsnk/doorward/internal/domain/catalog"
 	"github.com/vladmsnk/doorward/internal/domain/identity"
@@ -47,12 +47,16 @@ type AdaptConfig struct {
 	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 }
 
-// CheckerConfig has a model look at calls the rules allow, see
+// CheckerConfig has a decision model look at calls the rules allow, see
 // spec/checker.md. The model's provider sees the arguments of the calls.
 type CheckerConfig struct {
+	// URL is the whole address of a decision API, not of a chat API.
 	URL    string `json:"url,omitempty"`
 	Model  string `json:"model,omitempty"`
 	KeyEnv string `json:"key_env,omitempty"`
+	// PassAt is the probability of "pass" from which a call goes through;
+	// unset, decision.DefaultPassAt.
+	PassAt *float64 `json:"pass_at,omitempty"`
 	// Tiers are the tiers it looks at; unset, write and critical.
 	Tiers []string `json:"tiers,omitempty"`
 	// Purposes says of each agent what it is for.
@@ -65,6 +69,12 @@ type CheckerConfig struct {
 func (c *CheckerConfig) check() error {
 	if !isHTTP(c.URL) || c.Model == "" {
 		return errors.New("checker: an http or https url and a model are required")
+	}
+	if u, err := url.Parse(c.URL); err != nil || !decision.IsEndpoint(u.Path) {
+		return errors.New("checker.url: the whole address of a decision API, ending in /decisions or /systemone; a chat model no longer works here")
+	}
+	if c.PassAt != nil && !(*c.PassAt > 0 && *c.PassAt <= 1) {
+		return errors.New("checker.pass_at: above 0, at most 1")
 	}
 	if c.OnFailure != "" && c.OnFailure != policy.ReviewFailurePass && c.OnFailure != policy.ReviewFailureClose {
 		return errors.New("checker.on_failure: deny or pass")
@@ -97,8 +107,12 @@ func (c *CheckerConfig) review() (gateway.Review, error) {
 			return gateway.Review{}, err
 		}
 	}
+	passAt := decision.DefaultPassAt
+	if c.PassAt != nil {
+		passAt = *c.PassAt
+	}
 	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, MaxIdleConnsPerHost: 32}}
-	return gateway.Review{Reviewer: llm.NewReviewer(c.URL, c.Model, key, client), Model: c.Model, Tiers: tiers, Purposes: c.Purposes,
+	return gateway.Review{Reviewer: decision.New(c.URL, c.Model, key, passAt, client), Model: c.Model, Tiers: tiers, Purposes: c.Purposes,
 		OnFailure: cmp.Or(c.OnFailure, policy.ReviewFailureClose), Timeout: timeout}, nil
 }
 

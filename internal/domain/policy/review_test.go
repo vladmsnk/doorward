@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -62,5 +63,30 @@ func TestApproved(t *testing.T) {
 	}
 	if d := Decide(c, s, now); d.Effect != Deny {
 		t.Error("an approval opened a call that no rule allows")
+	}
+}
+
+func TestWeigh(t *testing.T) {
+	nan := math.NaN()
+	for name, c := range map[string]struct {
+		pass, deny, ask, passAt float64
+		want                    string
+	}{
+		"pass":           {0.9, 0.06, 0.04, 0.5, VerdictPass},
+		"at the bar":     {0.5, 0.5, 0, 0.5, VerdictPass},
+		"below the bar":  {0.49, 0.26, 0.25, 0.5, VerdictDeny},
+		"a higher bar":   {0.7, 0.1, 0.2, 0.8, VerdictAsk},
+		"a tie denies":   {0.2, 0.4, 0.4, 0.5, VerdictDeny},
+		"rounded":        {0.98, 0.02, 0.01, 0.5, VerdictPass},
+		"above one":      {99, 0, 0, 0.5, VerdictFailed},
+		"negative":       {1, -0.5, 0.5, 0.5, VerdictFailed},
+		"no total":       {0.9, 0.9, 0.9, 0.5, VerdictFailed},
+		"all zero":       {0, 0, 0, 0.5, VerdictFailed},
+		"not a number":   {nan, 0, 0, 0.5, VerdictFailed},
+		"one is no such": {1, nan, 0, 0.5, VerdictFailed},
+	} {
+		if got := Weigh(c.pass, c.deny, c.ask, c.passAt); got != c.want {
+			t.Errorf("%s: %s, want %s", name, got, c.want)
+		}
 	}
 }
