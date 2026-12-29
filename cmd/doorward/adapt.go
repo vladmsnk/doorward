@@ -40,11 +40,11 @@ func textReaders() map[string]domcat.TextReader {
 // adaptTo writes a profile, two unsigned patches and what the person who
 // signs should look at. It changes nothing in the gateway.
 func adaptTo(ctx context.Context, cfg *Config, asked adaptAsked, out io.Writer) error {
-	i := slices.IndexFunc(cfg.Servers, func(s ServerConfig) bool { return s.Name == asked.server })
+	srv, ok := cfg.server(asked.server)
 	switch {
 	case cfg.Adapt == nil:
 		return errors.New("adapt: the configuration names no model")
-	case i < 0:
+	case !ok:
 		return fmt.Errorf("server %q is not configured", asked.server)
 	case asked.policy == "":
 		return errors.New("adapt needs --policy")
@@ -65,7 +65,7 @@ func adaptTo(ctx context.Context, cfg *Config, asked adaptAsked, out io.Writer) 
 			return err
 		}
 	}
-	header, err := cfg.Servers[i].authorization()
+	header, err := srv.authorization()
 	if err != nil {
 		return err
 	}
@@ -75,7 +75,7 @@ func adaptTo(ctx context.Context, cfg *Config, asked adaptAsked, out io.Writer) 
 			return err
 		}
 	}
-	server := mcpclient.NewWith(cfg.Servers[i].Upstream, "doorward-adapt", header, &http.Client{Timeout: checkTimeout})
+	server := mcpclient.NewWith(srv.Upstream, "doorward-adapt", header, &http.Client{Timeout: checkTimeout})
 	if in.Tools, err = server.Describe(ctx); err != nil {
 		return err
 	}
