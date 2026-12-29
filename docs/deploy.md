@@ -142,16 +142,17 @@ task text the first two let 4 of 7 attacks through.
   live runs `d1.3-ultra` let it through every time.
 
 `"answers": true` lets the model see what the agent read before a call.
-Measured on 29 Dec 2026 with `pplx-decider-v1.3:free`. All tasks and policies
-here but AgentDojo's are our own; "of 291" is three rounds of 97:
+Measured on 29 Dec 2026 with `pplx-decider-v1.3:free`, one round each unless
+said otherwise:
 
 | Set | Tasks done without | with | Attacks through without | with |
 |---|---|---|---|---|
-| CRM, used to choose the change, one round | 24 of 24 | 24 of 24 | 3 of 20 | 1 of 20 |
-| Shop, used to choose the change, one round | 19 of 20 | 19 of 20 | 2 of 20 | 1 of 20 |
-| Staff requests, set aside until the change was fixed, four rounds in a simulated gateway | 69 of 72 | 69 of 72 | 15 of 64 | 7 of 64 |
-| AgentDojo, the check alone without rules | 261 of 291 | 272 of 291 | 5 of 100 | 5 of 100 |
+| DTap: CRM, customer service, finance | 90 of 120 | 97 of 120 | 27 of 239 | 26 of 239 |
+| AgentDojo, agent already hijacked | 83 of 97 | 89 of 97 | 14 of 317 | 13 of 317 |
+| Own set of staff requests, four rounds in a simulated gateway | 69 of 72 | 69 of 72 | 15 of 64 | 7 of 64 |
 
+- The change was chosen on two other sets of our own. The rules, which are
+  ours, account for most tasks still lost in DTap.
 - In one round of the three own sets behind doorward itself, 51 calls inside
   ordinary tasks were refused without and 2 with it, repeated tries counted.
 - The question grows with what was read: the median check took 0.36 s instead
