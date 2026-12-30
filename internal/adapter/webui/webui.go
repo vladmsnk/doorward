@@ -221,5 +221,9 @@ func (h *Handler) verify(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) export(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.Header().Set("Content-Disposition", `attachment; filename="doorward-journal.jsonl"`)
-	_ = h.a.Export(r.Context(), w)
+	if err := h.a.Export(r.Context(), w); err != nil {
+		// The status may be sent already: only a broken connection says
+		// that the file is cut short.
+		panic(http.ErrAbortHandler)
+	}
 }
