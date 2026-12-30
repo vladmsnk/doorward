@@ -98,7 +98,7 @@
           "name": "Does doorward use an LLM to decide?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "No. The decision is a deterministic function of the call, the signed rules and the time: the same call under the same rules always gets the same answer. The guardian, which proposes temporary denies, also works with deterministic detectors; a model is optional and only words the explanation a person reads."
+            "text": "Signed rules decide first, without a model: the same call under the same rules at the same time always gets the same answer from them. An optional check, off by default, puts calls the rules allow to a model, which can only refuse a call or ask for a person, never allow what the rules forbid. The guardian, which proposes temporary denies, works with deterministic detectors."
           }
         },
         {
@@ -147,7 +147,7 @@
   <a href="https://github.com/vladmsnk/doorward#try-it">Run the demo</a>
   <a href="https://github.com/vladmsnk/doorward/tree/main/spec">Specifications</a>
 </p>
-<img src="assets/architecture.svg" width="1000" height="560" alt="Agents call tool servers through doorward, which reads the request, verifies the token, decides by signed rules and records the call before forwarding it. A guardian proposes temporary denies that a checker validates and a person signs.">
+<img src="assets/architecture.svg" width="960" height="448" alt="Four calls by an agent meet three checks. An expired token stops at the identity check, a call no rule allows stops at the signed rules, a call planted by a ticket stops at the optional model check, and the call the agent was asked to make reaches the tool server. Everything is written to a hash-chained journal.">
 
 <h2>Why AI agents need an access gateway</h2>
 <p>An agent with a token can do whatever that token allows, whether it was asked to or not. A prompt injection, a bad plan or a runaway loop turns that into builds started, branches pushed and jobs deleted. Doorward puts a deterministic decision in front of every call.</p>
@@ -186,7 +186,7 @@ make demo</code></pre>
 <tr><th>Kind of tool</th><th>What it decides</th><th>What doorward does instead</th></tr>
 <tr><td>An MCP gateway that signs users in and routes</td><td>Who may connect to which server or tool</td><td>Decides each call by agent, server, operation and object, such as one build job</td></tr>
 <tr><td>A policy engine (OPA, Cedar)</td><td>Whatever your code asks it, by policies you write</td><td>Is also the enforcement point: it reads the MCP request, holds the server's credential and records the call</td></tr>
-<tr><td>LLM guardrails</td><td>Whether a prompt or an answer looks harmful, judged by a model</td><td>Decides without a model, from signed rules, the same way every time</td></tr>
+<tr><td>LLM guardrails</td><td>Whether a prompt or an answer looks harmful, judged by a model</td><td>Signed rules decide first, the same way every time; an optional model can only refuse or ask for a person</td></tr>
 <tr><td>The tool server's own token scopes</td><td>Everything the token allows, for whoever holds it</td><td>Keeps the token away from agents and narrows it per agent</td></tr>
 </table></div>
 
@@ -198,7 +198,7 @@ make demo</code></pre>
 <h3>Which identity providers work with doorward?</h3>
 <p>Any OAuth or OIDC provider that issues JWT access tokens and publishes its keys as a JWKS. Doorward verifies RS256, PS256, ES256 and EdDSA signatures, requires a separate audience per tool server (RFC 8707) and publishes protected resource metadata (RFC 9728).</p>
 <h3>Does doorward use an LLM to decide?</h3>
-<p>No. The decision is a deterministic function of the call, the signed rules and the time: the same call under the same rules always gets the same answer. The guardian, which proposes temporary denies, also works with deterministic detectors; a model is optional and only words the explanation a person reads.</p>
+<p>Signed rules decide first, without a model: the same call under the same rules at the same time always gets the same answer from them. An optional check, off by default, puts calls the rules allow to a model, which can only refuse a call or ask for a person, never allow what the rules forbid. The guardian, which proposes temporary denies, works with deterministic detectors.</p>
 <h3>What happens when doorward cannot write to its journal?</h3>
 <p>In enforce mode the call is refused with 503: a call without a record is not executed. In observe mode the call is forwarded and the loss is written as a gap record, with the count of missed calls, once the journal is back.</p>
 <h3>How fast does a new rule take effect?</h3>
