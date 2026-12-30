@@ -102,10 +102,14 @@ func (h *Handler) problem(w http.ResponseWriter, status int, msg string) {
 	h.render(w, "problem", map[string]any{"Message": msg})
 }
 
+func (h *Handler) unread(w http.ResponseWriter) {
+	h.problem(w, 500, "The journal could not be read.")
+}
+
 func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 	usage, err := h.a.Overview(r.Context())
 	if err != nil {
-		h.problem(w, 500, "The journal could not be read.")
+		h.unread(w)
 		return
 	}
 	h.render(w, "overview", map[string]any{"Usage": usage})
@@ -118,7 +122,7 @@ func (h *Handler) running(w http.ResponseWriter, _ *http.Request) {
 func (h *Handler) withdrawals(w http.ResponseWriter, r *http.Request) {
 	list, err := h.a.Withdrawals(r.Context())
 	if err != nil {
-		h.problem(w, 500, "The journal could not be read.")
+		h.unread(w)
 		return
 	}
 	h.render(w, "withdrawals", map[string]any{"Withdrawals": list})
@@ -132,7 +136,7 @@ func (h *Handler) withdrawal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		h.problem(w, 500, "The journal could not be read.")
+		h.unread(w)
 		return
 	}
 	h.render(w, "withdrawal", map[string]any{"W": x})
@@ -141,7 +145,7 @@ func (h *Handler) withdrawal(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) calls(w http.ResponseWriter, r *http.Request) {
 	calls, err := h.a.Calls(r.Context(), 500)
 	if err != nil {
-		h.problem(w, 500, "The journal could not be read.")
+		h.unread(w)
 		return
 	}
 	h.render(w, "calls", map[string]any{"Calls": calls})
