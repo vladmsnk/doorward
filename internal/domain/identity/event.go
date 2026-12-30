@@ -89,7 +89,7 @@ func VerifyEvent(token string, keys KeySet, issuer string, s Stream, now time.Ti
 	if c.Iss != issuer {
 		return Event{}, ErrIssuer
 	}
-	if !slices.ContainsFunc(s.Audience, func(a string) bool { return a != "" && contains(c.Aud, a) }) {
+	if !slices.ContainsFunc(s.Audience, func(a string) bool { return a != "" && slices.Contains(c.Aud, a) }) {
 		return Event{}, ErrAudience
 	}
 	if p.payload.Get("exp") != nil || p.payload.Get("sub") != nil {

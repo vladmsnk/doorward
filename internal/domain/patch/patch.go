@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/vladmsnk/doorward/internal/domain/canonical"
@@ -172,7 +173,7 @@ func (p Patch) validate() error {
 		}
 	}
 	for _, r := range p.Rules {
-		if r.Agent == "" || r.Server == "" || len(r.Ops) == 0 || hasEmpty(r.Ops) || hasEmpty(r.Objects) || hasEmpty(r.People) || hasEmpty(r.Except) ||
+		if r.Agent == "" || r.Server == "" || len(r.Ops) == 0 || slices.Contains(r.Ops, "") || slices.Contains(r.Objects, "") || slices.Contains(r.People, "") || slices.Contains(r.Except, "") ||
 			(len(r.Except) > 0 && r.Effect != policy.Allow) {
 			return ErrMalformed
 		}
@@ -242,15 +243,6 @@ func (p Patch) validate() error {
 		return ErrMalformed
 	}
 	return nil
-}
-
-func hasEmpty(xs []string) bool {
-	for _, x := range xs {
-		if x == "" {
-			return true
-		}
-	}
-	return false
 }
 
 // Encode returns the canonical payload of p.
