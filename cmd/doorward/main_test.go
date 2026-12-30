@@ -91,3 +91,20 @@ func TestDispatchStoresListsAndShowsAProposal(t *testing.T) {
 		t.Errorf("shown %q, proposed %q", shown, canon)
 	}
 }
+
+func TestKeygenKeepsAnExistingFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "anna.jwk")
+	if err := keygen("anna", path, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	first, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := keygen("anna", path, io.Discard); err == nil {
+		t.Fatal("a signing key was written over")
+	}
+	if now, err := os.ReadFile(path); err != nil || !bytes.Equal(first, now) {
+		t.Fatalf("the key changed: %v", err)
+	}
+}
