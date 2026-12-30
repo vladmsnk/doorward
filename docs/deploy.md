@@ -33,6 +33,58 @@ machine can read.
 | Catalog | Confirm each server's operations, from a profile where one exists | Every operation is critical; wildcard grants open nothing |
 | Grants | Sign a baseline before switching a server to enforce | Every call to it is refused |
 
+## Docker Compose
+
+One machine with Docker, a host name that points to it, and ports 80 and 443
+open to the internet, where Caddy gets a certificate by itself. Doorward,
+PostgreSQL and HTTPS start together; there is no published image yet.
+
+```sh
+docker build -t doorward:local .                            # in a clone of this repository
+cp -r deploy/compose ~/doorward && cd ~/doorward && mv env.example .env
+doorward init --from .mcp.json --issuer … --public-url https://doorward.example.com --kid you --dir setup
+cp setup/doorward.json setup/doorward.env .                 # setup/you.jwk stays on your own machine
+chmod 600 .env doorward.env                                 # then fill in both
+docker compose up -d
+docker compose exec -T doorward doorward check --config /etc/doorward/doorward.json
+doorward patch sign --key you.jwk patch.json |
+  docker compose exec -T doorward doorward patch submit --config /etc/doorward/doorward.json
+```
+
+- In `.env`: `DOORWARD_HOST` is the host of `public_url`, `DOORWARD_USER` is
+  the owner of `doorward.json`. In `doorward.env`: leave
+  `DOORWARD_DATABASE_URL` empty, `compose.yaml` sets it.
+- For the pages, set `"ui_listen": ":8081"` in `doorward.json` and
+  `DOORWARD_UI_PASSWORD` in `doorward.env`. They answer on the machine
+  itself only: `ssh -L 8081:127.0.0.1:8081 HOST`.
+- After a change of `doorward.json`: `docker compose up -d --force-recreate doorward`.
+- Tool servers in containers of the same machine: join them to the network
+  `front` and publish no port for them.
+- The database user here owns the journal, so whoever takes over doorward
+  could rewrite it. Exports kept elsewhere show that.
+- The journal is in the volume `journal`; `docker compose down -v` deletes it.
+
+## An agent on any machine
+
+An agent on a virtual machine or in a container signs in at the identity
+provider with a key of its own. Doorward only sees the token, so where the
+agent runs makes no difference.
+
+1. In Keycloak, a confidential client for each agent: service account on,
+   standard flow off, "Client Authenticator" Signed JWT with the agent's
+   certificate. The scope of each server it may reach, such as `mcp:ci`, as
+   a default scope.
+2. Set `"scopes": ["mcp:ci"]` on the server in `doorward.json`. Without it
+   the Python SDK asks for every scope Keycloak knows and is refused
+   (`invalid_scope`).
+3. The MCP SDK gets the token and renews it: `PrivateKeyJWTOAuthProvider` in
+   Python, `PrivateKeyJwtProvider` in TypeScript.
+4. In grants, `agent` is the client's ID.
+
+Tested with Keycloak 26.8.4 and the Python SDK 2.4.1; TypeScript is from its
+documentation. Whoever copies the key can sign in as the agent until its
+client is disabled: keep it readable for the agent alone.
+
 ## Kubernetes
 
 There is no published image yet: build one with `docker build -t REGISTRY/doorward:TAG .`
