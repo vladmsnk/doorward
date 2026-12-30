@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"math/big"
+	"slices"
 	"strings"
 	"time"
 
@@ -239,7 +240,7 @@ func Verify(token string, keys KeySet, pol Policy, now time.Time) (Claims, error
 	if c.Iss != pol.Issuer {
 		return Claims{}, ErrIssuer
 	}
-	if !contains(c.Aud, pol.Audience) {
+	if !slices.Contains(c.Aud, pol.Audience) {
 		return Claims{}, ErrAudience
 	}
 	t := float64(now.Unix())
@@ -268,15 +269,6 @@ func checkSignature(p parsed, keys KeySet) error {
 }
 
 var accepted = map[string]bool{"RS256": true, "PS256": true, "ES256": true, "EdDSA": true}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
-}
 
 func verifySig(p parsed, k Key) error {
 	if k.Alg != "" && k.Alg != p.alg {
