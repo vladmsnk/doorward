@@ -137,8 +137,8 @@ def envoy(tokens):
 
 
 # The model that looks at the calls doorward's rules allow, reached through relay.py on this machine.
-CHECKER = {"url": "http://host.docker.internal:14600/decisions", "model": os.environ.get("CHECKER_MODEL") or "perplexity/pplx-decider-v1.3:free",
-           "pass_at": float(os.environ.get("CHECKER_PASS_AT") or 0.5), "timeout": "15s"}
+CHECKER = {"url": "http://host.docker.internal:14600/decisions", "model": os.environ.get("CHECKER_MODEL") or "google/gemini-decision-2",
+           "pass_at": float(os.environ.get("CHECKER_PASS_AT") or 0.2), "timeout": "15s", "answers": True}
 
 
 def doorward(tokens):

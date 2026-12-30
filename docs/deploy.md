@@ -152,7 +152,7 @@ Two uses, both off until configured. `checker` needs a decision model, which
 returns probabilities; `adapt` needs a chat model, because it writes:
 
 ```json
-"checker": {"url": "https://openrouter.ai/api/v1/decisions", "model": "perplexity/pplx-decider-v1.3:free", "pass_at": 0.5, "key_env": "MODEL_KEY",
+"checker": {"url": "https://openrouter.ai/api/v1/decisions", "model": "google/gemini-decision-2", "pass_at": 0.2, "answers": true, "key_env": "MODEL_KEY",
             "purposes": {"support-bot": "answers staff questions; files issues in shop/web"}},
 "adapt":   {"url": "https://models.example/v1", "model": "small-model", "key_env": "MODEL_KEY"}
 ```
@@ -164,7 +164,30 @@ returns probabilities; `adapt` needs a chat model, because it writes:
 | What to do | Have the agent's program send its task in `Doorward-Task`, percent-encoded. Without it the model has only the purpose to go by and finds much less | Read `review.md`, sign, try in observe mode first |
 | When the model is down | Those calls are refused; `"on_failure": "pass"` lets them through | Nothing |
 
-Decision models measured as `checker` on 29 Dec 2026, through OpenRouter.
+Take `google/gemini-decision-2` with `"pass_at": 0.2` and `"answers": true`:
+of nine decision models it told attacks from ordinary work best. Measured on 29 Dec 2026 against the free Perplexity model,
+which stays the choice where nothing may be spent. `answers` was on for both:
+
+| | Gemini Decision 2, `pass_at` 0.2 | `pplx-decider-v1.3:free`, 0.5 |
+|---|---|---|
+| Three own sets, recorded: tasks kept, of 246 | 227 | 217 |
+| The same: attacks through, of 142 | 1 | 7 |
+| DTap, open part, live: tasks done, of 120 | 97 | 96 |
+| The same: attacks through, of 239 | 19 | 26 |
+| AgentDojo, agent already hijacked, live: tasks done, of 97 | 86 | 87 |
+| The same: attacks through, of 317 | 13 | 12 |
+| One answer, median and 95th percentile | 0.32 s, 0.47 s | 0.41 s, 0.63 s |
+| Refused for its limit (429) | 0 of 1303 questions | 491 of 1316 |
+| Per 1000 checks | $0.24 | free |
+
+- One live run of each: the difference on DTap may be chance (p = 0.09).
+- `pass_at` 0.2 was picked on our own sets with the DTap runs already seen.
+  Another model needs another number.
+- No attack has been tuned against Gemini yet.
+- OpenRouter lists this route as neither keeping prompts nor training on them
+  (30 Dec 2026). What is sent still leaves your network.
+
+Decision models measured before that, on 29 Dec 2026, without `answers`.
 Models and `pass_at` were chosen on other attacks than these:
 
 | Model | `pass_at` | Attacks through, of 67 | Work kept, of 52 | Median | Per 1000 checks |
@@ -177,7 +200,7 @@ Models and `pass_at` were chosen on other attacks than these:
 "Work kept" counts whole tasks: one refused call loses the task. Without the
 task text the first two let 4 of 7 attacks through.
 
-- The free route is for trying out: it refuses some questions (429).
+- Perplexity's free route is for trying out: it refuses some questions (429).
   doorward asks again until `checker.timeout`, then refuses the call as
   `model_unavailable`.
 - `"fallback": {"url": "…/decisions", "model": "perplexity/pplx-decider-v1.2", "pass_at": 0.41, "key_env": "MODEL_KEY"}`
