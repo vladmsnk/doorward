@@ -10,7 +10,7 @@ services:
     networks: [front]
 
   doorward:
-    image: ${DOORWARD_IMAGE:?the image you built}
+    image: ${DOORWARD_IMAGE:?the doorward image and its version}
     restart: unless-stopped
     command: ["serve", "--config", "/etc/doorward/doorward.json"]
     # The files doorward init wrote belong to you and nobody else can read them.

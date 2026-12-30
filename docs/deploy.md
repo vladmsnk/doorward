@@ -37,11 +37,10 @@ machine can read.
 
 One machine with Docker, a host name that points to it, and ports 80 and 443
 open to the internet, where Caddy gets a certificate by itself. Doorward,
-PostgreSQL and HTTPS start together; there is no published image yet.
+PostgreSQL and HTTPS start together.
 
 ```sh
-docker build -t doorward:local .                            # in a clone of this repository
-cp -r deploy/compose ~/doorward && cd ~/doorward && mv env.example .env
+cp -r deploy/compose ~/doorward && cd ~/doorward && mv env.example .env   # in a clone of this repository
 doorward init --from .mcp.json --issuer … --public-url https://doorward.example.com --kid you --dir setup
 cp setup/doorward.json setup/doorward.env .                 # setup/you.jwk stays on your own machine
 chmod 600 .env doorward.env                                 # then fill in both
@@ -87,15 +86,14 @@ client is disabled: keep it readable for the agent alone.
 
 ## Kubernetes
 
-There is no published image yet: build one with `docker build -t REGISTRY/doorward:TAG .`
-and push it.
+The chart is in this repository and runs `ghcr.io/vladmsnk/doorward` in the
+version of its `appVersion`.
 
 ```sh
 doorward init --from .mcp.json --issuer … --public-url … --kid you --dir setup
 kubectl create secret generic doorward --from-env-file=setup/doorward.env   # after filling it in
 jq '{config: .}' setup/doorward.json > values.json
-helm install doorward deploy/helm/doorward -f values.json \
-  --set image.repository=REGISTRY/doorward,image.tag=TAG
+helm install doorward deploy/helm/doorward -f values.json
 ```
 
 - PostgreSQL is yours to bring.

@@ -3,5 +3,5 @@ name: doorward
 description: Authorizes every tool call an AI agent makes to your MCP servers
 type: application
 version: 0.1.0
-appVersion: dev
+appVersion: v0.1.0
 home: https://github.com/vladmsnk/doorward
