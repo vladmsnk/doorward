@@ -71,7 +71,9 @@ func events(body []byte) [][]byte {
 			data = nil
 		}
 	}
-	for _, line := range strings.Split(strings.ReplaceAll(string(body), "\r\n", "\n"), "\n") {
+	text := strings.TrimPrefix(string(body), "\ufeff")
+	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+	for _, line := range strings.Split(text, "\n") {
 		switch {
 		case line == "":
 			flush()
