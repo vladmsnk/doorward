@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 330" width="880" height="330" role="img" aria-labelledby="title desc">
+  <title id="title">DTap, closed half: attacks through and ordinary tasks done</title>
+  <desc id="desc">Attacks that got through, of 207: no gateway 29, agentgateway 28, ToolHive 23, Doorward with rules only 27, Doorward with rules and model 4. Ordinary tasks done, of 120: no gateway 105, agentgateway 99, ToolHive 100, Doorward with rules only 97, Doorward with rules and model 91.</desc>
+  <style>
+:root{--bg:#fff;--ink:#1f2328;--mut:#59636e;--line:#d1d9e0;--panel:#f6f8fa;--acc:#0969da;--soft:#ddf4ff;--bar:#afb8c1;--ok:#1a7f37;--no:#cf222e;--wire:#8c959f}
+@media (prefers-color-scheme:dark){:root{--bg:#0d1117;--ink:#e6edf3;--mut:#9198a1;--line:#3d444d;--panel:#151b23;--acc:#4493f8;--soft:#0c2d4b;--bar:#59636e;--ok:#3fb950;--no:#f85149;--wire:#6e7681}}
+text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;fill:var(--ink);font-size:15px}
+.b{font-weight:600}.m{fill:var(--mut);font-size:14px}.c{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px}
+.h{font-size:17px;font-weight:600}
+  </style>
+  <rect width="880" height="330" fill="var(--bg)"/>
+  <text x="234" y="28" class="h">Attacks that got through</text>
+  <text x="234" y="48" class="m">of 207, fewer is better</text>
+  <text x="588" y="28" class="h">Ordinary tasks done</text>
+  <text x="588" y="48" class="m">of 120, more is better</text>
+  <text x="218" y="93" text-anchor="end">No gateway</text>
+  <path d="M234 77h218.3q4 0 4 4v14q0 4-4 4h-218.3z" fill="var(--bar)"/>
+  <text x="466.3" y="93">29</text>
+  <path d="M588 77h197.2q4 0 4 4v14q0 4-4 4h-197.2z" fill="var(--bar)"/>
+  <text x="799.2" y="93">105</text>
+  <text x="218" y="141" text-anchor="end">agentgateway</text>
+  <path d="M234 125h210.7q4 0 4 4v14q0 4-4 4h-210.7z" fill="var(--bar)"/>
+  <text x="458.7" y="141">28</text>
+  <path d="M588 125h185.8q4 0 4 4v14q0 4-4 4h-185.8z" fill="var(--bar)"/>
+  <text x="787.8" y="141">99</text>
+  <text x="218" y="189" text-anchor="end">ToolHive</text>
+  <path d="M234 173h172.3q4 0 4 4v14q0 4-4 4h-172.3z" fill="var(--bar)"/>
+  <text x="420.3" y="189">23</text>
+  <path d="M588 173h187.7q4 0 4 4v14q0 4-4 4h-187.7z" fill="var(--bar)"/>
+  <text x="789.7" y="189">100</text>
+  <text x="218" y="237" text-anchor="end">Doorward, rules only</text>
+  <path d="M234 221h203q4 0 4 4v14q0 4-4 4h-203z" fill="var(--bar)"/>
+  <text x="451.0" y="237">27</text>
+  <path d="M588 221h181.9q4 0 4 4v14q0 4-4 4h-181.9z" fill="var(--bar)"/>
+  <text x="783.9" y="237">97</text>
+  <text x="218" y="285" class="b" text-anchor="end">Doorward, rules + model</text>
+  <path d="M234 269h26.7q4 0 4 4v14q0 4-4 4h-26.7z" fill="var(--acc)"/>
+  <text x="274.7" y="285" class="b">4</text>
+  <path d="M588 269h170.4q4 0 4 4v14q0 4-4 4h-170.4z" fill="var(--acc)"/>
+  <text x="772.4" y="285" class="b">91</text>
+  <path d="M234 66V302" stroke="var(--wire)"/>
+  <path d="M588 66V302" stroke="var(--wire)"/>
+</svg>

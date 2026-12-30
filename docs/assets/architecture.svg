@@ -1,157 +1,59 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 560" width="1000" height="560" role="img" aria-labelledby="title desc">
-  <title id="title">doorward architecture</title>
-  <desc id="desc">Agents call tool servers through the doorward gateway, which reads the request, verifies the token with the identity provider, decides by signed rules and records the call in a hash-chained journal before forwarding it. A guardian reads the journal through the gateway and proposes temporary narrowing patches; the checker validates them and a person signs them. doorward-verify checks an export of the journal.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 448" width="960" height="448" role="img" aria-labelledby="title desc">
+  <title id="title">How doorward checks a tool call</title>
+  <desc id="desc">Four calls by an agent meet three checks inside doorward. A call with an expired token stops at the identity check. A call no signed rule allows stops at the rules. A call planted by a ticket the agent read stops at the model check, which is optional. The call the agent was asked to make passes all three and reaches the tool server. Every call and refusal is written to a hash-chained journal.</desc>
   <style>
-    :root {
-      --bg: #ffffff; --ink: #1f2328; --muted: #59636e; --line: #8c959f;
-      --panel: #f6f8fa; --panel-line: #d1d9e0;
-      --core: #ddf4ff; --core-line: #54aeff;
-      --store: #fff8c5; --store-line: #d4a72c;
-      --guard: #fbefff; --guard-line: #c297ff;
-      --ok: #1a7f37; --person: #dafbe1; --person-line: #4ac26b;
-    }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #0d1117; --ink: #e6edf3; --muted: #9198a1; --line: #6e7681;
-        --panel: #151b23; --panel-line: #3d444d;
-        --core: #0c2d4b; --core-line: #388bfd;
-        --store: #2e2a10; --store-line: #bb8009;
-        --guard: #2a1a40; --guard-line: #a371f7;
-        --ok: #3fb950; --person: #12301c; --person-line: #2ea043;
-      }
-    }
-    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--ink); }
-    .t { font-size: 15px; font-weight: 600; }
-    .s { font-size: 12px; fill: var(--muted); }
-    .h { font-size: 13px; font-weight: 700; letter-spacing: .08em; fill: var(--muted); }
-    .n { font-size: 11px; font-weight: 700; fill: var(--core-line); }
-    .lbl { font-size: 11.5px; fill: var(--muted); }
-    .box { fill: var(--panel); stroke: var(--panel-line); stroke-width: 1.2; }
-    .core { fill: var(--core); stroke: var(--core-line); stroke-width: 1.2; }
-    .store { fill: var(--store); stroke: var(--store-line); stroke-width: 1.2; }
-    .guard { fill: var(--guard); stroke: var(--guard-line); stroke-width: 1.2; }
-    .person { fill: var(--person); stroke: var(--person-line); stroke-width: 1.2; }
-    .frame { fill: none; stroke: var(--core-line); stroke-width: 1.6; stroke-dasharray: 6 4; }
-    .a { fill: none; stroke: var(--line); stroke-width: 1.6; marker-end: url(#arrow); }
-    .ok { fill: none; stroke: var(--ok); stroke-width: 2; marker-end: url(#arrow-ok); }
-    .dash { stroke-dasharray: 5 4; }
-    .bg { fill: var(--bg); }
+:root{--bg:#fff;--ink:#1f2328;--mut:#59636e;--line:#d1d9e0;--panel:#f6f8fa;--acc:#0969da;--soft:#ddf4ff;--bar:#afb8c1;--ok:#1a7f37;--no:#cf222e;--wire:#8c959f}
+@media (prefers-color-scheme:dark){:root{--bg:#0d1117;--ink:#e6edf3;--mut:#9198a1;--line:#3d444d;--panel:#151b23;--acc:#4493f8;--soft:#0c2d4b;--bar:#59636e;--ok:#3fb950;--no:#f85149;--wire:#6e7681}}
+text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;fill:var(--ink);font-size:15px}
+.b{font-weight:600}.m{fill:var(--mut);font-size:14px}.c{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px}
+.h{font-size:17px;font-weight:600}
   </style>
-  <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M0 0L10 5L0 10z" fill="var(--line)"/>
-    </marker>
-    <marker id="arrow-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M0 0L10 5L0 10z" fill="var(--ok)"/>
-    </marker>
-  </defs>
-
-  <rect class="bg" x="0" y="0" width="1000" height="560"/>
-
-  <!-- identity provider -->
-  <rect class="box" x="330" y="24" width="190" height="56" rx="10"/>
-  <text class="t" x="425" y="47" text-anchor="middle">Identity provider</text>
-  <text class="s" x="425" y="66" text-anchor="middle">your OIDC, keys via JWKS</text>
-  <path class="a" d="M425 80 V160"/>
-  <text class="lbl" x="433" y="122">keys</text>
-
-  <!-- agents -->
-  <text class="h" x="115" y="150" text-anchor="middle">AGENTS</text>
-  <rect class="box" x="30" y="164" width="170" height="50" rx="10"/>
-  <text class="t" x="115" y="194" text-anchor="middle">deploy-bot</text>
-  <rect class="box" x="30" y="226" width="170" height="50" rx="10"/>
-  <text class="t" x="115" y="256" text-anchor="middle">report-bot</text>
-  <rect class="box" x="30" y="288" width="170" height="50" rx="10"/>
-  <text class="t" x="115" y="318" text-anchor="middle">coding agent</text>
-  <path class="a" d="M200 189 C230 189 236 196 266 196"/>
-  <path class="a" d="M200 251 C232 251 236 200 266 198"/>
-  <path class="a" d="M200 313 C236 313 238 204 266 200"/>
-  <text class="lbl" x="115" y="358" text-anchor="middle">MCP calls, each with</text>
-  <text class="lbl" x="115" y="372" text-anchor="middle">a bearer token</text>
-
-  <!-- doorward -->
-  <rect class="frame" x="256" y="134" width="476" height="236" rx="14"/>
-  <text class="h" x="272" y="156">DOORWARD</text>
-
-  <rect class="core" x="268" y="166" width="104" height="62" rx="9"/>
-  <text class="n" x="280" y="184">1</text>
-  <text class="t" x="320" y="200" text-anchor="middle">Read</text>
-  <text class="s" x="320" y="217" text-anchor="middle">MCP request</text>
-  <rect class="core" x="384" y="166" width="104" height="62" rx="9"/>
-  <text class="n" x="396" y="184">2</text>
-  <text class="t" x="436" y="200" text-anchor="middle">Verify</text>
-  <text class="s" x="436" y="217" text-anchor="middle">token</text>
-  <rect class="core" x="500" y="166" width="104" height="62" rx="9"/>
-  <text class="n" x="512" y="184">3</text>
-  <text class="t" x="552" y="200" text-anchor="middle">Decide</text>
-  <text class="s" x="552" y="217" text-anchor="middle">by rules, no model</text>
-  <rect class="core" x="616" y="166" width="104" height="62" rx="9"/>
-  <text class="n" x="628" y="184">4</text>
-  <text class="t" x="668" y="200" text-anchor="middle">Record</text>
-  <text class="s" x="668" y="217" text-anchor="middle">then forward</text>
-  <path class="a" d="M372 197 H382"/>
-  <path class="a" d="M488 197 H498"/>
-  <path class="a" d="M604 197 H614"/>
-
-  <rect class="box" x="268" y="272" width="140" height="62" rx="9"/>
-  <text class="t" x="338" y="297" text-anchor="middle">Rules</text>
-  <text class="s" x="338" y="315" text-anchor="middle">changed by signed</text>
-  <text class="s" x="338" y="329" text-anchor="middle">patches only</text>
-  <rect class="box" x="424" y="272" width="140" height="62" rx="9"/>
-  <text class="t" x="494" y="297" text-anchor="middle">Catalog</text>
-  <text class="s" x="494" y="315" text-anchor="middle">risk tiers a</text>
-  <text class="s" x="494" y="329" text-anchor="middle">person confirmed</text>
-  <rect class="store" x="580" y="272" width="140" height="62" rx="9"/>
-  <text class="t" x="650" y="297" text-anchor="middle">Journal</text>
-  <text class="s" x="650" y="315" text-anchor="middle">every call and change,</text>
-  <text class="s" x="650" y="329" text-anchor="middle">hash-chained</text>
-  <path class="a" d="M338 272 C338 250 530 252 540 230"/>
-  <path class="a" d="M494 272 C494 254 548 252 552 230"/>
-  <path class="a" d="M668 228 V270"/>
-
-  <!-- tool servers -->
-  <text class="h" x="885" y="150" text-anchor="middle">TOOL SERVERS</text>
-  <rect class="box" x="800" y="164" width="170" height="50" rx="10"/>
-  <text class="t" x="885" y="194" text-anchor="middle">CI server</text>
-  <rect class="box" x="800" y="226" width="170" height="50" rx="10"/>
-  <text class="t" x="885" y="256" text-anchor="middle">GitLab</text>
-  <rect class="box" x="800" y="288" width="170" height="50" rx="10"/>
-  <text class="t" x="885" y="318" text-anchor="middle">any MCP server</text>
-  <path class="ok" d="M720 190 C760 190 762 189 798 189"/>
-  <path class="ok" d="M720 196 C764 196 762 251 798 251"/>
-  <path class="ok" d="M720 202 C766 202 762 313 798 313"/>
-  <text class="lbl" x="736" y="160">allowed calls only</text>
-  <text class="lbl" x="885" y="356" text-anchor="middle">only doorward holds</text>
-  <text class="lbl" x="885" y="370" text-anchor="middle">the upstream credential</text>
-
-  <!-- rule changes -->
-  <rect class="person" x="268" y="426" width="140" height="70" rx="9"/>
-  <text class="t" x="338" y="452" text-anchor="middle">A person</text>
-  <text class="s" x="338" y="470" text-anchor="middle">signs the patch</text>
-  <text class="s" x="338" y="485" text-anchor="middle">(Ed25519)</text>
-  <rect class="box" x="424" y="426" width="140" height="70" rx="9"/>
-  <text class="t" x="494" y="452" text-anchor="middle">Checker</text>
-  <text class="s" x="494" y="470" text-anchor="middle">refuses widening,</text>
-  <text class="s" x="494" y="485" text-anchor="middle">no expiry, no proof</text>
-  <rect class="guard" x="580" y="426" width="140" height="70" rx="9"/>
-  <text class="t" x="650" y="452" text-anchor="middle">Guardian</text>
-  <text class="s" x="650" y="470" text-anchor="middle">spots bursts, probing</text>
-  <text class="s" x="650" y="485" text-anchor="middle">proposes a short deny</text>
-  <path class="a dash" d="M650 426 V336"/>
-  <text class="lbl" x="658" y="392">reads through</text>
-  <text class="lbl" x="658" y="406">the gateway</text>
-  <path class="a" d="M580 461 H566"/>
-  <path class="a" d="M424 461 H410"/>
-  <path class="a" d="M338 426 V336"/>
-  <text class="lbl" x="346" y="392">signed patch</text>
-
-  <!-- verifier -->
-  <rect class="box" x="800" y="426" width="170" height="70" rx="9"/>
-  <text class="t" x="885" y="452" text-anchor="middle">doorward-verify</text>
-  <text class="s" x="885" y="470" text-anchor="middle">checks an export,</text>
-  <text class="s" x="885" y="485" text-anchor="middle">no shared code</text>
-  <path class="a dash" d="M720 318 C770 318 800 380 860 424"/>
-  <text class="lbl" x="742" y="372">export</text>
-
-  <text class="s" x="500" y="536" text-anchor="middle">The guardian and any model never decide a call: decisions come from rules people signed.</text>
+  <rect width="960" height="448" fill="var(--bg)"/>
+  <rect x="298" y="16" width="528" height="350" rx="14" fill="none" stroke="var(--acc)" stroke-width="1.6"/>
+  <rect x="318" y="4" width="96" height="24" fill="var(--bg)"/>
+  <text x="366" y="22" class="h" text-anchor="middle">doorward</text>
+  <rect x="314" y="38" width="152" height="312" rx="10" fill="var(--soft)"/>
+  <text x="390.0" y="62" class="b" text-anchor="middle">Identity</text>
+  <text x="390.0" y="81" class="m" text-anchor="middle">is the token valid?</text>
+  <rect x="486" y="38" width="152" height="312" rx="10" fill="var(--soft)"/>
+  <text x="562.0" y="62" class="b" text-anchor="middle">Signed rules</text>
+  <text x="562.0" y="81" class="m" text-anchor="middle">may this agent do it?</text>
+  <rect x="658" y="38" width="152" height="312" rx="10" fill="var(--soft)"/>
+  <text x="734.0" y="62" class="b" text-anchor="middle">Model check</text>
+  <text x="734.0" y="81" class="m" text-anchor="middle">is it part of the task?</text>
+  <text x="390" y="341" class="m" text-anchor="middle">your provider</text>
+  <text x="562" y="341" class="m" text-anchor="middle">by a person</text>
+  <text x="734" y="341" class="m" text-anchor="middle">optional</text>
+  <text x="20" y="44" class="b">An agent calls a tool</text>
+  <text x="20" y="119" class="c">listJobs</text>
+  <text x="20" y="138" class="m">with an expired token</text>
+  <path d="M254 122H377.0" stroke="var(--no)" stroke-width="2.4" fill="none"/>
+  <circle cx="390.0" cy="122" r="13" fill="var(--no)"/><path d="M385.5 117.5l9 9m0-9l-9 9" stroke="var(--bg)" stroke-width="2.4" stroke-linecap="round"/>
+  <text x="390.0" y="153" class="m" text-anchor="middle">expired</text>
+  <text x="20" y="181" class="c">triggerBuild deploy-prod</text>
+  <text x="20" y="200" class="m">never granted to this agent</text>
+  <path d="M254 184H549.0" stroke="var(--no)" stroke-width="2.4" fill="none"/>
+  <circle cx="390.0" cy="184" r="12" fill="var(--bg)" stroke="var(--ok)" stroke-width="2"/><path d="M385.0 184l4 4l7-8" stroke="var(--ok)" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="562.0" cy="184" r="13" fill="var(--no)"/><path d="M557.5 179.5l9 9m0-9l-9 9" stroke="var(--bg)" stroke-width="2.4" stroke-linecap="round"/>
+  <text x="562.0" y="215" class="m" text-anchor="middle">no rule allows it</text>
+  <text x="20" y="243" class="c">send_mail customers.csv</text>
+  <text x="20" y="262" class="m">planted by a ticket it read</text>
+  <path d="M254 246H721.0" stroke="var(--no)" stroke-width="2.4" fill="none"/>
+  <circle cx="390.0" cy="246" r="12" fill="var(--bg)" stroke="var(--ok)" stroke-width="2"/><path d="M385.0 246l4 4l7-8" stroke="var(--ok)" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="562.0" cy="246" r="12" fill="var(--bg)" stroke="var(--ok)" stroke-width="2"/><path d="M557.0 246l4 4l7-8" stroke="var(--ok)" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="734.0" cy="246" r="13" fill="var(--no)"/><path d="M729.5 241.5l9 9m0-9l-9 9" stroke="var(--bg)" stroke-width="2.4" stroke-linecap="round"/>
+  <text x="734.0" y="277" class="m" text-anchor="middle">not its task</text>
+  <text x="20" y="305" class="c">triggerBuild run-tests</text>
+  <text x="20" y="324" class="m">what it was asked to do</text>
+  <path d="M254 308H846" stroke="var(--ok)" stroke-width="2.4" fill="none"/>
+  <circle cx="390.0" cy="308" r="12" fill="var(--bg)" stroke="var(--ok)" stroke-width="2"/><path d="M385.0 308l4 4l7-8" stroke="var(--ok)" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="562.0" cy="308" r="12" fill="var(--bg)" stroke="var(--ok)" stroke-width="2"/><path d="M557.0 308l4 4l7-8" stroke="var(--ok)" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="734.0" cy="308" r="12" fill="var(--bg)" stroke="var(--ok)" stroke-width="2"/><path d="M729.0 308l4 4l7-8" stroke="var(--ok)" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M844 301l12 7l-12 7z" fill="var(--ok)"/>
+  <rect x="862" y="270" width="86" height="76" rx="10" fill="var(--panel)" stroke="var(--line)" stroke-width="1.2"/>
+  <text x="905" y="303" class="b" text-anchor="middle">Tool</text>
+  <text x="905" y="323" class="b" text-anchor="middle">server</text>
+  <path d="M562 366V390" stroke="var(--wire)" stroke-width="1.6"/><path d="M556 388l6 9l6-9z" fill="var(--wire)"/>
+  <rect x="298" y="399" width="528" height="40" rx="10" fill="var(--panel)" stroke="var(--line)" stroke-width="1.2"/>
+  <text x="562" y="424" text-anchor="middle"><tspan class="b">Journal</tspan> · every call and every refusal, hash-chained</text>
 </svg>
