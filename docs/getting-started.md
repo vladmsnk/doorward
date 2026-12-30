@@ -77,6 +77,7 @@ network, keys, backups.
 | `catalog draft --config F --server S [--profile P]` | Draft catalog confirmations from a reviewed profile, or from the server's own hints |
 | `baseline draft --config F --server S [--since 168h]` | Draft a grant from recorded use |
 | `grant draft --config F --agent A --server S --op O [--object X] [--expires-in D]` | Draft a grant |
+| `grant draft --config F --agent A --server S --profile P --role R --object X` | Draft a grant of a role that a reviewed profile names |
 | `adapt --config F --server S --policy policy.md --dir OUT` | Have a model draft a new server's tiers and rules from a policy in plain words ([spec/adapt.md](../spec/adapt.md)) |
 | `approve draft --config F --seq N` | Draft the approval of a call the model check held back |
 | `enforce draft --config F --server S [--since 168h]` | Draft the switch to enforce mode, and list the recorded calls it would refuse |
