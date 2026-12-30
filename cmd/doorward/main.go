@@ -283,11 +283,22 @@ func keygen(kid, path string, out io.Writer) error {
 	enc := base64.RawURLEncoding.EncodeToString
 	k := jwk{Kty: "OKP", Crv: "Ed25519", Kid: kid, X: enc(pub), D: enc(priv.Seed())}
 	b, _ := json.MarshalIndent(k, "", "  ")
-	if err := os.WriteFile(path, append(b, '\n'), 0o600); err != nil {
+	if err := writeNew(path, append(b, '\n')); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, `{"kid": %q, "role": "human", "classes": ["widen", "narrow", "observe", "revoke", "settings"], "public_key": %q}`+"\n", kid, enc(pub))
 	return nil
+}
+
+// writeNew never writes over a file: a signing key cannot be made again,
+// and an old file keeps its own, possibly wider, permissions.
+func writeNew(path string, body []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // the operator names the file
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(body)
+	return errors.Join(err, f.Close())
 }
 
 func loadKey(path string) (string, ed25519.PrivateKey, error) {
