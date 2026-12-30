@@ -29,6 +29,7 @@ func TestRefused(t *testing.T) {
 		"SELECT x.count(1)", `SELECT "count"(1)`, "SELECT * FROM pg_catalog.pg_ls_dir('/')", "SELECT set_config('a','b',true)",
 		"SELECT * FROM a FOR UPDATE", "INSERT INTO a VALUES (1) ON CONFLICT DO UPDATE SET x = 1", "MERGE INTO a USING b ON true WHEN MATCHED THEN DELETE",
 		"SELECT * FROM a.b.c", "SELECT * FROM a,", "SELECT * FROM a WHERE (b", "SELECT * FROM a)", "SELECT * FROM a WHERE b]", "SELECT (1]",
+		"INSERT INTO a (SELECT * FROM salaries)", "INSERT INTO a (TABLE salaries)", "INSERT INTO a (select x FROM salaries) RETURNING x",
 		"WITH x AS (SELECT 1", "WITH x SELECT 1", "WITH x AS SELECT 1", "DELETE a", "INSERT a", "SELECT " + strings.Repeat("a", 64) + " FROM a",
 	} {
 		if got := read(t, s); got != "refused" {

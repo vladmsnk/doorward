@@ -235,6 +235,11 @@ func (r *reader) target(verb string) error {
 	}
 	r.add(verb, name)
 	if verb == "insert" && r.peek(0).sign("(") {
+		// PostgreSQL also takes a query in parentheses here, and what it
+		// reads must not be skipped with the columns.
+		if q := r.peek(1); q.is("select") || q.is("table") || q.is("with") {
+			return ErrNotRead
+		}
 		for !r.peek(0).sign(")") {
 			if r.peek(0).kind == 0 || r.peek(1).sign("(") {
 				return ErrNotRead
