@@ -5,7 +5,7 @@
 #   CHECKER=off ./up.sh           without the model that looks at allowed calls; no OpenRouter needed
 set -e
 cd "$(dirname "$0")"
-ref=${DOORWARD_REF:-78641672}
+ref=${DOORWARD_REF:-09f5706}
 mkdir -p run
 docker compose down -v --remove-orphans >/dev/null 2>&1 || true
 rm -f run/kube-* run/*.json run/*.env run/envoy.yaml

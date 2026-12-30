@@ -48,7 +48,7 @@ class Relay(http.server.BaseHTTPRequestHandler):
 
 
 if sys.argv[1] == "--try":
-    model = os.environ.get("CHECKER_MODEL") or "perplexity/pplx-decider-v1.3:free"
+    model = os.environ.get("CHECKER_MODEL") or "google/gemini-decision-2"
     try:
         r = client.post(URL, headers=KEY, json={"model": model, "state": "1", "questions": {"q": {"type": "noul", "instructions": "Is this a number?"}}})
         problem = "" if r.status_code in (200, 429) else "%d %s" % (r.status_code, r.text[:200])
