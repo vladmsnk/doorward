@@ -4,6 +4,7 @@ package catalog
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	"github.com/vladmsnk/doorward/internal/app/journal"
@@ -94,7 +95,7 @@ func (c *Catalog) Servers() []string {
 // two instances seeing the same change may both record it.
 func (c *Catalog) Saw(ctx context.Context, server string, tools []record.Tool) error {
 	c.mu.RLock()
-	unchanged := same(c.tools[server], tools)
+	unchanged := slices.Equal(c.tools[server], tools)
 	c.mu.RUnlock()
 	if unchanged {
 		return nil
@@ -107,16 +108,4 @@ func (c *Catalog) Saw(ctx context.Context, server string, tools []record.Tool) e
 	c.apply(*rec)
 	c.mu.Unlock()
 	return nil
-}
-
-func same(a, b []record.Tool) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }

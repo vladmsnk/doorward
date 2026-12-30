@@ -162,6 +162,3 @@ func Merge(seen, page []record.Tool) []record.Tool {
 	slices.SortFunc(out, func(a, b record.Tool) int { return strings.Compare(a.Name, b.Name) })
 	return out
 }
-
-// Same reports whether two tool sets are equal.
-func Same(a, b []record.Tool) bool { return slices.Equal(a, b) }
