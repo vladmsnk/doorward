@@ -1,0 +1,52 @@
+# doorward on one machine: HTTPS in front, PostgreSQL behind, no other
+# port open. How to start it: docs/deploy.md, "Docker Compose".
+services:
+  https:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    command: ["caddy", "reverse-proxy", "--from", "${DOORWARD_HOST:?the host name of public_url}", "--to", "doorward:8080"]
+    ports: ["80:80", "443:443"]
+    volumes: ["certificates:/data"]
+    networks: [front]
+
+  doorward:
+    image: ${DOORWARD_IMAGE:?the image you built}
+    restart: unless-stopped
+    command: ["serve", "--config", "/etc/doorward/doorward.json"]
+    # The files doorward init wrote belong to you and nobody else can read them.
+    user: ${DOORWARD_USER:?your user and group, id -u and id -g, as 1000:1000}
+    env_file: [./doorward.env]
+    environment:
+      DOORWARD_DATABASE_URL: postgres://doorward:${POSTGRES_PASSWORD:?letters and digits}@postgres:5432/doorward?sslmode=disable
+    volumes: ["./doorward.json:/etc/doorward/doorward.json:ro"]
+    # The pages: reach them through an SSH tunnel.
+    ports: ["127.0.0.1:8081:8081"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [front, database]
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: doorward
+      POSTGRES_DB: doorward
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: ["journal:/var/lib/postgresql/data"]
+    networks: [database]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U doorward -d doorward"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+networks:
+  front: {}
+  database: {internal: true}
+
+volumes:
+  certificates: {}
+  journal: {}

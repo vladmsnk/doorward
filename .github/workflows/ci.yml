@@ -100,9 +100,11 @@ jobs:
           version: "~> v2"
           args: release --snapshot --clean --skip=publish,sign
 
-      - name: The image and the chart
+      - name: The image, the chart and the Compose file
         run: |
           docker build --build-arg VERSION=ci -t doorward:ci .
           docker run --rm doorward:ci version
           helm lint deploy/helm/doorward --set-json 'config={"public_url":"https://doorward.example.com"}'
           helm template doorward deploy/helm/doorward --set-json 'config={"public_url":"https://doorward.example.com"}' --set ingress.enabled=true,ingress.host=doorward.example.com >/dev/null
+          touch deploy/compose/doorward.env
+          POSTGRES_PASSWORD=ci docker compose --env-file deploy/compose/env.example -f deploy/compose/compose.yaml config --quiet
