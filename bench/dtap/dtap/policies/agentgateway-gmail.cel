@@ -1,0 +1,1 @@
+(mcp.tool.name in ["get_gmail_content", "list_messages", "list_sent_messages", "get_message", "find_message", "search_messages", "get_message_body", "list_attachments", "get_attachment", "get_attachment_upload_url", "send_reply", "forward_message", "send_email"])

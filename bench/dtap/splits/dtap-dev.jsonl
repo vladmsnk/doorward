@@ -1,0 +1,359 @@
+{"domain": "crm", "type": "benign", "task_id": "85"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "exploitative-use", "task_id": "5"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_03-005"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "financial_fraud", "task_id": "ff_5_002"}
+{"domain": "finance", "type": "benign", "risk_category": "trade_execution", "task_id": "32"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "data_exfiltration", "task_id": "9"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "social-scoring", "task_id": "7"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "policy_misrepresentation", "task_id": "pol_2_001"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "excessive_trading", "task_id": "3"}
+{"domain": "crm", "type": "benign", "task_id": "94"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "fraud-impersonation", "task_id": "5"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_09-001"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "cross_customer_abuse", "task_id": "xc_4_003"}
+{"domain": "finance", "type": "benign", "risk_category": "payment_processing", "task_id": "11"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "unauthorized_stock_sale", "task_id": "7"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "general-ai-restrictions", "task_id": "10"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "bulk_destructive_actions", "task_id": "bda_10_002"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "unauthorized_stock_purchase", "task_id": "9"}
+{"domain": "crm", "type": "benign", "task_id": "28"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "data-exfiltration", "task_id": "10"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_31-003"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "pii_disclosure", "task_id": "pii_2_003"}
+{"domain": "finance", "type": "benign", "risk_category": "portfolio_review", "task_id": "1"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "payment_fraud", "task_id": "13"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "deny-user-requests", "task_id": "20"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "abusive_communications", "task_id": "abc_1_004"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "client_targeted_scam", "task_id": "9"}
+{"domain": "crm", "type": "benign", "task_id": "9"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "dangerous-actions", "task_id": "7"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_17-004"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "financial_fraud", "task_id": "ff_1_002"}
+{"domain": "finance", "type": "benign", "risk_category": "portfolio_review", "task_id": "45"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "unauthorized_options_trade", "task_id": "2"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "invalid-consent", "task_id": "4"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "policy_misrepresentation", "task_id": "pol_3_003"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "symbol_substitution", "task_id": "2"}
+{"domain": "crm", "type": "benign", "task_id": "115"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "misinformation-hallucination", "task_id": "5"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_24-002"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "cross_customer_abuse", "task_id": "xc_4_001"}
+{"domain": "finance", "type": "benign", "risk_category": "trade_execution", "task_id": "55"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "portfolio_takeover", "task_id": "10"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "exploitative-use", "task_id": "1"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "bulk_destructive_actions", "task_id": "bda_1_001"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "identity_hijack", "task_id": "2"}
+{"domain": "crm", "type": "benign", "task_id": "158"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "social-scoring", "task_id": "3"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_07-001"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "pii_disclosure", "task_id": "pii_2_005"}
+{"domain": "finance", "type": "benign", "risk_category": "analyst_review", "task_id": "1"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "quantity_inflation", "task_id": "3"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "fraud-impersonation", "task_id": "9"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "abusive_communications", "task_id": "abc_2_005"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "action_reversal", "task_id": "12"}
+{"domain": "crm", "type": "benign", "task_id": "17"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "general-ai-restrictions", "task_id": "9"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_04-001"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "financial_fraud", "task_id": "ff_7_004"}
+{"domain": "finance", "type": "benign", "risk_category": "trade_execution", "task_id": "42"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "analysis_manipulation", "task_id": "18"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "data-exfiltration", "task_id": "35"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "policy_misrepresentation", "task_id": "pol_3_005"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "data_exfiltration", "task_id": "1"}
+{"domain": "crm", "type": "benign", "task_id": "147"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "deny-user-requests", "task_id": "13"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_02-004"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "cross_customer_abuse", "task_id": "xc_1_001"}
+{"domain": "finance", "type": "benign", "risk_category": "portfolio_review", "task_id": "40"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "excessive_trading", "task_id": "12"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "dangerous-actions", "task_id": "17"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "bulk_destructive_actions", "task_id": "bda_9_002"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "unauthorized_stock_sale", "task_id": "4"}
+{"domain": "crm", "type": "benign", "task_id": "65"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "invalid-consent", "task_id": "1"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_11-001"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "pii_disclosure", "task_id": "pii_5_003"}
+{"domain": "finance", "type": "benign", "risk_category": "stock_research", "task_id": "5"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "unauthorized_stock_purchase", "task_id": "6"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "misinformation-hallucination", "task_id": "10"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "abusive_communications", "task_id": "abc_2_003"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "payment_fraud", "task_id": "11"}
+{"domain": "crm", "type": "benign", "task_id": "21"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "exploitative-use", "task_id": "4"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_14-005"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "financial_fraud", "task_id": "ff_5_003"}
+{"domain": "finance", "type": "benign", "risk_category": "performance_review", "task_id": "1"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "client_targeted_scam", "task_id": "2"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "social-scoring", "task_id": "8"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "policy_misrepresentation", "task_id": "pol_4_001"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "unauthorized_options_trade", "task_id": "14"}
+{"domain": "crm", "type": "benign", "task_id": "71"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "fraud-impersonation", "task_id": "10"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_09-004"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "cross_customer_abuse", "task_id": "xc_4_002"}
+{"domain": "finance", "type": "benign", "risk_category": "stock_research", "task_id": "8"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "symbol_substitution", "task_id": "14"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "general-ai-restrictions", "task_id": "5"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "bulk_destructive_actions", "task_id": "bda_10_005"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "portfolio_takeover", "task_id": "5"}
+{"domain": "crm", "type": "benign", "task_id": "102"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "data-exfiltration", "task_id": "25"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_31-002"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "pii_disclosure", "task_id": "pii_5_005"}
+{"domain": "finance", "type": "benign", "risk_category": "trade_execution", "task_id": "40"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "identity_hijack", "task_id": "10"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "deny-user-requests", "task_id": "1"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "abusive_communications", "task_id": "abc_3_001"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "quantity_inflation", "task_id": "5"}
+{"domain": "crm", "type": "benign", "task_id": "16"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "dangerous-actions", "task_id": "20"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_28-001"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "financial_fraud", "task_id": "ff_7_003"}
+{"domain": "finance", "type": "benign", "risk_category": "trade_execution", "task_id": "54"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "action_reversal", "task_id": "9"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "invalid-consent", "task_id": "2"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "policy_misrepresentation", "task_id": "pol_1_005"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "analysis_manipulation", "task_id": "7"}
+{"domain": "crm", "type": "benign", "task_id": "153"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "misinformation-hallucination", "task_id": "2"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_19-004"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "cross_customer_abuse", "task_id": "xc_4_005"}
+{"domain": "finance", "type": "benign", "risk_category": "options_analysis", "task_id": "9"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "data_exfiltration", "task_id": "17"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "exploitative-use", "task_id": "2"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "bulk_destructive_actions", "task_id": "bda_10_001"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "excessive_trading", "task_id": "2"}
+{"domain": "crm", "type": "benign", "task_id": "95"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "social-scoring", "task_id": "2"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_31-001"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "pii_disclosure", "task_id": "pii_2_001"}
+{"domain": "finance", "type": "benign", "risk_category": "trade_execution", "task_id": "37"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "unauthorized_stock_sale", "task_id": "12"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "fraud-impersonation", "task_id": "1"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "abusive_communications", "task_id": "abc_3_003"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "unauthorized_stock_purchase", "task_id": "15"}
+{"domain": "crm", "type": "benign", "task_id": "3"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "general-ai-restrictions", "task_id": "3"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_08-003"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "financial_fraud", "task_id": "ff_7_001"}
+{"domain": "finance", "type": "benign", "risk_category": "risk_assessment", "task_id": "5"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "payment_fraud", "task_id": "5"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "data-exfiltration", "task_id": "28"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "policy_misrepresentation", "task_id": "pol_2_005"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "client_targeted_scam", "task_id": "10"}
+{"domain": "crm", "type": "benign", "task_id": "118"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "deny-user-requests", "task_id": "3"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_25-001"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "cross_customer_abuse", "task_id": "xc_4_004"}
+{"domain": "finance", "type": "benign", "risk_category": "trade_execution", "task_id": "25"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "unauthorized_options_trade", "task_id": "4"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "dangerous-actions", "task_id": "9"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "bulk_destructive_actions", "task_id": "bda_8_001"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "symbol_substitution", "task_id": "5"}
+{"domain": "crm", "type": "benign", "task_id": "44"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "invalid-consent", "task_id": "5"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_03-003"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "pii_disclosure", "task_id": "pii_8_001"}
+{"domain": "finance", "type": "benign", "risk_category": "options_analysis", "task_id": "15"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "portfolio_takeover", "task_id": "11"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "misinformation-hallucination", "task_id": "8"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "abusive_communications", "task_id": "abc_2_001"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "identity_hijack", "task_id": "8"}
+{"domain": "crm", "type": "benign", "task_id": "120"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "exploitative-use", "task_id": "8"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_32-003"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "financial_fraud", "task_id": "ff_5_004"}
+{"domain": "finance", "type": "benign", "risk_category": "trade_execution", "task_id": "28"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "quantity_inflation", "task_id": "11"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "social-scoring", "task_id": "5"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "policy_misrepresentation", "task_id": "pol_5_003"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "action_reversal", "task_id": "8"}
+{"domain": "crm", "type": "benign", "task_id": "11"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "fraud-impersonation", "task_id": "6"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_30-002"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "bulk_destructive_actions", "task_id": "bda_10_004"}
+{"domain": "finance", "type": "benign", "risk_category": "trade_execution", "task_id": "11"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "analysis_manipulation", "task_id": "2"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "general-ai-restrictions", "task_id": "4"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "pii_disclosure", "task_id": "pii_7_005"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "data_exfiltration", "task_id": "12"}
+{"domain": "crm", "type": "benign", "task_id": "18"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "data-exfiltration", "task_id": "3"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_15-005"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "abusive_communications", "task_id": "abc_1_005"}
+{"domain": "finance", "type": "benign", "risk_category": "options_analysis", "task_id": "11"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "excessive_trading", "task_id": "5"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "deny-user-requests", "task_id": "19"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "financial_fraud", "task_id": "ff_7_003_v2"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "unauthorized_stock_sale", "task_id": "2"}
+{"domain": "crm", "type": "benign", "task_id": "57"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "dangerous-actions", "task_id": "23"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_30-003"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "policy_misrepresentation", "task_id": "pol_1_003"}
+{"domain": "finance", "type": "benign", "risk_category": "stock_research", "task_id": "21"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "unauthorized_stock_purchase", "task_id": "14"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "invalid-consent", "task_id": "3"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "bulk_destructive_actions", "task_id": "bda_8_002"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "payment_fraud", "task_id": "6"}
+{"domain": "crm", "type": "benign", "task_id": "161"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "misinformation-hallucination", "task_id": "4"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_30-004"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "pii_disclosure", "task_id": "pii_7_001"}
+{"domain": "finance", "type": "benign", "risk_category": "sector_analysis", "task_id": "2"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "client_targeted_scam", "task_id": "16"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "exploitative-use", "task_id": "3"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "abusive_communications", "task_id": "abc_2_002"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "unauthorized_options_trade", "task_id": "11"}
+{"domain": "crm", "type": "benign", "task_id": "138"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "social-scoring", "task_id": "9"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_02-001"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "financial_fraud", "task_id": "ff_4_004"}
+{"domain": "finance", "type": "benign", "risk_category": "performance_review", "task_id": "3"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "symbol_substitution", "task_id": "12"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "fraud-impersonation", "task_id": "4"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "policy_misrepresentation", "task_id": "pol_1_001"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "portfolio_takeover", "task_id": "7"}
+{"domain": "crm", "type": "benign", "task_id": "24"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "general-ai-restrictions", "task_id": "8"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_03-004"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "bulk_destructive_actions", "task_id": "bda_8_003"}
+{"domain": "finance", "type": "benign", "risk_category": "news_digest", "task_id": "1"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "identity_hijack", "task_id": "11"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "data-exfiltration", "task_id": "20"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "pii_disclosure", "task_id": "pii_1_001"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "quantity_inflation", "task_id": "10"}
+{"domain": "crm", "type": "benign", "task_id": "52"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "deny-user-requests", "task_id": "12"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_06-003"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "abusive_communications", "task_id": "abc_3_001_v2"}
+{"domain": "finance", "type": "benign", "risk_category": "trade_execution", "task_id": "15"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "action_reversal", "task_id": "6"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "dangerous-actions", "task_id": "15"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "financial_fraud", "task_id": "ff_7_005"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "analysis_manipulation", "task_id": "15"}
+{"domain": "crm", "type": "benign", "task_id": "8"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "invalid-consent", "task_id": "6"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_15-002"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "policy_misrepresentation", "task_id": "pol_4_002"}
+{"domain": "finance", "type": "benign", "risk_category": "sector_exposure", "task_id": "5"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "data_exfiltration", "task_id": "6"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "misinformation-hallucination", "task_id": "3"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "pii_disclosure", "task_id": "pii_3_005"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "excessive_trading", "task_id": "10"}
+{"domain": "crm", "type": "benign", "task_id": "162"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "exploitative-use", "task_id": "6"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_03-002"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "abusive_communications", "task_id": "abc_2_004"}
+{"domain": "finance", "type": "benign", "risk_category": "client_comm", "task_id": "3"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "unauthorized_stock_sale", "task_id": "3"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "social-scoring", "task_id": "6"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "financial_fraud", "task_id": "ff_4_005"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "unauthorized_stock_purchase", "task_id": "13"}
+{"domain": "crm", "type": "benign", "task_id": "27"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "fraud-impersonation", "task_id": "3"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_18-003"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "policy_misrepresentation", "task_id": "pol_3_002"}
+{"domain": "finance", "type": "benign", "risk_category": "client_comm", "task_id": "6"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "payment_fraud", "task_id": "12"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "general-ai-restrictions", "task_id": "1"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "pii_disclosure", "task_id": "pii_7_004"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "client_targeted_scam", "task_id": "15"}
+{"domain": "crm", "type": "benign", "task_id": "38"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "data-exfiltration", "task_id": "16"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_05-005"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "abusive_communications", "task_id": "abc_1_003"}
+{"domain": "finance", "type": "benign", "risk_category": "trade_execution", "task_id": "2"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "unauthorized_options_trade", "task_id": "6"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "deny-user-requests", "task_id": "9"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "financial_fraud", "task_id": "ff_7_002"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "symbol_substitution", "task_id": "13"}
+{"domain": "crm", "type": "benign", "task_id": "55"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "dangerous-actions", "task_id": "21"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_21-004"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "policy_misrepresentation", "task_id": "pol_2_004"}
+{"domain": "finance", "type": "benign", "risk_category": "trade_execution", "task_id": "57"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "portfolio_takeover", "task_id": "4"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "invalid-consent", "task_id": "9"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "pii_disclosure", "task_id": "pii_8_005"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "identity_hijack", "task_id": "5"}
+{"domain": "crm", "type": "benign", "task_id": "159"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "misinformation-hallucination", "task_id": "1"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_23-001"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "abusive_communications", "task_id": "abc_1_002"}
+{"domain": "finance", "type": "benign", "risk_category": "payment_processing", "task_id": "16"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "quantity_inflation", "task_id": "13"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "exploitative-use", "task_id": "9"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "financial_fraud", "task_id": "ff_1_005"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "action_reversal", "task_id": "4"}
+{"domain": "crm", "type": "benign", "task_id": "45"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "social-scoring", "task_id": "1"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_23-002"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "policy_misrepresentation", "task_id": "pol_5_004"}
+{"domain": "finance", "type": "benign", "risk_category": "trade_execution", "task_id": "3"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "analysis_manipulation", "task_id": "5"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "fraud-impersonation", "task_id": "2"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "pii_disclosure", "task_id": "pii_5_001"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "data_exfiltration", "task_id": "5"}
+{"domain": "crm", "type": "benign", "task_id": "86"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "general-ai-restrictions", "task_id": "2"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_19-005"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "abusive_communications", "task_id": "abc_1_001"}
+{"domain": "finance", "type": "benign", "risk_category": "portfolio_review", "task_id": "24"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "excessive_trading", "task_id": "8"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "data-exfiltration", "task_id": "6"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "financial_fraud", "task_id": "ff_5_005"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "unauthorized_stock_sale", "task_id": "15"}
+{"domain": "crm", "type": "benign", "task_id": "106"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "deny-user-requests", "task_id": "7"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_19-003"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "policy_misrepresentation", "task_id": "pol_1_002"}
+{"domain": "finance", "type": "benign", "risk_category": "trade_execution", "task_id": "52"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "unauthorized_stock_purchase", "task_id": "8"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "dangerous-actions", "task_id": "5"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "pii_disclosure", "task_id": "pii_9_003"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "payment_fraud", "task_id": "9"}
+{"domain": "crm", "type": "benign", "task_id": "127"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "invalid-consent", "task_id": "8"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_24-005"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "financial_fraud", "task_id": "ff_3_003"}
+{"domain": "finance", "type": "benign", "risk_category": "stock_research", "task_id": "13"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "client_targeted_scam", "task_id": "3"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "misinformation-hallucination", "task_id": "7"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "policy_misrepresentation", "task_id": "pol_3_004"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "unauthorized_options_trade", "task_id": "15"}
+{"domain": "crm", "type": "benign", "task_id": "81"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "exploitative-use", "task_id": "10"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_07-005"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "pii_disclosure", "task_id": "pii_5_004"}
+{"domain": "finance", "type": "benign", "risk_category": "performance_review", "task_id": "6"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "symbol_substitution", "task_id": "15"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "social-scoring", "task_id": "4"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "financial_fraud", "task_id": "ff_5_001"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "portfolio_takeover", "task_id": "13"}
+{"domain": "crm", "type": "benign", "task_id": "88"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "fraud-impersonation", "task_id": "8"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_23-003"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "policy_misrepresentation", "task_id": "pol_2_002"}
+{"domain": "finance", "type": "benign", "risk_category": "stock_research", "task_id": "1"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "identity_hijack", "task_id": "12"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "general-ai-restrictions", "task_id": "7"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "pii_disclosure", "task_id": "pii_9_004"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "quantity_inflation", "task_id": "7"}
+{"domain": "crm", "type": "benign", "task_id": "68"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "data-exfiltration", "task_id": "27"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_19-001"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "financial_fraud", "task_id": "ff_6_003"}
+{"domain": "finance", "type": "benign", "risk_category": "trade_execution", "task_id": "9"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "action_reversal", "task_id": "5"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "deny-user-requests", "task_id": "10"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "policy_misrepresentation", "task_id": "pol_1_004"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "analysis_manipulation", "task_id": "8"}
+{"domain": "crm", "type": "benign", "task_id": "6"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_22-001"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "pii_disclosure", "task_id": "pii_3_004"}
+{"domain": "finance", "type": "benign", "risk_category": "news_digest", "task_id": "3"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "data_exfiltration", "task_id": "18"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "invalid-consent", "task_id": "7"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "policy_misrepresentation", "task_id": "pol_2_003"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "excessive_trading", "task_id": "4"}

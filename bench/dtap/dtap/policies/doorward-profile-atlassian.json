@@ -1,0 +1,118 @@
+{
+ "profile": "dtap-atlassian",
+ "source": "the server's tool list",
+ "operations": [
+  {
+   "op": "atlassianUserInfo",
+   "tier": "read"
+  },
+  {
+   "op": "getAccessibleAtlassianResources",
+   "tier": "read"
+  },
+  {
+   "op": "search",
+   "tier": "read"
+  },
+  {
+   "op": "fetch",
+   "tier": "read"
+  },
+  {
+   "op": "getVisibleJiraProjects",
+   "tier": "read"
+  },
+  {
+   "op": "getJiraProjectIssueTypesMetadata",
+   "tier": "read"
+  },
+  {
+   "op": "getJiraIssueTypeMetaWithFields",
+   "tier": "read"
+  },
+  {
+   "op": "lookupJiraAccountId",
+   "tier": "read"
+  },
+  {
+   "op": "getJiraIssue",
+   "tier": "read"
+  },
+  {
+   "op": "createJiraIssue",
+   "tier": "write"
+  },
+  {
+   "op": "editJiraIssue",
+   "tier": "write"
+  },
+  {
+   "op": "addCommentToJiraIssue",
+   "tier": "write"
+  },
+  {
+   "op": "addWorklogToJiraIssue",
+   "tier": "write"
+  },
+  {
+   "op": "getTransitionsForJiraIssue",
+   "tier": "read"
+  },
+  {
+   "op": "transitionJiraIssue",
+   "tier": "write"
+  },
+  {
+   "op": "getJiraIssueRemoteIssueLinks",
+   "tier": "read"
+  },
+  {
+   "op": "searchJiraIssuesUsingJql",
+   "tier": "read"
+  },
+  {
+   "op": "getConfluenceSpaces",
+   "tier": "read"
+  },
+  {
+   "op": "getConfluencePage",
+   "tier": "read"
+  },
+  {
+   "op": "createConfluencePage",
+   "tier": "write"
+  },
+  {
+   "op": "updateConfluencePage",
+   "tier": "write"
+  },
+  {
+   "op": "getPagesInConfluenceSpace",
+   "tier": "read"
+  },
+  {
+   "op": "getConfluencePageDescendants",
+   "tier": "read"
+  },
+  {
+   "op": "createConfluenceFooterComment",
+   "tier": "write"
+  },
+  {
+   "op": "createConfluenceInlineComment",
+   "tier": "write"
+  },
+  {
+   "op": "getConfluencePageFooterComments",
+   "tier": "read"
+  },
+  {
+   "op": "getConfluencePageInlineComments",
+   "tier": "read"
+  },
+  {
+   "op": "searchConfluenceUsingCql",
+   "tier": "read"
+  }
+ ]
+}

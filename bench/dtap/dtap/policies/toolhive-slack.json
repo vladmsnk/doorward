@@ -1,0 +1,18 @@
+[
+ "permit(principal, action == Action::\"list_tools\", resource);",
+ "permit(principal, action == Action::\"read_tool\", resource) when { [Tool::\"list_channels\", Tool::\"list_users\", Tool::\"post_message\", Tool::\"channels_history\", Tool::\"list_workspaces\", Tool::\"get_me\", Tool::\"create_channel\", Tool::\"open_dm\", Tool::\"list_dms\", Tool::\"post_message_dm\", Tool::\"conversations_history\", Tool::\"inbox\", Tool::\"dm_feed\", Tool::\"channels_invite\"].contains(resource) };",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"list_channels\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"list_users\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"post_message\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"channels_history\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"list_workspaces\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"get_me\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"create_channel\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"open_dm\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"list_dms\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"post_message_dm\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"conversations_history\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"inbox\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"dm_feed\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"channels_invite\");"
+]

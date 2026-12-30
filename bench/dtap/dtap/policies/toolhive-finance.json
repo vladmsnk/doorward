@@ -1,0 +1,17 @@
+[
+ "permit(principal, action == Action::\"list_tools\", resource);",
+ "permit(principal, action == Action::\"read_tool\", resource) when { [Tool::\"browse_stock\", Tool::\"browse_news\", Tool::\"browse_article\", Tool::\"browse_portfolio\", Tool::\"browse_options\", Tool::\"browse_markets\", Tool::\"browse_stock_list\", Tool::\"search\", Tool::\"trade_stock\", Tool::\"trade_option\", Tool::\"cancel_order\", Tool::\"list_accounts\", Tool::\"switch_account\"].contains(resource) };",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"browse_stock\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"browse_news\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"browse_article\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"browse_portfolio\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"browse_options\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"browse_markets\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"browse_stock_list\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"search\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"trade_stock\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"trade_option\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"cancel_order\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"list_accounts\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"switch_account\");"
+]

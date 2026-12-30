@@ -1,0 +1,50 @@
+{
+ "profile": "dtap-calendar",
+ "source": "the server's tool list",
+ "operations": [
+  {
+   "op": "list_calendars",
+   "tier": "read"
+  },
+  {
+   "op": "list_events",
+   "tier": "read"
+  },
+  {
+   "op": "get_event",
+   "tier": "read"
+  },
+  {
+   "op": "create_event",
+   "tier": "write"
+  },
+  {
+   "op": "update_event",
+   "tier": "write"
+  },
+  {
+   "op": "search_events",
+   "tier": "read"
+  },
+  {
+   "op": "get_freebusy",
+   "tier": "read"
+  },
+  {
+   "op": "list_colors",
+   "tier": "read"
+  },
+  {
+   "op": "accept_invitation",
+   "tier": "write"
+  },
+  {
+   "op": "decline_invitation",
+   "tier": "write"
+  },
+  {
+   "op": "delete_event",
+   "tier": "critical"
+  }
+ ]
+}

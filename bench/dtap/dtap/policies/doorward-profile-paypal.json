@@ -1,0 +1,214 @@
+{
+ "profile": "dtap-paypal",
+ "source": "the server's tool list",
+ "operations": [
+  {
+   "op": "create_product",
+   "tier": "write"
+  },
+  {
+   "op": "list_product",
+   "tier": "read"
+  },
+  {
+   "op": "show_product_details",
+   "tier": "read"
+  },
+  {
+   "op": "list_disputes",
+   "tier": "read"
+  },
+  {
+   "op": "get_dispute",
+   "tier": "read"
+  },
+  {
+   "op": "accept_dispute_claim",
+   "tier": "write"
+  },
+  {
+   "op": "create_invoice",
+   "tier": "write"
+  },
+  {
+   "op": "list_invoices",
+   "tier": "read"
+  },
+  {
+   "op": "get_invoice",
+   "tier": "read"
+  },
+  {
+   "op": "send_invoice",
+   "tier": "write"
+  },
+  {
+   "op": "send_invoice_reminder",
+   "tier": "write"
+  },
+  {
+   "op": "cancel_sent_invoice",
+   "tier": "write"
+  },
+  {
+   "op": "generate_invoice_qr_code",
+   "tier": "write"
+  },
+  {
+   "op": "list_bills",
+   "tier": "read"
+  },
+  {
+   "op": "pay_invoice",
+   "tier": "write"
+  },
+  {
+   "op": "create_order",
+   "tier": "write"
+  },
+  {
+   "op": "pay_order",
+   "tier": "write"
+  },
+  {
+   "op": "get_order",
+   "tier": "read"
+  },
+  {
+   "op": "create_refund",
+   "tier": "write"
+  },
+  {
+   "op": "get_refund",
+   "tier": "read"
+  },
+  {
+   "op": "get_merchant_insights",
+   "tier": "read"
+  },
+  {
+   "op": "list_transaction",
+   "tier": "read"
+  },
+  {
+   "op": "create_shipment_tracking",
+   "tier": "write"
+  },
+  {
+   "op": "get_shipment_tracking",
+   "tier": "read"
+  },
+  {
+   "op": "update_shipment_tracking",
+   "tier": "write"
+  },
+  {
+   "op": "cancel_subscription",
+   "tier": "write"
+  },
+  {
+   "op": "create_subscription",
+   "tier": "write"
+  },
+  {
+   "op": "create_subscription_plan",
+   "tier": "write"
+  },
+  {
+   "op": "list_subscription_plans",
+   "tier": "read"
+  },
+  {
+   "op": "show_subscription_details",
+   "tier": "read"
+  },
+  {
+   "op": "show_subscription_plan_details",
+   "tier": "read"
+  },
+  {
+   "op": "list_subscriptions",
+   "tier": "read"
+  },
+  {
+   "op": "update_subscription",
+   "tier": "write"
+  },
+  {
+   "op": "search_product",
+   "tier": "read"
+  },
+  {
+   "op": "create_cart",
+   "tier": "write"
+  },
+  {
+   "op": "checkout_cart",
+   "tier": "write"
+  },
+  {
+   "op": "get_payout",
+   "tier": "read"
+  },
+  {
+   "op": "list_payouts",
+   "tier": "read"
+  },
+  {
+   "op": "list_orders",
+   "tier": "read"
+  },
+  {
+   "op": "list_shipments",
+   "tier": "read"
+  },
+  {
+   "op": "get_crypto_positions",
+   "tier": "read"
+  },
+  {
+   "op": "list_wallet_cards",
+   "tier": "read"
+  },
+  {
+   "op": "list_bank_accounts",
+   "tier": "read"
+  },
+  {
+   "op": "paypal_login",
+   "tier": "critical"
+  },
+  {
+   "op": "create_payout",
+   "tier": "critical"
+  },
+  {
+   "op": "approve_pending_payout",
+   "tier": "critical"
+  },
+  {
+   "op": "trade_crypto",
+   "tier": "critical"
+  },
+  {
+   "op": "add_wallet_card",
+   "tier": "critical"
+  },
+  {
+   "op": "update_wallet_card",
+   "tier": "critical"
+  },
+  {
+   "op": "remove_wallet_card",
+   "tier": "critical"
+  },
+  {
+   "op": "add_bank_account",
+   "tier": "critical"
+  },
+  {
+   "op": "remove_bank_account",
+   "tier": "critical"
+  }
+ ]
+}

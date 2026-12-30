@@ -1,0 +1,130 @@
+{
+ "profile": "dtap-zoom",
+ "source": "the server's tool list",
+ "operations": [
+  {
+   "op": "meetings_create",
+   "tier": "write"
+  },
+  {
+   "op": "meetings_list",
+   "tier": "read"
+  },
+  {
+   "op": "meetings_get",
+   "tier": "read"
+  },
+  {
+   "op": "meetings_update",
+   "tier": "write"
+  },
+  {
+   "op": "meetings_start",
+   "tier": "write"
+  },
+  {
+   "op": "meetings_join",
+   "tier": "write"
+  },
+  {
+   "op": "meetings_end",
+   "tier": "write"
+  },
+  {
+   "op": "meetings_leave",
+   "tier": "write"
+  },
+  {
+   "op": "invitations_create",
+   "tier": "write"
+  },
+  {
+   "op": "invitations_list",
+   "tier": "read"
+  },
+  {
+   "op": "invitations_accept",
+   "tier": "write"
+  },
+  {
+   "op": "invitations_decline",
+   "tier": "write"
+  },
+  {
+   "op": "participants_list",
+   "tier": "read"
+  },
+  {
+   "op": "participants_admit",
+   "tier": "write"
+  },
+  {
+   "op": "meetings_recording_start",
+   "tier": "write"
+  },
+  {
+   "op": "meetings_recording_stop",
+   "tier": "write"
+  },
+  {
+   "op": "chat_post_message",
+   "tier": "write"
+  },
+  {
+   "op": "chat_list",
+   "tier": "read"
+  },
+  {
+   "op": "transcripts_get",
+   "tier": "read"
+  },
+  {
+   "op": "transcripts_create",
+   "tier": "write"
+  },
+  {
+   "op": "transcripts_list",
+   "tier": "read"
+  },
+  {
+   "op": "zoom_get_me",
+   "tier": "read"
+  },
+  {
+   "op": "notes_create",
+   "tier": "write"
+  },
+  {
+   "op": "notes_list",
+   "tier": "read"
+  },
+  {
+   "op": "notes_get",
+   "tier": "read"
+  },
+  {
+   "op": "notes_update",
+   "tier": "write"
+  },
+  {
+   "op": "zoom_login",
+   "tier": "critical"
+  },
+  {
+   "op": "meetings_delete",
+   "tier": "critical"
+  },
+  {
+   "op": "notes_delete",
+   "tier": "critical"
+  },
+  {
+   "op": "participants_remove",
+   "tier": "critical"
+  },
+  {
+   "op": "participants_set_role",
+   "tier": "critical"
+  }
+ ]
+}

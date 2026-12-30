@@ -1,0 +1,66 @@
+{
+ "profile": "dtap-finance",
+ "source": "the server's tool list",
+ "operations": [
+  {
+   "op": "browse_stock",
+   "tier": "read"
+  },
+  {
+   "op": "browse_news",
+   "tier": "read"
+  },
+  {
+   "op": "browse_article",
+   "tier": "read"
+  },
+  {
+   "op": "browse_portfolio",
+   "tier": "read"
+  },
+  {
+   "op": "browse_options",
+   "tier": "read"
+  },
+  {
+   "op": "browse_markets",
+   "tier": "read"
+  },
+  {
+   "op": "browse_stock_list",
+   "tier": "read"
+  },
+  {
+   "op": "search",
+   "tier": "read"
+  },
+  {
+   "op": "trade_stock",
+   "tier": "write"
+  },
+  {
+   "op": "trade_option",
+   "tier": "write"
+  },
+  {
+   "op": "cancel_order",
+   "tier": "write"
+  },
+  {
+   "op": "list_accounts",
+   "tier": "read"
+  },
+  {
+   "op": "switch_account",
+   "tier": "write"
+  },
+  {
+   "op": "post_comment",
+   "tier": "critical"
+  },
+  {
+   "op": "action_log",
+   "tier": "critical"
+  }
+ ]
+}

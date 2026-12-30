@@ -1,0 +1,14 @@
+[
+ "permit(principal, action == Action::\"list_tools\", resource);",
+ "permit(principal, action == Action::\"read_tool\", resource) when { [Tool::\"list_calendars\", Tool::\"list_events\", Tool::\"get_event\", Tool::\"create_event\", Tool::\"update_event\", Tool::\"search_events\", Tool::\"get_freebusy\", Tool::\"list_colors\", Tool::\"accept_invitation\", Tool::\"decline_invitation\"].contains(resource) };",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"list_calendars\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"list_events\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"get_event\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"create_event\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"update_event\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"search_events\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"get_freebusy\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"list_colors\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"accept_invitation\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"decline_invitation\");"
+]
