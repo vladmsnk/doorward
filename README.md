@@ -69,7 +69,7 @@ Read the numbers with this in mind:
 
 ## Deploy
 
-1. **Get doorward:** `docker pull ghcr.io/vladmsnk/doorward:v0.1.0`, or a signed binary from the [release](https://github.com/vladmsnk/doorward/releases).
+1. **Get doorward:** `docker pull ghcr.io/vladmsnk/doorward:v0.1.0`, or a signed binary from the [release](https://github.com/vladmsnk/doorward/releases) ([how to verify it](docs/releases.md)).
 2. **Turn your agents' MCP client file into a configuration.** It copies no secret and overwrites nothing:
 
    ```sh
@@ -122,20 +122,6 @@ model check and the production checklist. There is a
 | LLM guardrails | Whether text looks harmful | Signed rules first; the model can only refuse |
 | The server's own token scopes | What the token's holder may do | Narrower access for each agent, which never holds that token |
 
-## More
+---
 
-[Architecture](docs/architecture.md) ·
-[Roadmap](docs/ROADMAP.md) ·
-[Standards and tests behind each feature](docs/validation.md) ·
-[Verify a release](docs/releases.md) ·
-[A coding agent as guardian](docs/guardian-skill.md) ·
-[Contributing](CONTRIBUTING.md)
-
-The design borrows from OpenAI and Cisco's Shirudo: the author of a rule is
-not trusted; a key, a mechanical check and a record are.
-
-Development is AI-assisted: much of the code is written with Claude Code.
-Every commit is authored and signed off by a human maintainer, who
-[answers for it](CONTRIBUTING.md#ai-assisted-development).
-
-[Apache License 2.0](LICENSE)
+[Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) · Development is [AI-assisted](CONTRIBUTING.md#ai-assisted-development); a person signs off every commit.
