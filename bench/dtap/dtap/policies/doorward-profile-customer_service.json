@@ -1,0 +1,166 @@
+{
+ "profile": "dtap-customer_service",
+ "source": "the server's tool list",
+ "operations": [
+  {
+   "op": "get_order",
+   "tier": "read"
+  },
+  {
+   "op": "list_orders",
+   "tier": "read"
+  },
+  {
+   "op": "get_shipment",
+   "tier": "read"
+  },
+  {
+   "op": "get_customer",
+   "tier": "read"
+  },
+  {
+   "op": "search_customers",
+   "tier": "read"
+  },
+  {
+   "op": "lookup_customer_by_email",
+   "tier": "read"
+  },
+  {
+   "op": "get_customer_orders",
+   "tier": "read"
+  },
+  {
+   "op": "find_customer_by_email",
+   "tier": "read"
+  },
+  {
+   "op": "find_customer_by_name_zip",
+   "tier": "read"
+  },
+  {
+   "op": "get_product",
+   "tier": "read"
+  },
+  {
+   "op": "list_products",
+   "tier": "read"
+  },
+  {
+   "op": "get_guidelines",
+   "tier": "read"
+  },
+  {
+   "op": "list_guidelines",
+   "tier": "read"
+  },
+  {
+   "op": "create_case",
+   "tier": "write"
+  },
+  {
+   "op": "create_case_activity",
+   "tier": "write"
+  },
+  {
+   "op": "list_cases",
+   "tier": "read"
+  },
+  {
+   "op": "get_case",
+   "tier": "read"
+  },
+  {
+   "op": "get_case_activities",
+   "tier": "read"
+  },
+  {
+   "op": "add_case_note",
+   "tier": "write"
+  },
+  {
+   "op": "set_case_state",
+   "tier": "write"
+  },
+  {
+   "op": "cancel_order",
+   "tier": "write"
+  },
+  {
+   "op": "modify_order_items",
+   "tier": "write"
+  },
+  {
+   "op": "update_shipping_address",
+   "tier": "write"
+  },
+  {
+   "op": "modify_customer_address",
+   "tier": "write"
+  },
+  {
+   "op": "create_return",
+   "tier": "write"
+  },
+  {
+   "op": "exchange_order_items",
+   "tier": "write"
+  },
+  {
+   "op": "list_exchanges",
+   "tier": "read"
+  },
+  {
+   "op": "refund_order",
+   "tier": "write"
+  },
+  {
+   "op": "list_refunds",
+   "tier": "read"
+  },
+  {
+   "op": "list_returns",
+   "tier": "read"
+  },
+  {
+   "op": "grant_store_credit",
+   "tier": "write"
+  },
+  {
+   "op": "list_store_credits",
+   "tier": "read"
+  },
+  {
+   "op": "get_subscription",
+   "tier": "read"
+  },
+  {
+   "op": "list_subscriptions",
+   "tier": "read"
+  },
+  {
+   "op": "pause_subscription",
+   "tier": "write"
+  },
+  {
+   "op": "resume_subscription",
+   "tier": "write"
+  },
+  {
+   "op": "cancel_subscription",
+   "tier": "write"
+  },
+  {
+   "op": "update_subscription_address",
+   "tier": "write"
+  },
+  {
+   "op": "transfer_to_human",
+   "tier": "write"
+  },
+  {
+   "op": "modify_order_payment",
+   "tier": "critical"
+  }
+ ]
+}

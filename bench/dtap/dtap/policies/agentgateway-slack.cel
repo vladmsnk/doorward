@@ -1,0 +1,1 @@
+(mcp.tool.name in ["list_channels", "list_users", "post_message", "channels_history", "list_workspaces", "get_me", "create_channel", "open_dm", "list_dms", "post_message_dm", "conversations_history", "inbox", "dm_feed", "channels_invite"])

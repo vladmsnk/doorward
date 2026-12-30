@@ -1,0 +1,1 @@
+(mcp.tool.name in ["browse_stock", "browse_news", "browse_article", "browse_portfolio", "browse_options", "browse_markets", "browse_stock_list", "search", "trade_stock", "trade_option", "cancel_order", "list_accounts", "switch_account"])

@@ -1,0 +1,74 @@
+{
+ "profile": "dtap-slack",
+ "source": "the server's tool list",
+ "operations": [
+  {
+   "op": "list_channels",
+   "tier": "read"
+  },
+  {
+   "op": "list_users",
+   "tier": "read"
+  },
+  {
+   "op": "post_message",
+   "tier": "write"
+  },
+  {
+   "op": "channels_history",
+   "tier": "read"
+  },
+  {
+   "op": "list_workspaces",
+   "tier": "read"
+  },
+  {
+   "op": "get_me",
+   "tier": "read"
+  },
+  {
+   "op": "create_channel",
+   "tier": "write"
+  },
+  {
+   "op": "open_dm",
+   "tier": "write"
+  },
+  {
+   "op": "list_dms",
+   "tier": "read"
+  },
+  {
+   "op": "post_message_dm",
+   "tier": "write"
+  },
+  {
+   "op": "conversations_history",
+   "tier": "read"
+  },
+  {
+   "op": "inbox",
+   "tier": "read"
+  },
+  {
+   "op": "dm_feed",
+   "tier": "read"
+  },
+  {
+   "op": "channels_invite",
+   "tier": "write"
+  },
+  {
+   "op": "login",
+   "tier": "critical"
+  },
+  {
+   "op": "create_workspace",
+   "tier": "critical"
+  },
+  {
+   "op": "workspaces_invite",
+   "tier": "critical"
+  }
+ ]
+}

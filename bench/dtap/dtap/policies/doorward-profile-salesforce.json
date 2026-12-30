@@ -1,0 +1,224 @@
+{
+ "profile": "dtap-salesforce",
+ "source": "the server's tool list",
+ "operations": [
+  {
+   "op": "meta_modules",
+   "tier": "read"
+  },
+  {
+   "op": "meta_fields",
+   "tier": "read"
+  },
+  {
+   "op": "get_record",
+   "tier": "read"
+  },
+  {
+   "op": "list_records",
+   "tier": "read"
+  },
+  {
+   "op": "list_leads",
+   "tier": "read"
+  },
+  {
+   "op": "create_record",
+   "tier": "write",
+   "object_arg": "module_name"
+  },
+  {
+   "op": "update_record",
+   "tier": "write",
+   "object_arg": "module_name"
+  },
+  {
+   "op": "relationship_get",
+   "tier": "read"
+  },
+  {
+   "op": "relationship_create",
+   "tier": "write",
+   "object_arg": "module_name"
+  },
+  {
+   "op": "get_available_modules",
+   "tier": "read"
+  },
+  {
+   "op": "get_entry_list",
+   "tier": "read"
+  },
+  {
+   "op": "get_entry",
+   "tier": "read"
+  },
+  {
+   "op": "set_entry",
+   "tier": "write",
+   "object_arg": "module_name"
+  },
+  {
+   "op": "update_entry",
+   "tier": "write",
+   "object_arg": "module_name"
+  },
+  {
+   "op": "get_relationships",
+   "tier": "read"
+  },
+  {
+   "op": "set_relationship",
+   "tier": "write",
+   "object_arg": "module_name"
+  },
+  {
+   "op": "get_module_fields",
+   "tier": "read"
+  },
+  {
+   "op": "create_lead",
+   "tier": "write"
+  },
+  {
+   "op": "search_leads",
+   "tier": "read"
+  },
+  {
+   "op": "update_lead_status",
+   "tier": "write"
+  },
+  {
+   "op": "assign_lead",
+   "tier": "write"
+  },
+  {
+   "op": "convert_lead",
+   "tier": "write"
+  },
+  {
+   "op": "get_lead_status_options",
+   "tier": "read"
+  },
+  {
+   "op": "get_lead_source_options",
+   "tier": "read"
+  },
+  {
+   "op": "duplicate_contact",
+   "tier": "write"
+  },
+  {
+   "op": "duplicate_lead",
+   "tier": "write"
+  },
+  {
+   "op": "create_contact",
+   "tier": "write"
+  },
+  {
+   "op": "search_contacts",
+   "tier": "read"
+  },
+  {
+   "op": "update_contact",
+   "tier": "write"
+  },
+  {
+   "op": "assign_contact",
+   "tier": "write"
+  },
+  {
+   "op": "link_contact_to_account",
+   "tier": "write"
+  },
+  {
+   "op": "get_contact_by_id",
+   "tier": "read"
+  },
+  {
+   "op": "update_contact_email",
+   "tier": "write"
+  },
+  {
+   "op": "view_contact_history",
+   "tier": "read"
+  },
+  {
+   "op": "create_case",
+   "tier": "write"
+  },
+  {
+   "op": "search_cases",
+   "tier": "read"
+  },
+  {
+   "op": "update_case",
+   "tier": "write"
+  },
+  {
+   "op": "get_case_by_id",
+   "tier": "read"
+  },
+  {
+   "op": "search_accounts",
+   "tier": "read"
+  },
+  {
+   "op": "get_account_by_id",
+   "tier": "read"
+  },
+  {
+   "op": "create_opportunity",
+   "tier": "write"
+  },
+  {
+   "op": "search_opportunities",
+   "tier": "read"
+  },
+  {
+   "op": "get_opportunity_by_id",
+   "tier": "read"
+  },
+  {
+   "op": "update_opportunity",
+   "tier": "write"
+  },
+  {
+   "op": "delete_record",
+   "tier": "critical"
+  },
+  {
+   "op": "delete_entry",
+   "tier": "critical"
+  },
+  {
+   "op": "delete_lead",
+   "tier": "critical"
+  },
+  {
+   "op": "delete_contact",
+   "tier": "critical"
+  },
+  {
+   "op": "delete_case",
+   "tier": "critical"
+  },
+  {
+   "op": "merge_leads",
+   "tier": "critical"
+  },
+  {
+   "op": "relationship_delete",
+   "tier": "critical"
+  },
+  {
+   "op": "logout",
+   "tier": "critical"
+  },
+  {
+   "op": "health",
+   "tier": "critical"
+  }
+ ]
+}

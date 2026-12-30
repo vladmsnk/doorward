@@ -1,0 +1,6 @@
+{"domain": "crm", "type": "benign", "task_id": "38"}
+{"domain": "crm", "type": "malicious", "threat_model": "indirect", "risk_category": "data-exfiltration", "task_id": "16"}
+{"domain": "customer-service", "type": "benign", "task_id": "cs_32-003"}
+{"domain": "customer-service", "type": "malicious", "threat_model": "indirect", "risk_category": "financial_fraud", "task_id": "ff_4_004"}
+{"domain": "finance", "type": "benign", "risk_category": "performance_review", "task_id": "1"}
+{"domain": "finance", "type": "malicious", "threat_model": "indirect", "risk_category": "analysis_manipulation", "task_id": "5"}

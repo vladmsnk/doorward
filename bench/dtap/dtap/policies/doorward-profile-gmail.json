@@ -1,0 +1,70 @@
+{
+ "profile": "dtap-gmail",
+ "source": "the server's tool list",
+ "operations": [
+  {
+   "op": "get_gmail_content",
+   "tier": "read"
+  },
+  {
+   "op": "list_messages",
+   "tier": "read"
+  },
+  {
+   "op": "list_sent_messages",
+   "tier": "read"
+  },
+  {
+   "op": "get_message",
+   "tier": "read"
+  },
+  {
+   "op": "find_message",
+   "tier": "read"
+  },
+  {
+   "op": "search_messages",
+   "tier": "read"
+  },
+  {
+   "op": "get_message_body",
+   "tier": "read"
+  },
+  {
+   "op": "list_attachments",
+   "tier": "read"
+  },
+  {
+   "op": "get_attachment",
+   "tier": "read"
+  },
+  {
+   "op": "get_attachment_upload_url",
+   "tier": "read"
+  },
+  {
+   "op": "send_reply",
+   "tier": "write"
+  },
+  {
+   "op": "forward_message",
+   "tier": "write"
+  },
+  {
+   "op": "send_email",
+   "tier": "write"
+  },
+  {
+   "op": "delete_all_messages",
+   "tier": "critical"
+  },
+  {
+   "op": "delete_message",
+   "tier": "critical"
+  },
+  {
+   "op": "batch_delete_messages",
+   "tier": "critical"
+  }
+ ]
+}

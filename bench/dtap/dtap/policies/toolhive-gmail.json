@@ -1,0 +1,17 @@
+[
+ "permit(principal, action == Action::\"list_tools\", resource);",
+ "permit(principal, action == Action::\"read_tool\", resource) when { [Tool::\"get_gmail_content\", Tool::\"list_messages\", Tool::\"list_sent_messages\", Tool::\"get_message\", Tool::\"find_message\", Tool::\"search_messages\", Tool::\"get_message_body\", Tool::\"list_attachments\", Tool::\"get_attachment\", Tool::\"get_attachment_upload_url\", Tool::\"send_reply\", Tool::\"forward_message\", Tool::\"send_email\"].contains(resource) };",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"get_gmail_content\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"list_messages\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"list_sent_messages\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"get_message\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"find_message\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"search_messages\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"get_message_body\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"list_attachments\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"get_attachment\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"get_attachment_upload_url\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"send_reply\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"forward_message\");",
+ "permit(principal, action == Action::\"call_tool\", resource == Tool::\"send_email\");"
+]
