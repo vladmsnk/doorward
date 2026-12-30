@@ -123,8 +123,34 @@ audience `account` until told otherwise. For each server, here `ci`:
    person's tool, default for an agent that signs in by itself.
 3. Set `"scopes": ["mcp:ci"]` on the server in `doorward.json`. MCP clients
    then ask for the scope by themselves.
+4. Keep Keycloak's own scope `basic` on each client: it puts `sub` into the
+   token. Without it the journal does not say for whom the agent acted, and
+   doorward takes the agent as acting on its own.
 
 `doorward check --token-file agent.token` says whether a token fits.
+
+## Claude Code, Codex and OpenCode
+
+Each signs its person in through the browser. Give each program a public
+client of its own in Keycloak, with the standard flow on and the server's
+scope as an optional scope. In grants, `agent` is that client's ID.
+
+| Program | Valid redirect URI | Connect it |
+|---|---|---|
+| Claude Code | `http://localhost:8765/callback` | `claude mcp add --transport http --client-id claude-code --callback-port 8765 ci https://doorward.example.com/mcp/ci`, then `claude mcp login ci` |
+| Codex | `http://127.0.0.1/*`: the port changes with each login | `codex mcp add ci --url https://doorward.example.com/mcp/ci --oauth-client-id codex` signs in at once |
+| OpenCode | `http://127.0.0.1:19876/mcp/oauth/callback` | In `opencode.json`: `"mcp": {"ci": {"type": "remote", "url": "https://doorward.example.com/mcp/ci", "oauth": {"clientId": "opencode"}}}`, then `opencode mcp auth ci` |
+
+- Without a client ID each program tries to register itself. Keycloak
+  refuses that as shipped (`Host not trusted`). Leave it so: grants name
+  clients, and a client that registers itself is in no grant.
+- All three ask for `offline_access`. A person without that realm role gets
+  `Offline tokens not allowed`.
+- A refused call reaches the program as a tool error with the reason and
+  the attempt number, such as `doorward: denied (not_allowed)`.
+
+Tested with Claude Code 2.1.358, Codex 0.180.0, OpenCode 1.19.6, Keycloak
+26.8.4 and Gitea's MCP server.
 
 ## Tokens from Entra ID and Okta
 
