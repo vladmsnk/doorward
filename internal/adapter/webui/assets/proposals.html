@@ -17,7 +17,8 @@
 <p class="note">Proposed {{.Created.UTC.Format "2006-01-02 15:04 UTC"}}.{{if .Problems}} Refused by the checker:{{range .Problems}} <code>{{.}}</code>{{end}}{{end}}</p>
 {{if eq .Status "pending"}}
 <h3>What it would change over the last week</h3>
-{{if .Changes}}<table><thead><tr><th class="n">Record</th><th>Agent</th><th>Server</th><th>Operation</th><th>Object</th><th>Now</th><th>With the patch</th></tr></thead><tbody>
+{{if .Unknown}}<p>What it would change could not be worked out.</p>
+{{else if .Changes}}<table><thead><tr><th class="n">Record</th><th>Agent</th><th>Server</th><th>Operation</th><th>Object</th><th>Now</th><th>With the patch</th></tr></thead><tbody>
 {{range .Changes}}<tr><td class="n"><a href="/record/{{.Seq}}">{{.Seq}}</a></td><td>{{.Agent}}</td><td>{{.Server}}</td><td><code>{{.Op}}</code></td><td>{{.Object}}</td><td class="{{.Before}}">{{.Before}}</td><td class="{{.After}}">{{.After}}</td></tr>{{end}}
 </tbody></table>{{else}}<p>No recorded call would change.</p>{{end}}
 <h3>To sign it</h3>

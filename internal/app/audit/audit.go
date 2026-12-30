@@ -202,6 +202,9 @@ type Pending struct {
 	rules.Proposal
 	Pretty  string
 	Changes []patch.Change
+	// Unknown: what the proposal would change could not be worked out,
+	// which is not the same as nothing.
+	Unknown bool
 }
 
 // Proposals lists proposals, newest first, with what each would change
@@ -217,7 +220,8 @@ func (a *Audit) Proposals(ctx context.Context) ([]Pending, error) {
 		_ = json.Indent(&pretty, p.Payload, "", "  ")
 		item := Pending{Proposal: p, Pretty: pretty.String()}
 		if p.Status == rules.StatusPending {
-			item.Changes, _ = a.rules.Replay(ctx, p.Payload, a.now().Add(-7*24*time.Hour))
+			changes, err := a.rules.Replay(ctx, p.Payload, a.now().Add(-7*24*time.Hour))
+			item.Changes, item.Unknown = changes, err != nil
 		}
 		out = append(out, item)
 	}
