@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/vladmsnk/doorward/internal/domain/record"
@@ -48,7 +49,7 @@ func TestMergePages(t *testing.T) {
 	a := []record.Tool{{Name: "a", Digest: "1"}, {Name: "b", Digest: "1"}}
 	b := []record.Tool{{Name: "b", Digest: "2"}, {Name: "c", Digest: "1"}}
 	m := Merge(a, b)
-	if len(m) != 3 || m[1].Digest != "2" || !Same(m, Merge(m, nil)) {
+	if len(m) != 3 || m[1].Digest != "2" || !slices.Equal(m, Merge(m, nil)) {
 		t.Fatalf("%+v", m)
 	}
 }
